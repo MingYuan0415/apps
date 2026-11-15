@@ -274,6 +274,14 @@ int32_t lv_obj_get_style_text_letter_space(const lv_obj_t *object,
         int selector);
 /** @brief Attach caller data to a fake object. */
 void lv_obj_set_user_data(lv_obj_t *object, void *user_data);
+/** @brief Set a fake per-object user flag (layout tests do not use flags). */
+static inline void lv_obj_set_user_flag(lv_obj_t *object, uint32_t bit,
+                                        bool value)
+{
+    (void)object;
+    (void)bit;
+    (void)value;
+}
 /** @brief Return the caller data attached to a fake object. */
 void *lv_obj_get_user_data(lv_obj_t *object);
 /** @brief Delete every fake child of an object. */
@@ -319,6 +327,7 @@ APPS_HOST_LV_NOOP_3(lv_bar_set_range, lv_obj_t *, int32_t, int32_t)
 APPS_HOST_LV_NOOP_3(lv_bar_set_value, lv_obj_t *, int32_t, int)
 APPS_HOST_LV_NOOP_2(lv_obj_set_flex_flow, lv_obj_t *, int)
 APPS_HOST_LV_NOOP_2(lv_obj_set_flex_grow, lv_obj_t *, int)
+APPS_HOST_LV_NOOP_2(lv_obj_set_ext_click_area, lv_obj_t *, int32_t)
 APPS_HOST_LV_NOOP_2(lv_obj_set_height, lv_obj_t *, int32_t)
 APPS_HOST_LV_NOOP_2(lv_obj_set_scroll_dir, lv_obj_t *, int)
 APPS_HOST_LV_NOOP_2(lv_obj_set_scrollbar_mode, lv_obj_t *, int)

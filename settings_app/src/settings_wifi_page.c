@@ -8,6 +8,7 @@
 
 #include "settings_app_internal.h"
 #include "settings_wifi_settle.h"
+#include "settings_wifi_credentials.h"
 
 typedef struct settings_wifi_state
 {
@@ -143,6 +144,60 @@ static void _wifi_render_status(
     }
 }
 
+static void _wifi_open_credentials(settings_wifi_state_t *state,
+                                   const char *ssid,
+                                   connectivity_manager_security_t security)
+{
+    settings_wifi_credentials_target_t target;
+    if (!settings_wifi_credentials_target_from_scan(ssid, (uint8_t)security,
+            &target))
+    {
+        return;
+    }
+    app_manager_nav_request_t request =
+    {
+        .operation = APP_MANAGER_NAV_OP_OPEN_PAGE,
+        .app_id = APP_MANAGER_ID_SETTINGS,
+        .page_id = SETTINGS_PAGE_WIFI_CREDENTIALS,
+        .has_arguments = true,
+        .arguments =
+        {
+            .version = APP_MANAGER_TYPED_BLOB_VERSION,
+            .type = SETTINGS_WIFI_CREDENTIALS_ARG_TYPE,
+            .size = sizeof(target),
+        },
+        .transition = {.effect = APP_MANAGER_TRANSITION_DEFAULT},
+    };
+    memcpy(request.arguments.payload, &target, sizeof(target));
+    if (app_manager_navigate_async(&request, NULL, NULL) != ESP_OK)
+    {
+        app_ui_set_status_text(state->scan_hint, "无法打开输入页面",
+                               APP_UI_STATUS_ERROR);
+    }
+}
+
+static void _wifi_manual_event(lv_event_t *event)
+{
+    settings_wifi_state_t *state = lv_event_get_user_data(event);
+    if (lv_event_get_code(event) != LV_EVENT_CLICKED || state == NULL)
+    {
+        return;
+    }
+    const app_manager_nav_request_t request =
+    {
+        .operation = APP_MANAGER_NAV_OP_OPEN_PAGE,
+        .app_id = APP_MANAGER_ID_SETTINGS,
+        .page_id = SETTINGS_PAGE_WIFI_CREDENTIALS,
+        .has_arguments = false,
+        .transition = {.effect = APP_MANAGER_TRANSITION_DEFAULT},
+    };
+    if (app_manager_navigate_async(&request, NULL, NULL) != ESP_OK)
+    {
+        app_ui_set_status_text(state->scan_hint, "无法打开输入页面",
+                               APP_UI_STATUS_ERROR);
+    }
+}
+
 static void _wifi_row_event(lv_event_t *event)
 {
     settings_wifi_state_t *state = lv_event_get_user_data(event);
@@ -159,8 +214,16 @@ static void _wifi_row_event(lv_event_t *event)
     const connectivity_manager_scan_record_t *record = &state->scan.records[index];
     if (!record->saved)
     {
-        app_ui_set_status_text(state->scan_hint, "新网络需从手机配网后连接",
-                               APP_UI_STATUS_NEUTRAL);
+        if (record->security == CONNECTIVITY_MANAGER_SECURITY_OPEN ||
+                record->security == CONNECTIVITY_MANAGER_SECURITY_PERSONAL)
+        {
+            _wifi_open_credentials(state, record->ssid, record->security);
+        }
+        else
+        {
+            app_ui_set_status_text(state->scan_hint, "该网络加密方式不支持",
+                                   APP_UI_STATUS_WARNING);
+        }
         return;
     }
     /* Scan rows address one network; the selected profile must be the clicked
@@ -710,9 +773,12 @@ static void _wifi_mount(const app_manager_page_context_t *context)
 
     app_ui_add_section(state->page.content, "可用网络");
     state->scan_hint = app_ui_add_body_label(state->page.content,
-        "点击重新扫描查看附近网络");
+        "点击网络进行连接，或手动添加网络");
     (void)app_ui_add_command(state->page.content, LV_SYMBOL_REFRESH,
                              "重新扫描", NULL, _wifi_rescan_event, state);
+    (void)app_ui_add_command(state->page.content, LV_SYMBOL_PLUS,
+                             "手动添加网络", "输入可见或隐藏网络名称",
+                             _wifi_manual_event, state);
     state->scan_list = lv_obj_create(state->page.content);
     lv_obj_remove_style_all(state->scan_list);
     lv_obj_set_width(state->scan_list, LV_PCT(100));

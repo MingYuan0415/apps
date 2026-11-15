@@ -246,6 +246,22 @@ configure_apps_host_target(settings_wifi_settle_test)
 
 add_apps_host_test(settings_wifi_settle_test settings_wifi_settle_test)
 
+add_executable(settings_wifi_credentials_test
+    settings_wifi_credentials_test.c
+    ../../settings_app/src/settings_wifi_credentials.c
+)
+
+target_include_directories(settings_wifi_credentials_test PRIVATE
+    include
+    ../../settings_app/src
+    ../../../app_manager/app_core/include
+)
+
+configure_apps_host_target(settings_wifi_credentials_test)
+
+add_apps_host_test(settings_wifi_credentials_test
+                   settings_wifi_credentials_test)
+
 add_executable(weather_icon_test
     weather_icon_test.c
     ../../common/src/app_weather_ui.c

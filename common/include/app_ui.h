@@ -476,7 +476,9 @@ lv_obj_t *app_ui_page_set_action(app_ui_page_t *page, uint32_t image_id,
  * carrying a title and an optional message. The caller adds action rows with app_ui_sheet_add_action
  * and closes the sheet with app_ui_sheet_dismiss. The scrim swallows touches so
  * the covered page receives none while the sheet is open; the panel keeps the
- * page's full-bleed opaque root intact for snapshot transitions.
+ * page's full-bleed opaque root intact for snapshot transitions. The scrim also
+ * carries LVGL user flag 1 as a modal barrier for the app-manager pass-through
+ * edge-back gate.
  *
  * @param parent is the page root that owns the sheet.
  * @param title is the sheet heading.

@@ -3,6 +3,8 @@ set(MT_APP_REQUIRED TRUE)
 set(MT_APP_HIDDEN TRUE)
 set(MT_APP_SOURCES
     src/app_ui.c
+    src/app_ui_ime.c
+    src/app_ui_ime_dict.c
     src/app_ui_text.c
     src/app_ui_pull_refresh.c
     src/app_ui_toast.c

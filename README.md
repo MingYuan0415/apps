@@ -21,7 +21,30 @@ drivers directly.
   (`assets/ui_*.svg`, used through `app_ui_image` / `app_ui_icon_set_color` and
   the `image_id` variants of rows / actions /
   group rows). Size and spacing constants (4 px grid, 12/20/full radii, touch
-  height) live in `app_ui_theme.h`.
+  height) live in `app_ui_theme.h`. `app_ui_ime` adds a page-owned bottom
+  keyboard host: Chinese pinyin uses the 4,011-character MIT 100ask dictionary
+  through an app-owned T9 state machine, while English, number and symbol input
+  use phone-style keyboard pages and password/text-field helpers. The English
+  keyboard has a number row, three letter rows and a bottom punctuation/space/
+  commit row; its symbol page is a scrollable long grid with a dedicated
+  backspace key and extended common punctuation, math and currency symbols.
+  The language switch is the bottom-left key where a phone places its language
+  globe. The Chinese nine-key pad is phone-style: a context-sensitive left rail
+  shows punctuation or ambiguous pinyin spellings, the main grid carries
+  letter keys with their T9 digit hints, and long press enters the digit;
+  the bottom row
+  carries symbol, language, cursor
+  and commit controls. The composition strip shows only the selected pinyin
+  spelling, never the T9 digit sequence. Chinese candidates are merged across
+  the matching pinyin spellings, with a six-slot candidate row and an
+  expandable three-row candidate grid above the keypad.
+  The keyboard and candidate rows use the full page width; the app-manager
+  pass-through
+  edge-back gate classifies only a real inward gesture, so taps on edge
+  functional keys remain ordinary key clicks. Showing the keyboard shrinks the
+  page content through the existing page Flex layout; the component owns its
+  styles because app_theme removes textarea/keyboard from the default theme
+  mask.
 - `home_app/`: watch-face home page: a top status strip with textual Wi-Fi and
   Bluetooth state plus battery, a large second-resolution digital clock, the
   date and the time-source quality pill, a weather live band whose location
@@ -141,7 +164,12 @@ drivers directly.
   unbind are confirmed twice in
   the in-page bottom sheet; a reset request enters the non-repeatable
   reboot-wait state only after the reset journal is persisted successfully;
-  when saving fails the page stays and allows a retry.
+  when saving fails the page stays and allows a retry. The Wi-Fi page also opens
+  a local credential page for an unsaved scan row or "手动添加网络" (manual add):
+  SSID/password entry uses `app_ui_ime`, validates the connectivity-manager
+  SSID/password policy, and submits through
+  `connectivity_manager_request_connect()`; the phone-side Setup provisioning
+  flow remains unchanged.
 - `setup_app/`: a `HIDDEN` app, entered from the "连接向导" (connection
   wizard) row on the settings root page; it opens a time-limited BLE binding
   window, shows a six-digit Numeric Comparison and confirms it locally, and
@@ -204,9 +232,10 @@ drivers directly.
   be reported.
 - `tests/host/`: host tests and minimal dependency fakes for shared
   navigation, the weather icon mapping table, the factory reset confirmation
-  page, the Setup Wi-Fi adapter, apps persistence, and each app's pure logic
-  modules (`*_math`); the authoritative test target list is
-  `add_apps_host_test` in that directory's `CMakeLists.txt`.
+  page, the Setup Wi-Fi adapter, the Wi-Fi credential validation/connection
+  flow, apps persistence, and each app's pure logic modules (`*_math`); the
+  authoritative test target list is `add_apps_host_test` in that directory's
+  `CMakeLists.txt`.
 
 The read-only resources of each App must live in its own `assets/` directory
 and be declared one by one in that App's `resource_manifest.cmake`; recursive

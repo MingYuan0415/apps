@@ -1524,6 +1524,9 @@ lv_obj_t *app_ui_sheet_open(lv_obj_t *parent, const char *title,
     lv_obj_set_ignore_layout(scrim, true);
     lv_obj_set_floating(scrim, true);
     lv_obj_add_style(scrim, &s_sheet_scrim, 0);
+    /* User flag 1 marks a modal barrier for the app-manager pass-through
+     * edge-back read gate, which runs before LVGL hit-testing. */
+    lv_obj_set_user_flag(scrim, 1U, true);
     /* Swallow every touch so the covered page receives none. */
     lv_obj_set_clickable(scrim, true);
     lv_obj_set_scrollable(scrim, false);

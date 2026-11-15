@@ -6,6 +6,8 @@ set(MT_APP_SOURCES
     src/settings_display_page.c
     src/settings_wifi_page.c
     src/settings_wifi_settle.c
+    src/settings_wifi_credentials.c
+    src/settings_wifi_credentials_page.c
     src/settings_bluetooth_page.c
     src/settings_device_page.c
     src/settings_factory_reset_page.c

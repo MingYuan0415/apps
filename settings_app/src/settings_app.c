@@ -472,6 +472,11 @@ static const app_manager_page_route_t s_settings_routes[] =
         .user_data = NULL,
     },
     {
+        .page_id = SETTINGS_PAGE_WIFI_CREDENTIALS,
+        .definition = &settings_wifi_credentials_page_definition,
+        .user_data = NULL,
+    },
+    {
         .page_id = SETTINGS_PAGE_BLUETOOTH,
         .definition = &settings_bluetooth_page_definition,
         .user_data = NULL,
