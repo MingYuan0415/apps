@@ -5,6 +5,7 @@
 #include "app_image_ids.h"
 #include "app_ui.h"
 #include "app_ui_theme.h"
+#include "settings_ui_common.h"
 #include "connectivity_manager.h"
 #include "device_link_service.h"
 #include "power_service.h"

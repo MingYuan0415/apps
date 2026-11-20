@@ -10,14 +10,18 @@
 typedef struct settings_bluetooth_state
 {
     app_ui_page_t page;
+    lv_obj_t *switch_group;
     lv_obj_t *enable_switch;
-    lv_obj_t *status_value;
-    lv_obj_t *detail_value;
+    lv_obj_t *status_pill;
+    lv_obj_t *detail_label;
+    lv_obj_t *action_group;
     lv_obj_t *pair_command;
+    lv_obj_t *pair_panel;
     lv_obj_t *ring_row;
     lv_obj_t *ring;
     lv_obj_t *passkey_label;
     lv_obj_t *confirm_row;
+    lv_obj_t *danger_group;
     lv_obj_t *unbind_action;
     lv_obj_t *unbind_status;
     lv_obj_t *confirm_sheet;
@@ -48,13 +52,21 @@ static void _bluetooth_scrub_confirmation(settings_bluetooth_state_t *state)
 static const char *_bluetooth_status_text(
     const device_link_service_status_t *status)
 {
-    if (!status->available || !status->enabled)
+    if (!status->available)
     {
-        return "已关闭";
+        return "不可用";
     }
     if (status->transitioning)
     {
         return "切换中";
+    }
+    if (status->policy_error != ESP_OK)
+    {
+        return "切换失败";
+    }
+    if (!status->enabled)
+    {
+        return "已关闭";
     }
     if (status->bound)
     {
@@ -93,65 +105,36 @@ static void _bluetooth_render(settings_bluetooth_state_t *state,
             lv_obj_remove_state(state->enable_switch, LV_STATE_CHECKED);
         }
     }
-    if (status->transitioning)
+
+    app_ui_status_t status_kind = APP_UI_STATUS_NEUTRAL;
+    if (!status->available)
     {
-        app_ui_set_status_text(state->status_value, "切换中",
-                               APP_UI_STATUS_ACCENT);
+        status_kind = APP_UI_STATUS_ERROR;
+    }
+    else if (status->transitioning)
+    {
+        status_kind = APP_UI_STATUS_ACCENT;
     }
     else if (status->policy_error != ESP_OK)
     {
-        app_ui_set_status_text(state->status_value, "切换失败",
-                               APP_UI_STATUS_ERROR);
+        status_kind = APP_UI_STATUS_ERROR;
     }
-    else
+    else if (status->bound)
     {
-        app_ui_set_status_text(state->status_value,
-                               _bluetooth_status_text(status),
-                               status->bound ? APP_UI_STATUS_SUCCESS :
-                               (status->active ? APP_UI_STATUS_ACCENT :
-                                APP_UI_STATUS_NEUTRAL));
+        status_kind = APP_UI_STATUS_SUCCESS;
     }
+    else if (status->active || status->pending_confirmation)
+    {
+        status_kind = APP_UI_STATUS_ACCENT;
+    }
+    app_ui_pill_set(state->status_pill, _bluetooth_status_text(status),
+                    status_kind);
 
-    char detail[48];
-    if (status->active)
-    {
-        const uint32_t seconds = status->window_remaining_ms / 1000U;
-        (void)snprintf(detail, sizeof(detail),
-                       status->client_connected ? "已连接 · %u:%02u" :
-                       "等待连接 · %u:%02u",
-                       (unsigned)(seconds / 60U), (unsigned)(seconds % 60U));
-    }
-    else
-    {
-        (void)snprintf(detail, sizeof(detail), "%s",
-                       status->client_connected ? "手机已连接" :
-                       (status->bound ? "手机可随时连接" : "尚无配对"));
-    }
-    lv_label_set_text(state->detail_value, detail);
+    const bool confirmation = status->pending_confirmation &&
+                              status->confirmation_token != 0U;
+    const bool pairing = status->active && status->enabled;
 
-    if (status->active && status->enabled && !status->pending_confirmation)
-    {
-        lv_obj_set_hidden(state->ring_row, false);
-        uint32_t clamped = status->window_remaining_ms;
-        if (clamped > SETTINGS_BT_WINDOW_TOTAL_MS)
-        {
-            clamped = SETTINGS_BT_WINDOW_TOTAL_MS;
-        }
-        const uint32_t span = 360U * clamped / SETTINGS_BT_WINDOW_TOTAL_MS;
-        lv_obj_set_style_arc_opa(state->ring,
-                                 span > 0U ? LV_OPA_COVER : LV_OPA_TRANSP,
-                                 LV_PART_INDICATOR);
-        if (span > 0U)
-        {
-            lv_arc_set_angles(state->ring, 0, (lv_value_precise_t)span);
-        }
-    }
-    else
-    {
-        lv_obj_set_hidden(state->ring_row, true);
-    }
-
-    if (status->pending_confirmation && status->confirmation_token != 0U)
+    if (confirmation)
     {
         char passkey[8];
         state->token = status->confirmation_token;
@@ -159,11 +142,63 @@ static void _bluetooth_render(settings_bluetooth_state_t *state,
                        (unsigned)(status->numeric_comparison % 1000000U));
         lv_label_set_text(state->passkey_label, passkey);
         lv_obj_set_hidden(state->passkey_label, false);
+        lv_obj_set_hidden(state->ring_row, true);
         lv_obj_set_hidden(state->confirm_row, false);
+        app_ui_set_status_text(state->detail_label, "等待手机确认",
+                               APP_UI_STATUS_ACCENT);
     }
     else
     {
         _bluetooth_scrub_confirmation(state);
+        if (pairing)
+        {
+            char detail[48];
+            const uint32_t seconds = status->window_remaining_ms / 1000U;
+            (void)snprintf(detail, sizeof(detail),
+                           status->client_connected ? "已连接 · %u:%02u" :
+                           "等待连接 · %u:%02u",
+                           (unsigned)(seconds / 60U),
+                           (unsigned)(seconds % 60U));
+            app_ui_set_status_text(state->detail_label, detail,
+                                   APP_UI_STATUS_NEUTRAL);
+            lv_obj_set_hidden(state->ring_row, false);
+            uint32_t clamped = status->window_remaining_ms;
+            if (clamped > SETTINGS_BT_WINDOW_TOTAL_MS)
+            {
+                clamped = SETTINGS_BT_WINDOW_TOTAL_MS;
+            }
+            const uint32_t span =
+                360U * clamped / SETTINGS_BT_WINDOW_TOTAL_MS;
+            lv_obj_set_style_arc_opa(state->ring,
+                                     span > 0U ? LV_OPA_COVER : LV_OPA_TRANSP,
+                                     LV_PART_INDICATOR);
+            if (span > 0U)
+            {
+                lv_arc_set_angles(state->ring, 0, (lv_value_precise_t)span);
+            }
+        }
+        else
+        {
+            app_ui_set_status_text(state->detail_label,
+                                   status->client_connected ? "手机已连接" :
+                                   (status->bound ? "手机可随时连接" : "尚无配对"),
+                                   APP_UI_STATUS_NEUTRAL);
+            lv_obj_set_hidden(state->ring_row, true);
+        }
+    }
+
+    lv_obj_set_hidden(state->pair_panel, !(pairing || confirmation));
+    if (confirmation || pairing)
+    {
+        lv_obj_set_hidden(state->switch_group, true);
+        lv_obj_set_hidden(state->action_group, true);
+        lv_obj_set_hidden(state->danger_group, true);
+    }
+    else
+    {
+        lv_obj_set_hidden(state->switch_group, false);
+        lv_obj_set_hidden(state->action_group, false);
+        lv_obj_set_hidden(state->danger_group, !status->bound);
     }
 
     if (status->enabled && !status->transitioning)
@@ -233,8 +268,7 @@ static void _bluetooth_enable_event(lv_event_t *event)
     _bluetooth_refresh(state);
     if (result != ESP_OK)
     {
-        app_ui_set_status_text(state->status_value, "切换失败",
-                               APP_UI_STATUS_ERROR);
+        app_ui_pill_set(state->status_pill, "切换失败", APP_UI_STATUS_ERROR);
     }
 }
 
@@ -245,7 +279,7 @@ static void _bluetooth_pair_event(lv_event_t *event)
     _bluetooth_refresh(state);
     if (result != ESP_OK)
     {
-        app_ui_set_status_text(state->detail_value, "无法开启配对窗口",
+        app_ui_set_status_text(state->detail_label, "无法开启配对窗口",
                                APP_UI_STATUS_ERROR);
     }
 }
@@ -260,7 +294,7 @@ static void _bluetooth_apply_confirmation(settings_bluetooth_state_t *state,
     }
     if (device_link_service_confirm_binding(token, accept) != ESP_OK)
     {
-        app_ui_set_status_text(state->detail_value, "确认提交失败，请重试",
+        app_ui_set_status_text(state->detail_label, "确认提交失败，请重试",
                                APP_UI_STATUS_ERROR);
         return;
     }
@@ -287,9 +321,6 @@ static void _bluetooth_unbind_event(lv_event_t *event)
     device_link_service_status_t status;
     if (device_link_service_get_status(&status) != ESP_OK || !status.bound)
     {
-        lv_obj_set_hidden(state->unbind_status, false);
-        app_ui_set_status_text(state->unbind_status, "当前没有已绑定的手机",
-                               APP_UI_STATUS_NEUTRAL);
         return;
     }
     state->confirm_sheet = app_ui_sheet_open(state->page.root, "解除绑定",
@@ -347,47 +378,76 @@ static void _bluetooth_mount(const app_manager_page_context_t *context)
     memset(state, 0, sizeof(*state));
     state->subscription = EVENT_BUS_SUB_HANDLE_INVALID;
     app_ui_page_create(&state->page, "蓝牙", true);
-    /* Three shorter gaps plus a compact bottom inset keep the destructive
-     * row on the first screen. */
-    lv_obj_set_style_pad_row(state->page.content, 8, 0);
     lv_obj_set_style_pad_bottom(state->page.content, 8, 0);
 
-    lv_obj_t *bt_conn = app_ui_group_create(state->page.content);
-    (void)app_ui_group_add_switch(bt_conn, "蓝牙开关",
+    state->switch_group = app_ui_group_create(state->page.content);
+    (void)app_ui_group_add_switch(state->switch_group, "蓝牙开关",
                                   "关闭后暂停配对与连接",
                                   _bluetooth_enable_event, state,
                                   &state->enable_switch);
-    lv_obj_t *bt_info = app_ui_group_create(state->page.content);
-    (void)app_ui_group_add_value(bt_info, "状态", "读取中",
-                                 &state->status_value);
-    (void)app_ui_group_add_value(bt_info, "详情", "--",
-                                 &state->detail_value);
-    lv_obj_t *bt_action = app_ui_group_create(state->page.content);
+
+    lv_obj_t *bt_status = app_ui_group_create(state->page.content);
+    (void)settings_ui_add_status_index_row(bt_status, APP_IMAGE_UI_BLUETOOTH,
+                                           LV_SYMBOL_BLUETOOTH, "状态",
+                                           &state->status_pill,
+                                           APP_UI_STATUS_NEUTRAL, NULL, NULL);
+    (void)app_ui_group_add_value(bt_status, "详情", " ", &state->detail_label);
+    lv_obj_set_style_text_font(state->detail_label,
+                               app_ui_font(APP_THEME_FONT_SMALL), 0);
+    lv_obj_set_style_text_color(state->detail_label,
+                                lv_color_hex(APP_UI_COLOR_FAINT), 0);
+
+    state->action_group = app_ui_group_create(state->page.content);
     state->pair_command = app_ui_group_add_command(
-                              bt_action, LV_SYMBOL_BLUETOOTH, "配对手机",
-                              "开启绑定窗口，用手机发起",
+                              state->action_group, LV_SYMBOL_BLUETOOTH,
+                              "配对手机", "开启绑定窗口，用手机发起",
                               _bluetooth_pair_event, state);
 
-    lv_obj_t *ring_row = lv_obj_create(state->page.content);
-    lv_obj_remove_style_all(ring_row);
-    lv_obj_set_width(ring_row, LV_PCT(100));
-    lv_obj_set_height(ring_row, 96);
-    lv_obj_set_flex_flow(ring_row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(ring_row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    app_ui_make_passive(ring_row, false);
-    state->ring = app_ui_ring_create(ring_row, 96, 8, APP_UI_COLOR_TRACK);
-    lv_obj_set_hidden(ring_row, true);
-    state->ring_row = ring_row;
+    /* The passkey panel is the page's single focal block: instruction, code,
+     * then a thin countdown ring that only occupies space while the window is
+     * open. It sits above the fold in every pairing state. */
+    state->pair_panel = lv_obj_create(state->page.content);
+    lv_obj_remove_style_all(state->pair_panel);
+    lv_obj_set_width(state->pair_panel, LV_PCT(100));
+    lv_obj_set_height(state->pair_panel, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_color(state->pair_panel,
+                              lv_color_hex(APP_UI_COLOR_SURFACE), 0);
+    lv_obj_set_style_bg_opa(state->pair_panel, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(state->pair_panel, APP_UI_RADIUS_CARD, 0);
+    lv_obj_set_style_pad_all(state->pair_panel, APP_UI_CARD_PAD, 0);
+    lv_obj_set_style_pad_row(state->pair_panel, APP_UI_GAP_TIGHT, 0);
+    lv_obj_set_flex_flow(state->pair_panel, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(state->pair_panel, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    app_ui_make_passive(state->pair_panel, false);
 
-    state->passkey_label = lv_label_create(state->page.content);
+    lv_obj_t *instruction = lv_label_create(state->pair_panel);
+    lv_obj_set_style_text_color(instruction, lv_color_hex(APP_UI_COLOR_MUTED), 0);
+    lv_obj_set_style_text_font(instruction, app_ui_font(APP_THEME_FONT_SMALL), 0);
+    lv_label_set_text(instruction, "在手机上输入配对码");
+
+    state->passkey_label = lv_label_create(state->pair_panel);
     lv_obj_set_width(state->passkey_label, LV_PCT(100));
     lv_obj_set_style_text_align(state->passkey_label, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_text_color(state->passkey_label,
                                 lv_color_hex(APP_UI_COLOR_RAIN), 0);
     lv_obj_set_style_text_font(state->passkey_label,
-                               app_ui_font(APP_THEME_FONT_BIGL), 0);
+                               app_ui_font(APP_THEME_FONT_HUGE), 0);
     lv_label_set_text(state->passkey_label, "");
+
+    state->ring_row = lv_obj_create(state->pair_panel);
+    lv_obj_remove_style_all(state->ring_row);
+    lv_obj_set_width(state->ring_row, LV_PCT(100));
+    lv_obj_set_height(state->ring_row, 48);
+    lv_obj_set_flex_flow(state->ring_row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(state->ring_row, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    app_ui_make_passive(state->ring_row, false);
+    state->ring = app_ui_ring_create(state->ring_row, 48, 4,
+                                     APP_UI_COLOR_TRACK);
+    lv_obj_set_hidden(state->ring_row, true);
+    lv_obj_set_hidden(state->pair_panel, true);
+    lv_obj_move_to_index(state->pair_panel, 3);
 
     state->confirm_row = app_ui_button_row_create(state->page.content,
         APP_UI_BUTTON_HEIGHT);
@@ -397,14 +457,15 @@ static void _bluetooth_mount(const app_manager_page_context_t *context)
                                _bluetooth_deny_event, state);
     lv_obj_set_hidden(state->confirm_row, true);
 
-    lv_obj_t *bt_danger = app_ui_group_create(state->page.content);
+    state->danger_group = app_ui_group_create(state->page.content);
     state->unbind_action = app_ui_group_add_danger(
-                               bt_danger, LV_SYMBOL_TRASH, "解除绑定",
+                               state->danger_group, LV_SYMBOL_TRASH, "解除绑定",
                                NULL, _bluetooth_unbind_event, state);
     state->unbind_status = app_ui_add_body_label(state->page.content, " ");
     lv_obj_set_hidden(state->unbind_status, true);
 
-    state->refresh_timer = app_ui_timer_create_passive(_bluetooth_timer, 1000U, state);
+    state->refresh_timer = app_ui_timer_create_passive(_bluetooth_timer, 1000U,
+        state);
     _bluetooth_refresh(state);
 }
 
@@ -466,13 +527,16 @@ static void _bluetooth_unmount(const app_manager_page_context_t *context)
     }
     app_ui_page_destroy(&state->page);
     state->enable_switch = NULL;
-    state->status_value = NULL;
-    state->detail_value = NULL;
+    state->status_pill = NULL;
+    state->detail_label = NULL;
+    state->action_group = NULL;
     state->pair_command = NULL;
+    state->pair_panel = NULL;
     state->ring_row = NULL;
     state->ring = NULL;
     state->passkey_label = NULL;
     state->confirm_row = NULL;
+    state->danger_group = NULL;
     state->unbind_action = NULL;
     state->unbind_status = NULL;
     state->confirm_sheet = NULL;

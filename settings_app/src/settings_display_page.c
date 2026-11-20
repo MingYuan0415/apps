@@ -23,10 +23,15 @@ typedef struct settings_display_state
     lv_obj_t *percent_label;
     lv_obj_t *status_label;
     lv_obj_t *pm_status_label;
+    lv_obj_t *standby_section;
+    lv_obj_t *standby_row;
     lv_timer_t *pending_timer;
     int32_t pending_screen_ms;
     int32_t pending_standby_ms;
     uint8_t pending_ticks;
+    uint8_t committed_brightness;
+    bool dragging;
+    bool restoring;
     lv_obj_t *screen_chips[SETTINGS_SCREEN_CHIP_COUNT];
     lv_obj_t *standby_chips[SETTINGS_STANDBY_CHIP_COUNT];
     settings_display_chip_t chip_ctx[SETTINGS_SCREEN_CHIP_COUNT +
@@ -51,6 +56,10 @@ static const char *const k_standby_text[SETTINGS_STANDBY_CHIP_COUNT] =
 static void _display_sync(settings_display_state_t *state)
 {
     const uint8_t brightness = app_manager_screen_get_brightness();
+    if (!state->dragging)
+    {
+        state->committed_brightness = brightness;
+    }
     lv_slider_set_value(state->slider, brightness, LV_ANIM_OFF);
     lv_label_set_text_fmt(state->percent_label, "%u%%",
                           (unsigned)(((unsigned)brightness * 100U + 127U) /
@@ -79,17 +88,53 @@ static void _display_sync(settings_display_state_t *state)
         app_ui_chip_set_selected(state->standby_chips[index],
                                  standby == k_standby_ms[index]);
     }
+    if (state->standby_section != NULL)
+    {
+        lv_obj_set_hidden(state->standby_section, !standby_supported ||
+                          screen == -1);
+    }
+    if (state->standby_row != NULL)
+    {
+        lv_obj_set_hidden(state->standby_row, !standby_supported ||
+                          screen == -1);
+    }
 }
 
 static void _display_event(lv_event_t *event)
 {
     settings_display_state_t *state = lv_event_get_user_data(event);
+    const lv_event_code_t code = lv_event_get_code(event);
+    if (code == LV_EVENT_VALUE_CHANGED && state->restoring)
+    {
+        return;
+    }
     const uint8_t brightness = (uint8_t)lv_slider_get_value(state->slider);
+
+    if (code == LV_EVENT_PRESS_LOST)
+    {
+        state->dragging = false;
+        const esp_err_t result =
+            app_manager_screen_set_brightness(state->committed_brightness);
+        state->restoring = true;
+        lv_slider_set_value(state->slider, state->committed_brightness,
+                            LV_ANIM_OFF);
+        state->restoring = false;
+        lv_label_set_text_fmt(state->percent_label, "%u%%",
+                              (unsigned)(((unsigned)state->committed_brightness *
+                                          100U + 127U) / 255U));
+        app_ui_set_status_text(state->status_label,
+                               result == ESP_OK ? "已取消" : "取消失败",
+                               result == ESP_OK ? APP_UI_STATUS_NEUTRAL :
+                               APP_UI_STATUS_WARNING);
+        return;
+    }
+
     lv_label_set_text_fmt(state->percent_label, "%u%%",
                           (unsigned)(((unsigned)brightness * 100U + 127U) /
                                      255U));
-    if (lv_event_get_code(event) == LV_EVENT_VALUE_CHANGED)
+    if (code == LV_EVENT_VALUE_CHANGED)
     {
+        state->dragging = true;
         const esp_err_t result =
             app_manager_screen_set_brightness_temp(brightness);
         app_ui_set_status_text(state->status_label,
@@ -97,9 +142,14 @@ static void _display_event(lv_event_t *event)
                                result == ESP_OK ? APP_UI_STATUS_ACCENT :
                                APP_UI_STATUS_WARNING);
     }
-    else if (lv_event_get_code(event) == LV_EVENT_RELEASED)
+    else if (code == LV_EVENT_RELEASED)
     {
+        state->dragging = false;
         const esp_err_t result = app_manager_screen_set_brightness(brightness);
+        if (result == ESP_OK)
+        {
+            state->committed_brightness = brightness;
+        }
         app_ui_set_status_text(state->status_label,
                                result == ESP_OK ? "已保存" : "保存失败",
                                result == ESP_OK ? APP_UI_STATUS_SUCCESS :
@@ -222,60 +272,25 @@ static void _display_mount(const app_manager_page_context_t *context)
     lv_obj_set_scroll_dir(state->page.content, LV_DIR_NONE);
     lv_obj_set_scrollable(state->page.content, false);
     /* Everything, including the save-status line, must fit one screen. */
-    lv_obj_set_style_pad_bottom(state->page.content, 8, 0);
+    lv_obj_set_style_pad_top(state->page.content, 0, 0);
+    lv_obj_set_style_pad_bottom(state->page.content, 0, 0);
+    lv_obj_set_style_pad_row(state->page.content, 8, 0);
 
-    lv_obj_t *card = lv_obj_create(state->page.content);
-    lv_obj_remove_style_all(card);
-    lv_obj_set_width(card, LV_PCT(100));
-    lv_obj_set_height(card, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(card, lv_color_hex(APP_UI_COLOR_SURFACE), 0);
-    lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(card, APP_UI_RADIUS_CARD, 0);
-    lv_obj_set_style_pad_all(card, 12, 0);
-    lv_obj_set_style_pad_row(card, 8, 0);
-    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
-    app_ui_make_passive(card, false);
+    lv_obj_t *brightness_section = app_ui_add_section(state->page.content,
+        "亮度");
+    lv_obj_set_style_pad_top(brightness_section, 0, 0);
+    (void)settings_ui_add_level_row(state->page.content,
+                                    APP_IMAGE_UI_BRIGHTNESS,
+                                    LV_SYMBOL_IMAGE,
+                                    APP_UI_COLOR_SUN,
+                                    10, 255,
+                                    (int32_t)app_manager_screen_get_brightness(),
+                                    _display_event, state,
+                                    &state->slider,
+                                    &state->percent_label);
 
-    lv_obj_t *heading = app_ui_button_row_create(card, 28);
-    lv_obj_t *label = lv_label_create(heading);
-    lv_obj_set_style_text_color(label, lv_color_hex(APP_UI_COLOR_TEXT), 0);
-    lv_obj_set_style_text_font(label, app_ui_font(APP_THEME_FONT_BODY), 0);
-    lv_label_set_text(label, "亮度");
-    state->percent_label = lv_label_create(heading);
-    lv_obj_set_style_text_color(state->percent_label,
-                                lv_color_hex(APP_UI_COLOR_RAIN), 0);
-    lv_obj_set_style_text_font(state->percent_label,
-                               app_ui_font(APP_THEME_FONT_BODY), 0);
-    lv_label_set_text(state->percent_label, "--%");
-
-    state->slider = lv_slider_create(card);
-    lv_obj_set_width(state->slider, LV_PCT(100));
-    lv_obj_set_height(state->slider, 16);
-    lv_slider_set_range(state->slider, 10, 255);
-    lv_obj_set_style_bg_color(state->slider, lv_color_hex(APP_UI_COLOR_TRACK),
-                              LV_PART_MAIN);
-    /* The knob overhangs the 16 px track by 6 px on each side, so inset the
-     * track by the same radius and the handle stays inside the card at both
-     * ends instead of being clipped by the surface edge. */
-    lv_obj_set_style_pad_left(state->slider, 14, LV_PART_MAIN);
-    lv_obj_set_style_pad_right(state->slider, 14, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(state->slider, lv_color_hex(APP_UI_COLOR_RAIN),
-                              LV_PART_INDICATOR);
-    lv_obj_set_style_bg_color(state->slider, lv_color_hex(APP_UI_COLOR_TEXT),
-                              LV_PART_KNOB);
-    lv_obj_set_style_radius(state->slider, LV_RADIUS_CIRCLE, LV_PART_KNOB);
-    /* Classic track plus handle: 16 px capsule with a 28 px round knob
-     * (16 px object height + 6 px pad each side), not a ball inside a bar. */
-    lv_obj_set_style_pad_all(state->slider, 6, LV_PART_KNOB);
-    lv_obj_set_style_shadow_width(state->slider, 0, LV_PART_KNOB);
-    /* 16 px track + 14 px each side keeps the drag band at 44 px. */
-    lv_obj_set_ext_click_area(state->slider, 14);
-    lv_obj_add_event_cb(state->slider, _display_event, LV_EVENT_VALUE_CHANGED,
-                        state);
-    lv_obj_add_event_cb(state->slider, _display_event, LV_EVENT_RELEASED,
-                        state);
-
-    state->status_label = app_ui_add_body_label(card, "拖动即时预览,松手保存");
+    state->status_label = app_ui_add_body_label(state->page.content,
+        "拖动即时预览,松手保存");
     lv_obj_set_width(state->status_label, LV_PCT(100));
     lv_obj_set_style_text_font(state->status_label,
                                app_ui_font(APP_THEME_FONT_SMALL), 0);
@@ -285,17 +300,18 @@ static void _display_mount(const app_manager_page_context_t *context)
     lv_obj_t *screen_section = app_ui_add_section(state->page.content,
         "自动熄屏");
     lv_obj_set_style_pad_top(screen_section, 4, 0);
-    lv_obj_t *screen_row = app_ui_chip_row_create(state->page.content);
+    lv_obj_t *screen_row = settings_ui_add_segmented_row(state->page.content);
     _display_add_chips(state, screen_row, state->screen_chips, k_screen_text,
                        k_screen_ms, SETTINGS_SCREEN_CHIP_COUNT, 0U, false);
 
     if (app_manager_pm_is_standby_supported())
     {
-        lv_obj_t *standby_section = app_ui_add_section(state->page.content,
+        state->standby_section = app_ui_add_section(state->page.content,
             "熄屏后待机");
-        lv_obj_set_style_pad_top(standby_section, 4, 0);
-        lv_obj_t *standby_row = app_ui_chip_row_create(state->page.content);
-        _display_add_chips(state, standby_row, state->standby_chips,
+        lv_obj_set_style_pad_top(state->standby_section, 4, 0);
+        state->standby_row = settings_ui_add_segmented_row(
+                                 state->page.content);
+        _display_add_chips(state, state->standby_row, state->standby_chips,
                            k_standby_text, k_standby_ms,
                            SETTINGS_STANDBY_CHIP_COUNT,
                            SETTINGS_SCREEN_CHIP_COUNT, true);
@@ -341,6 +357,8 @@ static void _display_unmount(const app_manager_page_context_t *context)
     state->percent_label = NULL;
     state->status_label = NULL;
     state->pm_status_label = NULL;
+    state->standby_section = NULL;
+    state->standby_row = NULL;
     for (size_t index = 0U; index < SETTINGS_SCREEN_CHIP_COUNT; ++index)
     {
         state->screen_chips[index] = NULL;

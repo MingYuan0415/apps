@@ -110,6 +110,7 @@ add_executable(settings_factory_reset_page_test
     settings_factory_reset_page_test.c
     lvgl_image_fake.c
     ../../common/src/app_ui.c
+    ../../common/src/app_ui_text.c
     ../../settings_app/src/settings_factory_reset_page.c
 )
 
@@ -137,6 +138,7 @@ add_executable(files_pages_test
     ../../files_app/src/files_detail_page.c
     ../../settings_app/src/settings_device_page.c
     ../../settings_app/src/settings_storage_page.c
+    ../../settings_app/src/settings_ui_common.c
     ../../recorder_app/src/recorder_shared.c
     ../../recorder_app/src/recorder_app.c
     ../../recorder_app/src/recorder_files_page.c

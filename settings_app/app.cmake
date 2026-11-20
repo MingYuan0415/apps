@@ -3,6 +3,7 @@ set(MT_APP_REQUIRED TRUE)
 set(MT_APP_HIDDEN FALSE)
 set(MT_APP_SOURCES
     src/settings_app.c
+    src/settings_ui_common.c
     src/settings_display_page.c
     src/settings_wifi_page.c
     src/settings_wifi_settle.c

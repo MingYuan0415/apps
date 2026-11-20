@@ -21,6 +21,7 @@ typedef struct settings_wifi_state
     lv_obj_t *attempt_row;
     lv_obj_t *attempt_network;
     lv_obj_t *attempt_network_row;
+    lv_obj_t *forget_group;
     lv_obj_t *forget_action;
     lv_obj_t *forget_status;
     lv_obj_t *scan_hint;
@@ -290,47 +291,18 @@ static void _wifi_saved_row_event(lv_event_t *event)
 static void _wifi_render_saved(settings_wifi_state_t *state)
 {
     lv_obj_clean(state->saved_list);
+    lv_obj_set_hidden(state->forget_group, state->profiles.count == 0U);
     if (state->profiles.count == 0U)
     {
-        lv_obj_t *empty = app_ui_add_body_label(state->saved_list,
-                                                "尚未保存任何网络");
-        lv_obj_set_width(empty, LV_PCT(100));
-        lv_obj_set_style_text_color(empty, lv_color_hex(APP_UI_COLOR_MUTED), 0);
+        (void)app_ui_add_empty_state(state->saved_list, "尚未保存任何网络",
+                                     "连接过的网络会显示在这里");
         return;
     }
+    lv_obj_t *group = app_ui_group_create(state->saved_list);
     for (size_t index = 0U; index < state->profiles.count; ++index)
     {
         const connectivity_manager_profile_info_t *info =
             &state->profiles.profiles[index];
-        lv_obj_t *row = lv_button_create(state->saved_list);
-        app_ui_click_only(row);
-        lv_obj_set_width(row, LV_PCT(100));
-        lv_obj_set_height(row, LV_SIZE_CONTENT);
-        lv_obj_set_style_min_height(row, APP_UI_ROW_HEIGHT, 0);
-        lv_obj_set_style_radius(row, APP_UI_RADIUS_CARD, 0);
-        lv_obj_set_style_bg_color(row, lv_color_hex(APP_UI_COLOR_SURFACE), 0);
-        lv_obj_set_style_bg_color(row, lv_color_hex(APP_UI_COLOR_SURFACE_HI),
-                                  LV_STATE_PRESSED);
-        lv_obj_set_style_shadow_width(row, 0, 0);
-        lv_obj_set_style_pad_left(row, 16, 0);
-        lv_obj_set_style_pad_right(row, 14, 0);
-        lv_obj_set_style_pad_top(row, 8, 0);
-        lv_obj_set_style_pad_bottom(row, 8, 0);
-        lv_obj_set_style_pad_row(row, 2, 0);
-        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                              LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_user_data(row, (void *)(uintptr_t)index);
-        lv_obj_add_event_cb(row, _wifi_saved_row_event, LV_EVENT_CLICKED, state);
-
-        lv_obj_t *name = lv_label_create(row);
-        lv_obj_set_width(name, LV_PCT(100));
-        lv_label_set_long_mode(name, LV_LABEL_LONG_WRAP);
-        lv_obj_set_style_text_color(name, lv_color_hex(APP_UI_COLOR_TEXT), 0);
-        lv_obj_set_style_text_font(name,
-                                   app_ui_font(APP_THEME_FONT_SMALL), 0);
-        lv_label_set_text(name, info->ssid);
-
         char detail[40];
         const char *sec = info->security == CONNECTIVITY_MANAGER_SECURITY_OPEN ?
                           "开放" :
@@ -338,15 +310,16 @@ static void _wifi_render_saved(settings_wifi_state_t *state)
                            CONNECTIVITY_MANAGER_SECURITY_PERSONAL ?
                            "加密" : "不支持");
         (void)snprintf(detail, sizeof(detail), "%s%s", sec,
-                       info->active ? " 当前" : "");
-        lv_obj_t *note = lv_label_create(row);
-        lv_obj_set_width(note, LV_PCT(100));
-        lv_obj_set_style_text_color(note,
-                                    lv_color_hex(info->active ?
-                                            APP_UI_COLOR_RAIN : APP_UI_COLOR_MUTED),
-                                    0);
-        lv_obj_set_style_text_font(note, app_ui_font(APP_THEME_FONT_BODY), 0);
-        lv_label_set_text(note, detail);
+                       info->active ? " · 当前" : "");
+        lv_obj_t *row = settings_ui_add_network_row(
+                            group, info->ssid, detail,
+                            info->active ? APP_UI_STATUS_ACCENT :
+                            APP_UI_STATUS_NEUTRAL,
+                            _wifi_saved_row_event, state);
+        if (row != NULL)
+        {
+            lv_obj_set_user_data(row, (void *)(uintptr_t)index);
+        }
     }
 }
 
@@ -358,54 +331,27 @@ static void _wifi_render_scan(settings_wifi_state_t *state)
     {
         return;
     }
+    lv_obj_t *group = app_ui_group_create(state->scan_list);
     for (size_t index = 0U; index < state->scan.record_count; ++index)
     {
         const connectivity_manager_scan_record_t *record =
             &state->scan.records[index];
-        lv_obj_t *row = lv_button_create(state->scan_list);
-        app_ui_click_only(row);
-        lv_obj_set_width(row, LV_PCT(100));
-        lv_obj_set_height(row, LV_SIZE_CONTENT);
-        lv_obj_set_style_min_height(row, APP_UI_ROW_HEIGHT, 0);
-        lv_obj_set_style_radius(row, APP_UI_RADIUS_CARD, 0);
-        lv_obj_set_style_bg_color(row, lv_color_hex(APP_UI_COLOR_SURFACE), 0);
-        lv_obj_set_style_bg_color(row, lv_color_hex(APP_UI_COLOR_SURFACE_HI),
-                                  LV_STATE_PRESSED);
-        lv_obj_set_style_shadow_width(row, 0, 0);
-        lv_obj_set_style_pad_left(row, 16, 0);
-        lv_obj_set_style_pad_right(row, 14, 0);
-        lv_obj_set_style_pad_top(row, 6, 0);
-        lv_obj_set_style_pad_bottom(row, 6, 0);
-        lv_obj_set_style_pad_row(row, 2, 0);
-        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                              LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_user_data(row, (void *)(uintptr_t)index);
-        lv_obj_add_event_cb(row, _wifi_row_event, LV_EVENT_CLICKED, state);
-
-        lv_obj_t *name = lv_label_create(row);
-        lv_obj_set_width(name, LV_PCT(100));
-        lv_label_set_long_mode(name, LV_LABEL_LONG_WRAP);
-        lv_obj_set_style_text_color(name, lv_color_hex(APP_UI_COLOR_TEXT), 0);
-        lv_obj_set_style_text_font(name,
-                                   app_ui_font(APP_THEME_FONT_SMALL), 0);
-        lv_label_set_text(name, record->ssid);
-
         char detail[40];
         const char *sec = record->security ==
                           CONNECTIVITY_MANAGER_SECURITY_OPEN ? "开放" :
                           (record->security ==
                            CONNECTIVITY_MANAGER_SECURITY_PERSONAL ? "加密" : "不支持");
-        (void)snprintf(detail, sizeof(detail), "%s%s %d", sec,
-                       record->saved ? " 已保存" : "", (int)record->rssi);
-        lv_obj_t *info = lv_label_create(row);
-        lv_obj_set_width(info, LV_PCT(100));
-        lv_obj_set_style_text_color(info,
-                                    lv_color_hex(record->saved ?
-                                            APP_UI_COLOR_RAIN : APP_UI_COLOR_MUTED),
-                                    0);
-        lv_obj_set_style_text_font(info, app_ui_font(APP_THEME_FONT_BODY), 0);
-        lv_label_set_text(info, detail);
+        (void)snprintf(detail, sizeof(detail), "%s%s · %d dBm", sec,
+                       record->saved ? " · 已保存" : "", (int)record->rssi);
+        lv_obj_t *row = settings_ui_add_network_row(
+                            group, record->ssid, detail,
+                            record->saved ? APP_UI_STATUS_ACCENT :
+                            APP_UI_STATUS_NEUTRAL,
+                            _wifi_row_event, state);
+        if (row != NULL)
+        {
+            lv_obj_set_user_data(row, (void *)(uintptr_t)index);
+        }
     }
 }
 
@@ -763,9 +709,9 @@ static void _wifi_mount(const app_manager_page_context_t *context)
     lv_obj_set_style_pad_row(state->saved_list, 8, 0);
     app_ui_make_passive(state->saved_list, false);
 
-    lv_obj_t *danger_group = app_ui_group_create(state->page.content);
+    state->forget_group = app_ui_group_create(state->page.content);
     state->forget_action = app_ui_group_add_danger(
-                               danger_group, LV_SYMBOL_TRASH, "忘记网络",
+                               state->forget_group, LV_SYMBOL_TRASH, "忘记网络",
                                "清除已保存的凭据", _wifi_forget_event,
                                state);
     state->forget_status = app_ui_add_body_label(state->page.content, " ");
@@ -834,6 +780,7 @@ static void _wifi_unmount(const app_manager_page_context_t *context)
     state->attempt_row = NULL;
     state->attempt_network = NULL;
     state->attempt_network_row = NULL;
+    state->forget_group = NULL;
     state->forget_action = NULL;
     state->forget_status = NULL;
     state->scan_hint = NULL;

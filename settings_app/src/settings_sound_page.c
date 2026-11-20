@@ -11,6 +11,10 @@ typedef struct settings_sound_state
     lv_obj_t *slider;
     lv_obj_t *percent_label;
     lv_obj_t *status_label;
+    lv_obj_t *output_pill;
+    uint8_t committed_volume;
+    bool dragging;
+    bool restoring;
 } settings_sound_state_t;
 
 _Static_assert(sizeof(settings_sound_state_t) <= APP_MANAGER_PAGE_STATE_BYTES,
@@ -33,6 +37,7 @@ static void _sound_sync(settings_sound_state_t *state)
         lv_label_set_text(state->percent_label, "--");
         app_ui_set_status_text(state->status_label, "音频不可用",
                                APP_UI_STATUS_WARNING);
+        app_ui_pill_set(state->output_pill, "不可用", APP_UI_STATUS_ERROR);
         return;
     }
     lv_obj_remove_state(state->slider, LV_STATE_DISABLED);
@@ -40,10 +45,26 @@ static void _sound_sync(settings_sound_state_t *state)
     {
         percent = 100U;
     }
+    if (!state->dragging)
+    {
+        state->committed_volume = percent;
+    }
     lv_slider_set_value(state->slider, (int32_t)percent, LV_ANIM_OFF);
     _sound_percent_text(state, percent);
-    app_ui_set_status_text(state->status_label, "拖动即时生效,松手保存",
-                           APP_UI_STATUS_NEUTRAL);
+
+    bool muted = false;
+    if (audio_service_get_mute(&muted) == ESP_OK && muted)
+    {
+        app_ui_set_status_text(state->status_label, "已静音",
+                               APP_UI_STATUS_WARNING);
+        app_ui_pill_set(state->output_pill, "静音", APP_UI_STATUS_WARNING);
+    }
+    else
+    {
+        app_ui_set_status_text(state->status_label, "拖动即时生效,松手保存",
+                               APP_UI_STATUS_NEUTRAL);
+        app_ui_pill_set(state->output_pill, "扬声器", APP_UI_STATUS_SUCCESS);
+    }
 }
 
 static void _sound_event(lv_event_t *event)
@@ -53,10 +74,34 @@ static void _sound_event(lv_event_t *event)
     {
         return;
     }
-    const uint8_t percent = (uint8_t)lv_slider_get_value(state->slider);
-    _sound_percent_text(state, percent);
-    if (lv_event_get_code(event) == LV_EVENT_VALUE_CHANGED)
+    const lv_event_code_t code = lv_event_get_code(event);
+    if (code == LV_EVENT_VALUE_CHANGED && state->restoring)
     {
+        return;
+    }
+    const uint8_t percent = (uint8_t)lv_slider_get_value(state->slider);
+
+    if (code == LV_EVENT_PRESS_LOST)
+    {
+        state->dragging = false;
+        const esp_err_t result =
+            audio_service_set_volume(state->committed_volume);
+        state->restoring = true;
+        lv_slider_set_value(state->slider, state->committed_volume,
+                            LV_ANIM_OFF);
+        state->restoring = false;
+        _sound_percent_text(state, state->committed_volume);
+        app_ui_set_status_text(state->status_label,
+                               result == ESP_OK ? "已取消" : "取消失败",
+                               result == ESP_OK ? APP_UI_STATUS_NEUTRAL :
+                               APP_UI_STATUS_WARNING);
+        return;
+    }
+
+    _sound_percent_text(state, percent);
+    if (code == LV_EVENT_VALUE_CHANGED)
+    {
+        state->dragging = true;
         /* Preview only: set_volume never touches flash, so the drag stays
          * cheap and the codec is the single side effect. */
         const esp_err_t result = audio_service_set_volume(percent);
@@ -65,12 +110,17 @@ static void _sound_event(lv_event_t *event)
                                result == ESP_OK ? APP_UI_STATUS_ACCENT :
                                APP_UI_STATUS_WARNING);
     }
-    else if (lv_event_get_code(event) == LV_EVENT_RELEASED)
+    else if (code == LV_EVENT_RELEASED)
     {
+        state->dragging = false;
         /* The settled level is applied now; audio_service queues the one-byte
          * NVS commit on a flash-safe worker. */
         const esp_err_t result =
             audio_service_set_volume_persisted(percent);
+        if (result == ESP_OK)
+        {
+            state->committed_volume = percent;
+        }
         app_ui_set_status_text(state->status_label,
                                result == ESP_OK ? "已保存" : "保存失败",
                                result == ESP_OK ? APP_UI_STATUS_SUCCESS :
@@ -85,61 +135,32 @@ static void _sound_mount(const app_manager_page_context_t *context)
     app_ui_page_create(&state->page, "声音", true);
     lv_obj_set_scroll_dir(state->page.content, LV_DIR_NONE);
     lv_obj_set_scrollable(state->page.content, false);
-    lv_obj_set_style_pad_bottom(state->page.content, 8, 0);
+    lv_obj_set_style_pad_top(state->page.content, 0, 0);
+    lv_obj_set_style_pad_bottom(state->page.content, 0, 0);
 
-    lv_obj_t *card = lv_obj_create(state->page.content);
-    lv_obj_remove_style_all(card);
-    lv_obj_set_width(card, LV_PCT(100));
-    lv_obj_set_height(card, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(card, lv_color_hex(APP_UI_COLOR_SURFACE), 0);
-    lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(card, APP_UI_RADIUS_CARD, 0);
-    lv_obj_set_style_pad_all(card, 12, 0);
-    lv_obj_set_style_pad_row(card, 8, 0);
-    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
-    app_ui_make_passive(card, false);
+    lv_obj_t *volume_section = app_ui_add_section(state->page.content, "音量");
+    lv_obj_set_style_pad_top(volume_section, 0, 0);
+    (void)settings_ui_add_level_row(state->page.content,
+                                    APP_IMAGE_UI_VOLUME,
+                                    LV_SYMBOL_VOLUME_MAX,
+                                    APP_UI_COLOR_RAIN,
+                                    0, 100, 0,
+                                    _sound_event, state,
+                                    &state->slider,
+                                    &state->percent_label);
 
-    lv_obj_t *heading = app_ui_button_row_create(card, 28);
-    lv_obj_t *label = lv_label_create(heading);
-    lv_obj_set_style_text_color(label, lv_color_hex(APP_UI_COLOR_TEXT), 0);
-    lv_obj_set_style_text_font(label, app_ui_font(APP_THEME_FONT_BODY), 0);
-    lv_label_set_text(label, "音量");
-    state->percent_label = lv_label_create(heading);
-    lv_obj_set_style_text_color(state->percent_label,
-                                lv_color_hex(APP_UI_COLOR_RAIN), 0);
-    lv_obj_set_style_text_font(state->percent_label,
-                               app_ui_font(APP_THEME_FONT_BODY), 0);
-    lv_label_set_text(state->percent_label, "--%");
-
-    state->slider = lv_slider_create(card);
-    lv_obj_set_width(state->slider, LV_PCT(100));
-    lv_obj_set_height(state->slider, 16);
-    lv_slider_set_range(state->slider, 0, 100);
-    lv_obj_set_style_bg_color(state->slider, lv_color_hex(APP_UI_COLOR_TRACK),
-                              LV_PART_MAIN);
-    /* The knob overhangs the 16 px track by 6 px on each side, so inset the
-     * track by the same radius and the handle stays inside the card at both
-     * ends instead of being clipped by the surface edge. */
-    lv_obj_set_style_pad_left(state->slider, 14, LV_PART_MAIN);
-    lv_obj_set_style_pad_right(state->slider, 14, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(state->slider, lv_color_hex(APP_UI_COLOR_RAIN),
-                              LV_PART_INDICATOR);
-    lv_obj_set_style_bg_color(state->slider, lv_color_hex(APP_UI_COLOR_TEXT),
-                              LV_PART_KNOB);
-    lv_obj_set_style_radius(state->slider, LV_RADIUS_CIRCLE, LV_PART_KNOB);
-    lv_obj_set_style_pad_all(state->slider, 6, LV_PART_KNOB);
-    lv_obj_set_style_shadow_width(state->slider, 0, LV_PART_KNOB);
-    /* 16 px track + 14 px each side keeps the drag band at 44 px. */
-    lv_obj_set_ext_click_area(state->slider, 14);
-    lv_obj_add_event_cb(state->slider, _sound_event, LV_EVENT_VALUE_CHANGED,
-                        state);
-    lv_obj_add_event_cb(state->slider, _sound_event, LV_EVENT_RELEASED,
-                        state);
-
-    state->status_label = app_ui_add_body_label(card, " ");
+    state->status_label = app_ui_add_body_label(state->page.content, " ");
     lv_obj_set_width(state->status_label, LV_PCT(100));
     lv_obj_set_style_text_font(state->status_label,
                                app_ui_font(APP_THEME_FONT_SMALL), 0);
+    lv_obj_set_style_text_color(state->status_label,
+                                lv_color_hex(APP_UI_COLOR_FAINT), 0);
+
+    lv_obj_t *output_group = app_ui_group_create(state->page.content);
+    (void)settings_ui_add_status_index_row(output_group, APP_IMAGE_UI_VOLUME,
+                                           LV_SYMBOL_VOLUME_MAX, "输出",
+                                           &state->output_pill,
+                                           APP_UI_STATUS_SUCCESS, NULL, NULL);
 
     _sound_sync(state);
 }
@@ -156,6 +177,7 @@ static void _sound_unmount(const app_manager_page_context_t *context)
     state->slider = NULL;
     state->percent_label = NULL;
     state->status_label = NULL;
+    state->output_pill = NULL;
 }
 
 static const app_manager_page_ops_t s_settings_sound_ops =

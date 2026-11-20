@@ -478,6 +478,11 @@ lv_obj_t *lv_bar_create(lv_obj_t *parent)
     return _test_object_create(parent, false, false);
 }
 
+lv_obj_t *lv_slider_create(lv_obj_t *parent)
+{
+    return _test_object_create(parent, true, false);
+}
+
 lv_obj_t *lv_obj_create(lv_obj_t *parent)
 {
     return _test_object_create(parent, false, false);

@@ -96,14 +96,20 @@ static bool _test_has_live_label_containing(const char *text)
 
 static lv_obj_t *_test_find_button_for_label(const char *text)
 {
-    lv_obj_t *label = _test_find_live_label(text);
-    assert(label != NULL);
-    for (lv_obj_t *object = label->parent; object != NULL;
-            object = object->parent)
+    for (size_t index = 0U; index < TEST_OBJECT_CAPACITY; ++index)
     {
-        if (object->button)
+        if (!s_objects[index].live || !s_objects[index].label ||
+                strcmp(s_objects[index].text, text) != 0)
         {
-            return object;
+            continue;
+        }
+        for (lv_obj_t *object = s_objects[index].parent; object != NULL;
+                object = object->parent)
+        {
+            if (object->button)
+            {
+                return object;
+            }
         }
     }
     return NULL;
@@ -381,6 +387,42 @@ void lv_obj_set_style_text_font(lv_obj_t *object, const lv_font_t *font,
     (void)selector;
 }
 
+void lv_obj_update_layout(lv_obj_t *object)
+{
+    (void)object;
+}
+
+int32_t lv_obj_get_content_width(const lv_obj_t *object)
+{
+    (void)object;
+    return 320;
+}
+
+int32_t lv_font_get_glyph_width(const lv_font_t *font, uint32_t letter,
+                                uint32_t letter_next)
+{
+    (void)font;
+    (void)letter;
+    (void)letter_next;
+    return 12;
+}
+
+const lv_font_t *lv_obj_get_style_text_font(const lv_obj_t *object,
+        int selector)
+{
+    (void)object;
+    (void)selector;
+    return LV_FONT_DEFAULT;
+}
+
+int32_t lv_obj_get_style_text_letter_space(const lv_obj_t *object,
+        int selector)
+{
+    (void)object;
+    (void)selector;
+    return 0;
+}
+
 lv_obj_t *app_manager_this_page_screen(void)
 {
     return &s_screen;
@@ -477,12 +519,21 @@ int main(void)
     assert((confirm_text->flags & LV_OBJ_FLAG_CLICKABLE) == 0U);
 
     _test_click(confirm);
+    assert(s_request_count == 0U);
+    lv_obj_t *sheet_confirm =
+        _test_find_button_for_label("恢复出厂设置");
+    assert(sheet_confirm != NULL);
+    _test_click(sheet_confirm);
     assert(s_request_count == 1U);
     assert((confirm->state & LV_STATE_DISABLED) == 0U);
     assert(_test_find_live_label("无法保存恢复请求，请重试") != NULL);
 
     s_request_result = ESP_OK;
     _test_click(confirm);
+    assert(s_request_count == 1U);
+    sheet_confirm = _test_find_button_for_label("恢复出厂设置");
+    assert(sheet_confirm != NULL);
+    _test_click(sheet_confirm);
     assert(s_request_count == 2U);
     assert((confirm->state & LV_STATE_DISABLED) != 0U);
     assert(_test_find_live_label("恢复请求已受理，正在重启") != NULL);

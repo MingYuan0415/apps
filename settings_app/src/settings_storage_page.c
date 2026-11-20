@@ -8,8 +8,10 @@ typedef struct settings_storage_state
 {
     app_ui_page_t page;
     lv_obj_t *state_value;
-    lv_obj_t *capacity_value;
-    lv_obj_t *free_value;
+    lv_obj_t *space_value;
+    lv_obj_t *space_detail;
+    lv_obj_t *capacity_meter;
+    lv_obj_t *operation_row;
     lv_obj_t *operation_value;
     lv_obj_t *status_label;
     lv_obj_t *mount_button;
@@ -117,23 +119,34 @@ static void _storage_render(settings_storage_state_t *state)
                                       APP_UI_STATUS_SUCCESS) :
                            APP_UI_STATUS_WARNING);
 
-    if (available && snapshot.space.valid)
+    if (available && snapshot.space.valid && snapshot.space.total_bytes > 0U)
     {
-        char text[32];
+        char text[64];
+        const uint64_t total = snapshot.space.total_bytes;
+        const uint64_t free = snapshot.space.free_bytes > total ?
+                              total : snapshot.space.free_bytes;
         (void)snprintf(text, sizeof(text), "%llu MB",
-                       (unsigned long long)(snapshot.space.total_bytes /
-                                            (1024ULL * 1024ULL)));
-        lv_label_set_text(state->capacity_value, text);
-        (void)snprintf(text, sizeof(text), "%llu MB",
-                       (unsigned long long)(snapshot.space.free_bytes /
-                                            (1024ULL * 1024ULL)));
-        lv_label_set_text(state->free_value, text);
+                       (unsigned long long)(free / (1024ULL * 1024ULL)));
+        lv_label_set_text(state->space_value, text);
+        const uint32_t used_percent =
+            (uint32_t)(((total - free) * 100U) / total);
+        (void)snprintf(text, sizeof(text), "总容量 %llu MB · 已用 %u%%",
+                       (unsigned long long)(total / (1024ULL * 1024ULL)),
+                       (unsigned)used_percent);
+        lv_label_set_text(state->space_detail, text);
+        settings_ui_meter_set(state->capacity_meter, (int32_t)used_percent);
+        lv_obj_set_style_bg_color(state->capacity_meter,
+                                  lv_color_hex(used_percent >= 90U ?
+                                               APP_UI_COLOR_WARNING :
+                                               APP_UI_COLOR_RAIN),
+                                  LV_PART_INDICATOR);
     }
     else
     {
         /* A failed query is unknown capacity, not zero bytes. */
-        lv_label_set_text(state->capacity_value, "未知");
-        lv_label_set_text(state->free_value, "未知");
+        lv_label_set_text(state->space_value, "未知");
+        lv_label_set_text(state->space_detail, "容量不可用");
+        settings_ui_meter_set(state->capacity_meter, 0);
     }
 
     const char *operation = "空闲";
@@ -155,7 +168,16 @@ static void _storage_render(settings_storage_state_t *state)
     }
     lv_label_set_text(state->operation_value, operation);
 
-    state->operation_pending = available && snapshot.busy;
+    state->operation_pending = available &&
+                               (snapshot.busy ||
+                                snapshot.storage.state ==
+                                FILE_SERVICE_RESULT_ACCEPTED ||
+                                snapshot.storage.state ==
+                                FILE_SERVICE_RESULT_RUNNING);
+    if (state->operation_row != NULL)
+    {
+        lv_obj_set_hidden(state->operation_row, !state->operation_pending);
+    }
     _storage_button_enabled(state->mount_button, idle && !mounted);
     /* Refresh is non-destructive; errors retain unknown rather than zero. */
     _storage_button_enabled(state->refresh_button, true);
@@ -391,15 +413,22 @@ static void _storage_mount(const app_manager_page_context_t *context)
     lv_obj_set_scrollable(state->page.content, true);
     lv_obj_set_scrollbar_mode(state->page.content, LV_SCROLLBAR_MODE_OFF);
 
+    lv_obj_t *space_box = settings_ui_add_readout(state->page.content,
+        "剩余空间",
+        &state->space_value);
+    state->capacity_meter = settings_ui_add_meter(space_box,
+        APP_UI_COLOR_RAIN);
+    state->space_detail = app_ui_add_body_label(space_box, "容量读取中");
+    lv_obj_set_style_text_font(state->space_detail,
+                               app_ui_font(APP_THEME_FONT_SMALL), 0);
+    lv_obj_set_style_text_color(state->space_detail,
+                                lv_color_hex(APP_UI_COLOR_FAINT), 0);
+
     lv_obj_t *group = app_ui_group_create(state->page.content);
     (void)app_ui_group_add_value(group, "挂载状态", "读取中",
                                  &state->state_value);
-    (void)app_ui_group_add_value(group, "总容量", "读取中",
-                                 &state->capacity_value);
-    (void)app_ui_group_add_value(group, "剩余空间", "读取中",
-                                 &state->free_value);
-    (void)app_ui_group_add_value(group, "当前操作", "读取中",
-                                 &state->operation_value);
+    state->operation_row = app_ui_group_add_value(group, "当前操作", "读取中",
+        &state->operation_value);
 
     lv_obj_t *action_group = app_ui_group_create(state->page.content);
     if (app_manager_builtin_has_app(APP_MANAGER_ID_FILES))
@@ -473,8 +502,10 @@ static void _storage_unmount(const app_manager_page_context_t *context)
     }
     app_ui_page_destroy(&state->page);
     state->state_value = NULL;
-    state->capacity_value = NULL;
-    state->free_value = NULL;
+    state->space_value = NULL;
+    state->space_detail = NULL;
+    state->capacity_meter = NULL;
+    state->operation_row = NULL;
     state->operation_value = NULL;
     state->status_label = NULL;
     state->mount_button = NULL;

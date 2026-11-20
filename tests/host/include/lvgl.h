@@ -91,6 +91,7 @@ typedef int lv_text_align_t;
 #define LV_LABEL_LONG_DOT            0
 #define LV_LABEL_LONG_WRAP           1
 #define LV_LABEL_LONG_SCROLL_CIRCULAR 2
+#define LV_LABEL_LONG_CLIP            3
 #define LV_OBJ_FLAG_SCROLLABLE       1
 #define LV_OBJ_FLAG_CLICKABLE        2
 #define LV_OBJ_FLAG_CLICK_FOCUSABLE  4
@@ -167,6 +168,8 @@ lv_obj_t *lv_label_create(lv_obj_t *parent);
 lv_obj_t *lv_image_create(lv_obj_t *parent);
 /** @brief Create a fake progress bar. */
 lv_obj_t *lv_bar_create(lv_obj_t *parent);
+/** @brief Create a fake slider. */
+lv_obj_t *lv_slider_create(lv_obj_t *parent);
 /** @brief Create a fake arc. */
 lv_obj_t *lv_arc_create(lv_obj_t *parent);
 /** @brief Create a fake switch. */
@@ -325,6 +328,8 @@ void lv_obj_set_style_text_font(lv_obj_t *object, const lv_font_t *font,
 #define LV_ANIM_OFF 0
 APPS_HOST_LV_NOOP_3(lv_bar_set_range, lv_obj_t *, int32_t, int32_t)
 APPS_HOST_LV_NOOP_3(lv_bar_set_value, lv_obj_t *, int32_t, int)
+APPS_HOST_LV_NOOP_3(lv_slider_set_range, lv_obj_t *, int32_t, int32_t)
+APPS_HOST_LV_NOOP_3(lv_slider_set_value, lv_obj_t *, int32_t, int)
 APPS_HOST_LV_NOOP_2(lv_obj_set_flex_flow, lv_obj_t *, int)
 APPS_HOST_LV_NOOP_2(lv_obj_set_flex_grow, lv_obj_t *, int)
 APPS_HOST_LV_NOOP_2(lv_obj_set_ext_click_area, lv_obj_t *, int32_t)

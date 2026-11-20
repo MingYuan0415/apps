@@ -16,6 +16,7 @@ typedef struct settings_factory_reset_state
     app_ui_page_t page;
     lv_obj_t *confirm_button;
     lv_obj_t *status_label;
+    lv_obj_t *confirm_sheet;
     bool accepted;
 } settings_factory_reset_state_t;
 
@@ -38,12 +39,35 @@ static void _settings_factory_reset_job(
     }
 }
 
+static void _settings_factory_reset_cancel(lv_event_t *event)
+{
+    if (lv_event_get_code(event) != LV_EVENT_CLICKED)
+    {
+        return;
+    }
+    settings_factory_reset_state_t *state = lv_event_get_user_data(event);
+    if (state == NULL)
+    {
+        return;
+    }
+    if (state->confirm_sheet != NULL)
+    {
+        app_ui_sheet_dismiss(state->confirm_sheet);
+        state->confirm_sheet = NULL;
+    }
+}
+
 static void _settings_factory_reset_confirm(lv_event_t *event)
 {
     settings_factory_reset_state_t *state = lv_event_get_user_data(event);
     if (state == NULL || state->accepted || state->confirm_button == NULL)
     {
         return;
+    }
+    if (state->confirm_sheet != NULL)
+    {
+        app_ui_sheet_dismiss(state->confirm_sheet);
+        state->confirm_sheet = NULL;
     }
 
     state->accepted = true;
@@ -73,6 +97,30 @@ static void _settings_factory_reset_confirm(lv_event_t *event)
     LOG_E("factory-reset request failed: %s", esp_err_to_name(result));
 }
 
+static void _settings_factory_reset_request(lv_event_t *event)
+{
+    if (lv_event_get_code(event) != LV_EVENT_CLICKED)
+    {
+        return;
+    }
+    settings_factory_reset_state_t *state = lv_event_get_user_data(event);
+    if (state == NULL || state->accepted || state->confirm_sheet != NULL)
+    {
+        return;
+    }
+    state->confirm_sheet = app_ui_sheet_open(
+                               state->page.root, "恢复出厂设置",
+                               "设备绑定、Wi-Fi 配置和本地数据将全部清除，随后设备会重新启动。此操作无法撤销。");
+    if (state->confirm_sheet == NULL)
+    {
+        return;
+    }
+    (void)app_ui_sheet_add_action(state->confirm_sheet, "恢复出厂设置", true,
+                                  _settings_factory_reset_confirm, state);
+    (void)app_ui_sheet_add_action(state->confirm_sheet, "取消", false,
+                                  _settings_factory_reset_cancel, state);
+}
+
 static void _settings_factory_reset_mount(
     const app_manager_page_context_t *context)
 {
@@ -83,15 +131,18 @@ static void _settings_factory_reset_mount(
     lv_obj_set_scrollable(state->page.content, false);
 
     app_ui_add_section(state->page.content, "将清除的内容");
-    app_ui_add_body_label(
-        state->page.content,
-        "设备绑定授权、蓝牙配对与 CCCD 状态、Wi-Fi 配置和本地传输状态将全部清除，随后设备会重新启动。此操作无法撤销。");
+    lv_obj_t *prose = app_ui_add_body_label(state->page.content, "");
+    char scratch[512];
+    app_ui_set_prose_text(
+        prose,
+        "设备绑定授权、蓝牙配对与 CCCD 状态、Wi-Fi 配置和本地传输状态将全部清除，随后设备会重新启动。此操作无法撤销。",
+        scratch, sizeof(scratch));
 
     app_ui_add_section(state->page.content, "确认操作");
     state->confirm_button = app_ui_add_danger_action(
                                 state->page.content, LV_SYMBOL_TRASH,
                                 "确认恢复出厂设置", "清除本机数据并重新启动",
-                                _settings_factory_reset_confirm, state);
+                                _settings_factory_reset_request, state);
     state->status_label = app_ui_add_body_label(state->page.content,
         "等待确认");
 }
@@ -100,6 +151,11 @@ static void _settings_factory_reset_unmount(
     const app_manager_page_context_t *context)
 {
     settings_factory_reset_state_t *state = context->state;
+    if (state->confirm_sheet != NULL)
+    {
+        app_ui_sheet_dismiss(state->confirm_sheet);
+        state->confirm_sheet = NULL;
+    }
     app_ui_page_destroy(&state->page);
     state->confirm_button = NULL;
     state->status_label = NULL;

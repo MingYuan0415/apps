@@ -24,6 +24,7 @@ typedef struct settings_wifi_credentials_state
     lv_obj_t *open_chip;
     lv_obj_t *personal_chip;
     lv_obj_t *hint_label;
+    lv_obj_t *error_label;
     lv_obj_t *connect_button;
     lv_timer_t *poll_timer;
     settings_wifi_credentials_target_t target;
@@ -113,6 +114,35 @@ static void _credentials_show_status(settings_wifi_credentials_state_t *state,
     (void)app_ui_toast_show(state->page.root, text);
 }
 
+static void _credentials_set_error(settings_wifi_credentials_state_t *state,
+                                   const char *text)
+{
+    if (state->error_label == NULL)
+    {
+        _credentials_show_status(state, text);
+        return;
+    }
+    lv_label_set_text(state->error_label, text != NULL ? text : "");
+    lv_obj_set_hidden(state->error_label, text == NULL || text[0] == '\0');
+}
+
+static void _credentials_clear_error(settings_wifi_credentials_state_t *state)
+{
+    if (state->error_label != NULL)
+    {
+        lv_obj_set_hidden(state->error_label, true);
+    }
+}
+
+static void _credentials_field_changed(lv_event_t *event)
+{
+    settings_wifi_credentials_state_t *state = lv_event_get_user_data(event);
+    if (state != NULL && lv_event_get_code(event) == LV_EVENT_VALUE_CHANGED)
+    {
+        _credentials_clear_error(state);
+    }
+}
+
 static void _credentials_render_busy(settings_wifi_credentials_state_t *state)
 {
     if (state->connect_button == NULL)
@@ -187,24 +217,25 @@ static void _credentials_submit(settings_wifi_credentials_state_t *state)
     {
         if (ssid == NULL || strlen(ssid) == 0U)
         {
-            _credentials_show_status(state, "请输入网络名称");
+            _credentials_set_error(state, "请输入网络名称");
         }
         else if (strlen(ssid) >
                  SETTINGS_WIFI_CREDENTIALS_SSID_MAX_BYTES)
         {
-            _credentials_show_status(state, "网络名称最多 32 字节");
+            _credentials_set_error(state, "网络名称最多 32 字节");
         }
         else
         {
-            _credentials_show_status(state, "密码需为 8-63 位或 64 位十六进制");
+            _credentials_set_error(state, "密码需为 8-63 位或 64 位十六进制");
         }
         return;
     }
     if (strlen(password) > sizeof(state->password) - 1U)
     {
-        _credentials_show_status(state, "输入内容过长");
+        _credentials_set_error(state, "输入内容过长");
         return;
     }
+    _credentials_clear_error(state);
     (void)snprintf(state->password, sizeof(state->password), "%s", password);
     const connectivity_manager_credentials_t credentials =
     {
@@ -440,6 +471,7 @@ static void _credentials_mount(const app_manager_page_context_t *context)
     state->open_chip = NULL;
     state->personal_chip = NULL;
     state->hint_label = NULL;
+    state->error_label = NULL;
     state->connect_button = NULL;
     state->poll_timer = NULL;
     state->password_visible = false;
@@ -483,6 +515,8 @@ static void _credentials_mount(const app_manager_page_context_t *context)
     }
     lv_obj_add_event_cb(state->ssid_input, _credentials_field_ready,
                         LV_EVENT_READY, state);
+    lv_obj_add_event_cb(state->ssid_input, _credentials_field_changed,
+                        LV_EVENT_VALUE_CHANGED, state);
 
     (void)_credentials_add_security_row(form, state);
 
@@ -525,6 +559,8 @@ static void _credentials_mount(const app_manager_page_context_t *context)
         lv_obj_set_flex_grow(state->password_input, 1);
         lv_obj_add_event_cb(state->password_input, _credentials_field_ready,
                             LV_EVENT_READY, state);
+        lv_obj_add_event_cb(state->password_input, _credentials_field_changed,
+                            LV_EVENT_VALUE_CHANGED, state);
     }
     state->reveal_button = lv_button_create(password_line);
     lv_obj_set_width(state->reveal_button, 64);
@@ -550,6 +586,11 @@ static void _credentials_mount(const app_manager_page_context_t *context)
 
     state->hint_label = _credentials_add_label(form, CREDENTIALS_PASSWORD_HINT);
     lv_obj_set_width(state->hint_label, LV_PCT(100));
+    state->error_label = _credentials_add_label(form, "");
+    lv_obj_set_width(state->error_label, LV_PCT(100));
+    lv_obj_set_style_text_color(state->error_label,
+                                lv_color_hex(APP_UI_COLOR_WARNING), 0);
+    lv_obj_set_hidden(state->error_label, true);
 
     lv_obj_t *button_row = app_ui_button_row_create(state->page.content,
         APP_UI_BUTTON_HEIGHT);
@@ -619,6 +660,7 @@ static void _credentials_unmount(const app_manager_page_context_t *context)
     state->open_chip = NULL;
     state->personal_chip = NULL;
     state->hint_label = NULL;
+    state->error_label = NULL;
     state->connect_button = NULL;
 }
 
