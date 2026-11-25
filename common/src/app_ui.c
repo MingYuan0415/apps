@@ -339,7 +339,7 @@ void app_ui_make_passive(lv_obj_t *object, bool scrollable)
     lv_obj_set_click_focusable(object, false);
     lv_obj_set_gesture_bubble(object, false);
     lv_obj_set_scroll_elastic(object, false);
-    lv_obj_set_scroll_momentum(object, false);
+    lv_obj_set_scroll_momentum(object, scrollable);
     if (scrollable)
     {
         lv_obj_set_clickable(object, true);

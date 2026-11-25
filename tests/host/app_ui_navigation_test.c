@@ -401,6 +401,15 @@ int main(void)
     lv_timer_delete(passive_timer);
     app_ui_page_t page;
     app_ui_page_create(&page, "符号字体", true);
+    assert((page.content->flags & LV_OBJ_FLAG_SCROLL_MOMENTUM) != 0U);
+    assert((page.header->flags & LV_OBJ_FLAG_SCROLL_MOMENTUM) == 0U);
+    assert((page.root->flags & LV_OBJ_FLAG_SCROLL_MOMENTUM) == 0U);
+    lv_obj_t *custom_scroll = lv_obj_create(page.content);
+    assert(custom_scroll != NULL);
+    app_ui_make_passive(custom_scroll, true);
+    assert((custom_scroll->flags & LV_OBJ_FLAG_SCROLL_MOMENTUM) != 0U);
+    app_ui_make_passive(custom_scroll, false);
+    assert((custom_scroll->flags & LV_OBJ_FLAG_SCROLL_MOMENTUM) == 0U);
     app_ui_page_set_subtitle(&page, "动态副标题");
     (void)app_ui_add_action(page.content, NULL, "导航", NULL, NULL, NULL);
     assert(_test_explicit_font_count(LV_SYMBOL_LEFT, LV_FONT_DEFAULT) == 0U);
