@@ -480,9 +480,9 @@ static void _wifi_refresh(settings_wifi_state_t *state)
         else
         {
             char hint[48];
-            (void)snprintf(hint, sizeof(hint), "发现 %u 个网络%s",
+            (void)snprintf(hint, sizeof(hint), "发现 %u 个%s网络",
                            (unsigned)scan.record_count,
-                           scan.truncated ? "（仅显示前 5 个）" : "");
+                           scan.truncated ? "以上" : "");
             app_ui_set_status_text(state->scan_hint, hint,
                                    APP_UI_STATUS_NEUTRAL);
         }
