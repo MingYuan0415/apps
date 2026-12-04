@@ -6,6 +6,9 @@
 
 #include "lvgl.h"
 
+#define APP_WEATHER_FORECAST_ROUTE "forecast"
+#define APP_WEATHER_OPEN_HOURLY 2U
+
 #ifdef __cplusplus
 extern "C" {
 #endif

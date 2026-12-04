@@ -11,7 +11,7 @@
 extern "C" {
 #endif
 
-/** Number of application slots in the Home quick-access dock. */
+/** Number of application slots in the Home quick panel. */
 #define HOME_SHORTCUT_SLOTS 4U
 /** Maximum number of eligible applications exposed to the picker page. */
 #define HOME_SHORTCUT_CATALOG_MAX 24U
@@ -61,7 +61,7 @@ size_t home_shortcut_catalog(const app_manager_app_desc_t **out,
                              size_t capacity);
 
 /**
- * @brief Resolve the dock entries for the current preference state.
+ * @brief Resolve the quick panel entries for the current preference state.
  *
  * An unconfigured preference uses the first eligible non-Weather Apps in
  * catalog order. A configured preference uses its selected IDs, dropping

@@ -31,6 +31,8 @@ static test_entry_t s_entries[] =
     { .key = "other" },
 };
 
+static bool s_read_failure;
+
 static const app_manager_app_desc_t s_apps[] =
 {
     {
@@ -107,6 +109,10 @@ esp_err_t nv_storage_get_blob(const char *key, void *output, size_t *size)
 {
     assert(output != NULL);
     assert(size != NULL);
+    if (s_read_failure)
+    {
+        return ESP_FAIL;
+    }
     test_entry_t *entry = _find_entry(key);
     if (!entry->present)
     {
@@ -167,6 +173,7 @@ esp_err_t chore_service_submit(const chore_service_job_t *job,
         handle->slot = 0U;
         handle->generation = 1U;
     }
+    job->run(NULL, job->arg);
     if (job->release != NULL)
     {
         job->release(job->arg);
@@ -176,6 +183,7 @@ esp_err_t chore_service_submit(const chore_service_job_t *job,
 
 static void _reset_storage(void)
 {
+    s_read_failure = false;
     for (size_t index = 0U; index < _entry_count(); ++index)
     {
         s_entries[index].present = false;
@@ -317,11 +325,47 @@ static void _test_load_normalizes_unavailable_and_duplicate_ids(void)
     assert(home_shortcuts_is_selected(loaded, "clock"));
 }
 
+static void _test_empty_selection_survives_reload(void)
+{
+    _reset_storage();
+    const app_manager_app_desc_t *catalog[HOME_SHORTCUT_CATALOG_MAX];
+    const app_manager_app_desc_t *apps[HOME_SHORTCUT_SLOTS];
+    const size_t count = home_shortcut_catalog(catalog, HOME_SHORTCUT_CATALOG_MAX);
+    const size_t selected = home_shortcut_effective(home_shortcuts_get(), catalog, count,
+        apps, HOME_SHORTCUT_SLOTS);
+    assert(selected == HOME_SHORTCUT_SLOTS);
+    for (size_t index = 0; index < selected; ++index)
+    {
+        assert(home_shortcuts_set_selected(apps[index], false) == ESP_OK);
+    }
+    home_shortcuts_test_reset();
+    assert(home_shortcuts_get()->configured);
+    assert(home_shortcut_effective(home_shortcuts_get(), catalog, count,
+                                   apps, HOME_SHORTCUT_SLOTS) == 0U);
+    assert(home_shortcuts_set_selected(catalog[0], true) == ESP_OK);
+    home_shortcuts_test_reset();
+    assert(home_shortcut_effective(home_shortcuts_get(), catalog, count,
+                                   apps, HOME_SHORTCUT_SLOTS) == 1U);
+    assert(apps[0] == catalog[0]);
+}
+
+static void _test_load_error_is_sticky(void)
+{
+    _reset_storage();
+    s_read_failure = true;
+    assert(home_shortcuts_ensure_loaded() == ESP_FAIL);
+    assert(home_shortcuts_ensure_loaded() == ESP_FAIL);
+    assert(home_shortcuts_get()->count == HOME_SHORTCUT_SLOTS);
+    s_read_failure = false;
+}
+
 int main(void)
 {
     _test_catalog_and_default();
     _test_selection_limit_and_drop();
     _test_load_normalizes_unavailable_and_duplicate_ids();
     _test_persistence_and_reset();
+    _test_empty_selection_survives_reload();
+    _test_load_error_is_sticky();
     return 0;
 }

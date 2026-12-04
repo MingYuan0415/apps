@@ -337,8 +337,8 @@ void app_ui_click_only(lv_obj_t *obj);
  * @brief Add a launcher tile: square icon well plus centered caption.
  *
  * The caller owns the tile size: set an explicit width for a launcher grid
- * cell or leave the default height for a dock cell. The caption is a single
- * DOT line so it never wraps inside the tile.
+ * cell or leave the default height for a quick-panel tile. The caption is a
+ * single DOT line so it never wraps inside the tile.
  *
  * @param parent is the grid or row that owns the tile.
  * @param image_id is the semantic image ID, or zero to use the symbol.

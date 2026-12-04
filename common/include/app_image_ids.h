@@ -65,7 +65,7 @@
 #define APP_IMAGE_MUSIC_ICON                   0x576CU
 
 /* Home App owns the 0x5770-0x577F segment. The former 40 px card glyphs and
- * the 28 px clock-ring glyph are retired; the dock uses the shared app icons. */
+ * the 28 px clock-ring glyph are retired; the quick panel uses the shared app icons. */
 
 /* Shared app_ui glyph set: 0x5780-0x57BF reserved for common-owned assets.
  * Baked in the neutral INK color and recolored at runtime. */

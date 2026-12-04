@@ -16,6 +16,7 @@
 
 static home_shortcut_prefs_t s_prefs;
 static bool s_loaded;
+static esp_err_t s_load_error;
 static uint32_t s_generation;
 
 typedef struct home_shortcut_save_job
@@ -141,6 +142,7 @@ void home_shortcuts_test_reset(void)
 {
     home_shortcuts_defaults(&s_prefs);
     s_loaded = false;
+    s_load_error = ESP_OK;
     s_generation = 0U;
 }
 #endif
@@ -149,14 +151,14 @@ esp_err_t home_shortcuts_ensure_loaded(void)
 {
     if (s_loaded)
     {
-        return ESP_OK;
+        return s_load_error;
     }
     s_loaded = true;
     home_shortcuts_defaults(&s_prefs);
-    const esp_err_t result = home_app_persistence_load(&s_prefs);
-    if (result != ESP_OK)
+    s_load_error = home_app_persistence_load(&s_prefs);
+    if (s_load_error != ESP_OK)
     {
-        LOG_W("shortcut load failed: %s", esp_err_to_name(result));
+        LOG_W("shortcut load failed: %s", esp_err_to_name(s_load_error));
         home_shortcuts_defaults(&s_prefs);
     }
     const app_manager_app_desc_t *catalog[HOME_SHORTCUT_CATALOG_MAX];
@@ -182,7 +184,7 @@ esp_err_t home_shortcuts_ensure_loaded(void)
          * describe the same set of selectable entries. */
         _home_shortcuts_normalize_loaded(catalog, catalog_count);
     }
-    return result;
+    return s_load_error;
 }
 
 const home_shortcut_prefs_t *home_shortcuts_get(void)

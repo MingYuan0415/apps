@@ -5,6 +5,7 @@
 #include "app_image_ids.h"
 #include "app_ui.h"
 #include "app_ui_theme.h"
+#include "app_weather_ui.h"
 #include "event_bus.h"
 #include "weather_service.h"
 
@@ -12,7 +13,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define WEATHER_PAGE_FORECAST   "forecast"
+#define WEATHER_PAGE_FORECAST   APP_WEATHER_FORECAST_ROUTE
 #define WEATHER_PAGE_ALERTS     "alerts"
 #define WEATHER_PAGE_DETAIL     "alert-detail"
 #define WEATHER_ARGUMENT_ALERT_KEY 1U

@@ -45,18 +45,17 @@ drivers directly.
   page content through the existing page Flex layout; the component owns its
   styles because app_theme removes textarea/keyboard from the default theme
   mask.
-- `home_app/`: watch-face home page: a top status strip with textual Wi-Fi and
-  Bluetooth state plus battery, a large second-resolution digital clock, the
-  date and the time-source quality pill, a weather live band whose location
-  label scrolls within its width cap, an active countdown/focus band, and a
-  four-slot shortcut dock generated from the App registry. The dock defaults to
-  the first four eligible Apps in `launcher_order` (Weather has its own live
-  band and does not occupy a dock slot); long-press any dock icon to open the
-  card-based "主页快捷方式" picker. Selected cards are highlighted, and once
-  four Apps are selected the remaining cards are disabled until one is
-  deselected. Menu is a selectable dock entry rather than a fixed tile; the
-  HOME key enters the complete App directory from the root page and returns to
-  the root from a Home sub-page.
+- `home_app/`: the local clock shows seconds, date and battery. Beneath the
+  clock, a 24-hour ruler marks the current local minute. A compact summary
+  shows temperature, conditions and location. Tap the summary for Weather, or use
+  “逐小时预报” in the footer when hourly forecasts are available. Cached or
+  expired readings carry a timestamp when known. Active weather warnings open
+  the alert list without hiding the summary. Timers
+  remain in the control center. “常用” opens a
+  two-column panel with up to four registry Apps. “编辑常用” opens the
+  selection list; an empty panel offers “添加常用应用”. Selection order follows
+  `launcher_order`, and the default skips Weather. The HOME key opens the
+  complete directory from the face and returns to the face from either subpage.
 - `menu_app/`: registry-driven application index ordered by `launcher_order`.
   Every visible App uses the same two-line navigation row with its icon, name,
   launcher summary and a chevron; adding an App extends the scrollable list
@@ -259,8 +258,8 @@ A plain `lv_image` draws at its original size, center-crops inside the object
 box and does not scale unless the caller applies `lv_image_set_scale`, so
 **the icon's artwork must fall inside the window the consumer actually
 draws**: App icons are drawn in a 64-unit design box and exported at 72 px,
-the launcher icon base gives 72 px, the task switcher gives 56 px, and the Home
-shortcut dock scales the same record into a 56 px window; all artwork must
+the shared launcher tile used by the Home quick panel gives 72 px and the
+task switcher gives 56 px; all artwork must
 fall inside `x,y = 13..50` centered in the design box. The former 40 px Home
 card glyphs and 28 px clock-ring glyph are retired.
 `tests/resources/test_icon_fit.py` records every drawing window by semantic ID

@@ -703,7 +703,7 @@ static void _weather_forecast_update_segments(weather_forecast_state_t *state)
 }
 
 static void _weather_forecast_select_segment(weather_forecast_state_t *state,
-        uintptr_t segment)
+        uintptr_t segment, lv_anim_enable_t animation)
 {
     if (segment >= WEATHER_FORECAST_SEGMENT_COUNT)
     {
@@ -714,7 +714,7 @@ static void _weather_forecast_select_segment(weather_forecast_state_t *state,
     if (state->tileview != NULL)
     {
         lv_tileview_set_tile_by_index(state->tileview, (uint32_t)segment, 0,
-                                      LV_ANIM_ON);
+                                      animation);
     }
 }
 
@@ -727,7 +727,7 @@ static void _weather_forecast_segment_event(lv_event_t *event)
     weather_forecast_state_t *state = lv_event_get_user_data(event);
     uintptr_t segment = (uintptr_t)lv_obj_get_user_data(
                             lv_event_get_target_obj(event));
-    _weather_forecast_select_segment(state, segment);
+    _weather_forecast_select_segment(state, segment, LV_ANIM_ON);
 }
 
 static void _weather_forecast_tile_event(lv_event_t *event)
@@ -879,7 +879,7 @@ static void _weather_forecast_build(weather_forecast_state_t *state)
     lv_obj_set_flex_grow(state->service_status, 1);
     lv_label_set_long_mode(state->service_status, LV_LABEL_LONG_WRAP);
     lv_obj_set_hidden(state->service_status_box, true);
-    _weather_forecast_select_segment(state, (uintptr_t)state->segment);
+    _weather_forecast_select_segment(state, (uintptr_t)state->segment, LV_ANIM_OFF);
     _weather_forecast_render(state);
 }
 
@@ -906,6 +906,19 @@ static esp_err_t _weather_forecast_pause(weather_forecast_state_t *state)
     esp_err_t result = weather_ui_unsubscribe(&state->subscription);
     weather_ui_release_snapshot(&state->snapshot);
     return result;
+}
+
+static void _weather_forecast_intent(const app_manager_page_context_t *context)
+{
+    weather_forecast_state_t *state = context->state;
+    const app_manager_typed_blob_t *args = context->arguments;
+    state->segment = args != NULL && args->version == APP_MANAGER_TYPED_BLOB_VERSION &&
+                     args->type == APP_WEATHER_OPEN_HOURLY && args->size == sizeof(uint8_t) &&
+                     args->payload[0] == 1U ? WEATHER_FORECAST_HOURLY : WEATHER_FORECAST_CURRENT;
+    if (state->tileview != NULL)
+    {
+        _weather_forecast_select_segment(state, state->segment, LV_ANIM_OFF);
+    }
 }
 
 static void _weather_forecast_mount(
@@ -948,6 +961,8 @@ static void _weather_forecast_unmount(
 
 static const app_manager_page_ops_t s_weather_forecast_ops =
 {
+    .start = _weather_forecast_intent,
+    .new_intent = _weather_forecast_intent,
     .mount = _weather_forecast_mount,
     .resume = _weather_forecast_resume_op,
     .pause = _weather_forecast_pause_op,
