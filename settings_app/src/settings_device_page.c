@@ -27,14 +27,12 @@ static void _device_refresh(settings_device_state_t *state)
         (void)snprintf(percent, sizeof(percent), "%d%%",
                        power.info.battery_percent);
         app_ui_set_status_text(state->battery_value, percent,
-                               power.info.is_charging ? APP_UI_STATUS_SUCCESS :
+                               power.info.is_charging ? APP_UI_STATUS_ACCENT :
                                APP_UI_STATUS_NEUTRAL);
         settings_ui_meter_set(state->battery_meter,
                               power.info.battery_percent);
         lv_obj_set_style_bg_color(state->battery_meter,
-                                  lv_color_hex(power.info.is_charging ?
-                                               APP_UI_COLOR_SUCCESS :
-                                               APP_UI_COLOR_RAIN),
+                                  lv_color_hex(APP_UI_COLOR_RAIN),
                                   LV_PART_INDICATOR);
         app_ui_set_status_text(state->source_value,
                                power.info.is_charging ? "充电中" :
