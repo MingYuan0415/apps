@@ -26,6 +26,62 @@ static void _home_quick_launch(lv_event_t *event)
     app_ui_request_run(lv_event_get_user_data(event));
 }
 
+/* A lone navigation action reads as a button, not a list row: centre its
+ * glyph and label as one group while the chevron stays on the trailing edge. */
+static lv_obj_t *_home_quick_add_centered_action(lv_obj_t *parent,
+        const char *symbol, const char *title,
+        lv_event_cb_t callback, void *user_data)
+{
+    lv_obj_t *button = app_ui_add_action(parent, symbol, title, NULL, callback,
+                                         user_data);
+    if (button == NULL)
+    {
+        return NULL;
+    }
+    /* The base helper is content-sized so two-line rows can grow; this row is
+     * one line and must fill the 72 px card so its content can centre. */
+    lv_obj_set_height(button, APP_UI_ROW_HEIGHT_TALL);
+    lv_obj_t *well = lv_obj_get_child(button, 0);
+    lv_obj_t *text = lv_obj_get_child(button, 1);
+    lv_obj_t *chevron = lv_obj_get_child(button, 2);
+    if (well == NULL || text == NULL || chevron == NULL)
+    {
+        return button;
+    }
+
+    lv_obj_set_flex_grow(text, 0);
+    lv_obj_set_width(text, LV_SIZE_CONTENT);
+    lv_obj_t *label = lv_obj_get_child(text, 0);
+    if (label != NULL)
+    {
+        lv_obj_set_width(label, LV_SIZE_CONTENT);
+    }
+
+    /* Grow the group over the row, then offset its content by the chevron and
+     * gap it gives up, so the glyph and label centre on the whole button. */
+    lv_obj_t *group = lv_obj_create(button);
+    if (group == NULL)
+    {
+        return button;
+    }
+    lv_obj_remove_style_all(group);
+    lv_obj_set_width(group, 0);
+    lv_obj_set_flex_grow(group, 1);
+    lv_obj_set_height(group, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(group, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(group, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    const int32_t gap = lv_obj_get_style_pad_column(button, 0);
+    lv_obj_set_style_pad_column(group, gap, 0);
+    lv_obj_set_style_pad_left(group,
+                              lv_obj_get_style_width(chevron, 0) + gap, 0);
+    app_ui_make_passive(group, false);
+    lv_obj_set_parent(well, group);
+    lv_obj_set_parent(text, group);
+    lv_obj_move_to_index(group, 0);
+    return button;
+}
+
 static void _home_quick_build(home_quick_state_t *state)
 {
     const app_manager_app_desc_t *catalog[HOME_SHORTCUT_CATALOG_MAX];
@@ -65,8 +121,10 @@ static void _home_quick_build(home_quick_state_t *state)
     {
         app_ui_add_empty_state(content, "暂无常用应用", NULL);
     }
-    app_ui_add_action(content, count == 0U ? LV_SYMBOL_PLUS : LV_SYMBOL_EDIT,
-                      count == 0U ? "添加常用应用" : "编辑常用", NULL, _home_quick_edit, NULL);
+    _home_quick_add_centered_action(content,
+                                    count == 0U ? LV_SYMBOL_PLUS : LV_SYMBOL_EDIT,
+                                    count == 0U ? "添加常用应用" : "编辑常用", _home_quick_edit,
+                                    NULL);
     state->generation = home_shortcuts_generation();
 }
 
