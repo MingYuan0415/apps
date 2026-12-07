@@ -123,7 +123,8 @@ bool music_ui_lyric_triplet(const music_lyric_snapshot_t *lyric,
  * @brief Find the playlist used by the "喜欢" sidebar shortcut.
  *
  * The service exposes the dirId 201 liked-songs playlist in my_favorite.
- * Returns NULL when the account has no such playlist.
+ * Returns NULL when my_favorite is empty; when no entry has dirId 201, returns
+ * the first favorite playlist.
  */
 const music_playlist_t *music_ui_liked_playlist(
     const music_home_snapshot_t *home);

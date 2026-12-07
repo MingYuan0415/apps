@@ -32,12 +32,12 @@ drivers directly.
   globe. The Chinese nine-key pad is phone-style: a context-sensitive left rail
   shows punctuation or ambiguous pinyin spellings, the main grid carries
   letter keys with their T9 digit hints, and long press enters the digit;
-  the bottom row
-  carries symbol, language, cursor
-  and commit controls. The composition strip shows only the selected pinyin
-  spelling, never the T9 digit sequence. Chinese candidates are merged across
+  the bottom row carries symbol, language, cursor, space, and commit controls.
+  The composition strip shows only the selected pinyin spelling, never the T9
+  digit sequence. Chinese candidates are merged across
   the matching pinyin spellings, with a six-slot candidate row and an
-  expandable three-row candidate grid above the keypad.
+  expandable three-row candidate grid above the keypad; candidate paging and
+  expansion do not rebuild the keyboard.
   The keyboard and candidate rows use the full page width; the app-manager
   pass-through
   edge-back gate classifies only a real inward gesture, so taps on edge
@@ -104,8 +104,7 @@ drivers directly.
   at the end.
   Recording, playback, deletion and `.part` finalize all go through the
   `recorder_service` worker, and the page only submits commands and polls
-  generation snapshots; library rows no longer need "select first, then press
-  the button".
+  generation snapshots; library rows submit the row action directly.
 - `calendar_app/`: Gregorian month calendar page, reading only `time_service`
   local time and quality; provides previous month / next month / today
   navigation, a 7-column date grid and selected-date information (weekday, ISO
@@ -209,8 +208,8 @@ drivers directly.
   middleware service, while the player applies the product volume through
   `audio_service`. `music_service` builds the queue from one playlist, exposes
   queue snapshots and supports queue switch/remove; collected playlists come
-  from the account catalog. Seeking, buffered ranges and downloads are still
-  absent.
+  from the account catalog, and the whole collected section is hidden when
+  `collected_ok` is false. Seeking, buffered ranges and downloads are absent.
 - `flybirds_app/`: single-page tap-to-rise avoidance game with four states:
   ready, running, paused panel and result; `flybirds_game` is the pure logic
   rules, `flybirds_synth` synthesizes 8 bars of chiptune music and four sound
@@ -260,8 +259,7 @@ box and does not scale unless the caller applies `lv_image_set_scale`, so
 draws**: App icons are drawn in a 64-unit design box and exported at 72 px,
 the shared launcher tile used by the Home quick panel gives 72 px and the
 task switcher gives 56 px; all artwork must
-fall inside `x,y = 13..50` centered in the design box. The former 40 px Home
-card glyphs and 28 px clock-ring glyph are retired.
+fall inside `x,y = 13..50` centered in the design box.
 `tests/resources/test_icon_fit.py` records every drawing window by semantic ID
 and validates the ink box; adding or changing an icon must keep it passing.
 
@@ -270,9 +268,9 @@ The shared UI icon set lives in `common/assets/`, is registered by
 is committed with a neutral INK final color, and is recolored at runtime via
 `lv_obj_set_style_image_recolor`; `app_ui_image()` falls back to an LVGL symbol
 when the image is missing. The Setup page's Wi-Fi card and its bind /
-disconnect / forget / cancel / done / later row icons have all switched to this
-set. The page-header action button (`app_ui_page_set_action`) is a 42 x 42
-circle, bottom-right aligned, and sits below the system control center's top
+disconnect / forget / cancel / done / later row icons use this set. The
+page-header action button (`app_ui_page_set_action`) is a 42 x 42 circle,
+bottom-right aligned, and sits below the system control center's top
 pull-down capture band (the top 40 px of the screen, with 76 px reserved at
 both corners for page controls), so page-header content must not occupy that
 top region.
@@ -385,9 +383,9 @@ the relevant component directories to the project root `CMakeLists.txt`:
 
 ```cmake
 set(EXTRA_COMPONENT_DIRS
-    "${CMAKE_CURRENT_LIST_DIR}/components/app_manager"
-    "${CMAKE_CURRENT_LIST_DIR}/components/middleware/components"
-    "${CMAKE_CURRENT_LIST_DIR}/components/apps"
+    "${CMAKE_CURRENT_LIST_DIR}/layers/app_manager"
+    "${CMAKE_CURRENT_LIST_DIR}/layers/middleware/components"
+    "${CMAKE_CURRENT_LIST_DIR}/layers/apps"
 )
 ```
 
@@ -404,6 +402,8 @@ dependency list is the root `CMakeLists.txt`. The components require ESP-IDF
 5.1 or later, with external RAM task stack support enabled.
 
 ## Host Tests
+
+Run from this layer directory:
 
 ```sh
 cmake -S tests/host -B /tmp/mt-apps-host -G Ninja \

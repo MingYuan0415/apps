@@ -101,7 +101,7 @@ static bool _is_cjk(uint32_t code)
            ((code >= 0xFF01U) && (code <= 0xFF5EU));
 }
 
-/** @brief Marks that may not open a line (行首禁则). */
+/** @brief Marks that may not open a line (line-start prohibition). */
 static bool _forbidden_line_start(uint32_t code)
 {
     switch (code)
@@ -139,7 +139,7 @@ static bool _forbidden_line_start(uint32_t code)
     }
 }
 
-/** @brief Marks that may not end a line (行末禁则). */
+/** @brief Marks that may not end a line (line-end prohibition). */
 static bool _forbidden_line_end(uint32_t code)
 {
     switch (code)

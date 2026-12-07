@@ -31,7 +31,7 @@
 任一条失败则中止并显示原因。多选期间列表冻结为进入时的行，服务每次删除后重新发布索引不会刷新
 行或丢失滚动位置，批次结束后统一重建。
 录制、播放、删除与 `.part` finalize 全部经由 `recorder_service` worker，页面只提交命令并轮询
-generation 快照；库行不再需要「先选中再点按钮」。
+generation 快照；库行直接提交行操作。
 - `calendar_app/`：公历月历页，只读取 `time_service` 本地时间与质量；提供上月/下月/今天导航、7 列日期网格与选中日期信息（星期、ISO 周号、年内第几天）。今日用 accent tint、选中日用 accent 描边区分；跨日由自有 1 s 定时器跟随，网格按显示月份重建，页面单屏不滚动。
 - `calculator_app/`：单页四则运算计算器，静态页面（无 timer/订阅）与固定 5 x 4 键区；表达式行与结果行各自单行右对齐，引擎为纯逻辑模块 `calculator_math`，支持小数点、±、百分号、退格，按运算顺序从左到右求值，除零与溢出进入错误态并由 `C` 或数字键复位。计算过程只存在于页面内存，重新进入应用从 0 开始。
 - `level_app/`：IMU 气泡水平仪；校准偏移经 `chore_service` 短任务读写并跨挂载保留，
@@ -62,14 +62,14 @@ vendor 源，随附 `weather_app/assets/qweather-icons-LICENSE.txt`。
 普通 `lv_image` 按原尺寸绘制、在对象框内居中裁剪；未调用 `lv_image_set_scale` 时不缩放，
 因此**图标的图形必须落在消费者实际绘制的窗口内**：App 图标以 64 单位设计框绘制、按 72 px
 导出，主页常用面板复用的启动器图标格给 72 px、任务切换器给 56 px；
-全部图形须落在设计框居中的 `x,y = 13..50`。原 40 px 主页信息卡字形和 28 px 时钟环字形已退役。
+全部图形须落在设计框居中的 `x,y = 13..50`。
 `tests/resources/test_icon_fit.py` 按语义 ID 记录每个绘制窗口并校验墨迹框，
 新增或改动图标必须让它保持通过。
 
 共享 UI 图标集位于 `common/assets/`，由 `common/resource_manifest.cmake` 登记到
 `APP_IMAGE_UI_*` 语义段，以中性 INK 终色入库，运行时经
 `lv_obj_set_style_image_recolor` 着色；`app_ui_image()` 在图片缺失时回退 LVGL symbol。
-Setup 页的 Wi-Fi 卡片、绑定/断开/忘记/取消/完成/稍后等行图标均已改用该集合。页头动作
+Setup 页的 Wi-Fi 卡片、绑定/断开/忘记/取消/完成/稍后等行图标使用该集合。页头动作
 按钮（`app_ui_page_set_action`）为 42 x 42 圆形且右下对齐，位于系统控制中心顶部下拉捕获带
 （屏幕顶部 40 px，左右各留 76 px 给页头控件）之下，因此页头内容不得占用该顶部区域。
 
@@ -122,15 +122,17 @@ MOUNT 只复制而不消费：熄屏会 PAUSE + UNMOUNT，亮屏重挂同一个 
 
 ```cmake
 set(EXTRA_COMPONENT_DIRS
-    "${CMAKE_CURRENT_LIST_DIR}/components/app_manager"
-    "${CMAKE_CURRENT_LIST_DIR}/components/middleware/components"
-    "${CMAKE_CURRENT_LIST_DIR}/components/apps"
+    "${CMAKE_CURRENT_LIST_DIR}/layers/app_manager"
+    "${CMAKE_CURRENT_LIST_DIR}/layers/middleware/components"
+    "${CMAKE_CURRENT_LIST_DIR}/layers/apps"
 )
 ```
 
 在固件入口组件中声明 `PRIV_REQUIRES apps`，确保内置应用归档参与最终链接。工程还需提供 `app_core`、`app_theme`、`event_bus`、`chore_service`、`connectivity_manager`、`device_link_service`、`factory_reset_service`、`time_service`、`timer_service`、`power_service`、`imu_service`、`audio_service`、`sd_storage_service`、`recorder_service`、`weather_service`、`music_service`、`onboarding_service`、`nv_storage`、`freertos`、`heap`、`fatfs`、`esp_app_format`、`esp_hw_support`、`mt_log` 和 LVGL；具体依赖以根 `CMakeLists.txt` 为准。组件要求 ESP-IDF 5.1 或更高版本，并启用外部 RAM task stack 支持。
 
 ## 宿主测试
+
+从本层目录运行：
 
 ```sh
 cmake -S tests/host -B /tmp/mt-apps-host -G Ninja \

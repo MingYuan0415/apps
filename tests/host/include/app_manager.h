@@ -4,8 +4,9 @@
 
 #include "app_manager_types.h"
 
-/* Mirrors the real descriptor export: host fixtures link one definition per
- * application TU and never read the linker section. */
+/* Host-only descriptor export: supplies the subset of fields host fixtures
+ * read, links one definition per application TU, and never uses the linker
+ * section. */
 #define APP_MANAGER_APP_EXPORT_META(n, icon_value, nm, aid, root_id, app_flags, \
                                     routes, order, subtitle) \
     __attribute__((used)) static const app_manager_app_desc_t \

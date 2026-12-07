@@ -1,3 +1,5 @@
+**English** | [简体中文](README_ZH.md)
+
 # Apps Host Tests
 
 These tests compile the production shared navigation helper, Settings factory
@@ -23,8 +25,7 @@ ctest --test-dir /tmp/mt-apps-normal --output-on-failure
 
 ```
 
-`APPS_SANITIZER=address` or `thread` is an additional profile for changes
-involving memory ownership or concurrency. Use a separate build directory and
-select the profile that matches the risk; both are not required by default.
+`APPS_SANITIZER=address` or `thread` selects the sanitizer profile; use a
+separate build directory for each.
 
 These host checks do not replace ESP32-S3 UI, radio, or memory validation.

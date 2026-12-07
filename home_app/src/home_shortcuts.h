@@ -25,8 +25,9 @@ typedef struct home_shortcut_prefs
 } home_shortcut_prefs_t;
 
 /**
- * @brief Reset a preference structure to the built-in defaults.
- * @param prefs receives the reset value.
+ * @brief Clear a preference structure to the unconfigured state.
+ * @param prefs receives the cleared value; the effective shortcut list is then
+ *              derived from the App catalog.
  */
 void home_shortcuts_defaults(home_shortcut_prefs_t *prefs);
 
