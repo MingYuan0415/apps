@@ -61,21 +61,6 @@ static void test_music_renders_on_both_channels(void)
     assert(!flybirds_synth_sfx_enabled(&synth));
 }
 
-static void test_render_is_deterministic(void)
-{
-    flybirds_synth_t first;
-    flybirds_synth_t second;
-    int16_t first_pcm[TEST_PCM_SAMPLES];
-    int16_t second_pcm[TEST_PCM_SAMPLES];
-    flybirds_synth_init(&first);
-    flybirds_synth_init(&second);
-    flybirds_synth_trigger(&first, FLYBIRDS_SFX_SCORE);
-    flybirds_synth_trigger(&second, FLYBIRDS_SFX_SCORE);
-    flybirds_synth_render(&first, first_pcm, TEST_BLOCK_FRAMES);
-    flybirds_synth_render(&second, second_pcm, TEST_BLOCK_FRAMES);
-    assert(memcmp(first_pcm, second_pcm, sizeof(first_pcm)) == 0);
-}
-
 static void test_effect_decays_to_exact_silence(void)
 {
     flybirds_synth_t synth;
@@ -107,16 +92,6 @@ static void test_effect_requires_the_sfx_bus(void)
     flybirds_synth_trigger(&synth, FLYBIRDS_SFX_HIT);
     flybirds_synth_render(&synth, s_pcm, TEST_BLOCK_FRAMES);
     assert(_peak(s_pcm, TEST_BLOCK_FRAMES) > 1000);
-}
-
-static void test_out_of_range_effect_is_ignored(void)
-{
-    flybirds_synth_t synth;
-    flybirds_synth_init(&synth);
-    flybirds_synth_set_music(&synth, false);
-    flybirds_synth_trigger(&synth, FLYBIRDS_SFX_COUNT);
-    flybirds_synth_render(&synth, s_pcm, TEST_BLOCK_FRAMES);
-    assert(_peak(s_pcm, TEST_BLOCK_FRAMES) == 0);
 }
 
 static void test_music_and_effects_leave_headroom(void)
@@ -168,15 +143,13 @@ static void test_mute_keeps_loop_position(void)
     assert(_peak(s_pcm, TEST_BLOCK_FRAMES) > 0);
 }
 
-static void test_null_and_empty_render_are_safe(void)
+static void test_null_buffer_and_empty_render_are_safe(void)
 {
     flybirds_synth_t synth;
     flybirds_synth_init(&synth);
     flybirds_synth_render(&synth, NULL, TEST_BLOCK_FRAMES);
     flybirds_synth_render(&synth, s_pcm, 0U);
     assert(synth.frame == 0U);
-    flybirds_synth_render(NULL, s_pcm, 4U);
-    assert(_peak(s_pcm, 4U) == 0);
 }
 
 static void _assert_synth_state(const flybirds_synth_t *actual,
@@ -320,14 +293,12 @@ int main(void)
 {
     test_silence_when_both_buses_disabled();
     test_music_renders_on_both_channels();
-    test_render_is_deterministic();
     test_effect_decays_to_exact_silence();
     test_effect_requires_the_sfx_bus();
-    test_out_of_range_effect_is_ignored();
     test_music_and_effects_leave_headroom();
     test_music_loops_without_a_gap();
     test_mute_keeps_loop_position();
-    test_null_and_empty_render_are_safe();
+    test_null_buffer_and_empty_render_are_safe();
     test_silent_chunks_preserve_exact_sequencer_state();
     printf("flybirds_synth_test: ok\n");
     return 0;

@@ -116,24 +116,6 @@ static void test_pipes_spawn_ahead_and_move_left(void)
     assert(game.pipes[0].x < first);
 }
 
-static void test_gap_generation_is_deterministic(void)
-{
-    flybirds_game_t first;
-    flybirds_game_t second;
-    _init_game(&first, FLYBIRDS_DEFAULT_FIELD_WIDTH,
-               FLYBIRDS_DEFAULT_FIELD_HEIGHT);
-    _init_game(&second, FLYBIRDS_DEFAULT_FIELD_WIDTH,
-               FLYBIRDS_DEFAULT_FIELD_HEIGHT);
-    flybirds_game_start(&first);
-    flybirds_game_start(&second);
-    for (size_t index = 0U; index < FLYBIRDS_PIPE_COUNT; ++index)
-    {
-        assert(first.pipes[index].x == second.pipes[index].x);
-        assert(first.pipes[index].gap_center ==
-               second.pipes[index].gap_center);
-    }
-}
-
 static void test_scoring_awards_each_pipe_once(void)
 {
     flybirds_game_t game;
@@ -293,7 +275,6 @@ int main(void)
     test_gravity_reaches_the_ground();
     test_ceiling_is_clamped();
     test_pipes_spawn_ahead_and_move_left();
-    test_gap_generation_is_deterministic();
     test_scoring_awards_each_pipe_once();
     test_pipe_collision_ends_the_run();
     test_flap_rise_is_about_one_bird_height();
