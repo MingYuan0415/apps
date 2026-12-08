@@ -5,6 +5,8 @@
 #ifndef __APP_IMAGE_IDS_H__
 #define __APP_IMAGE_IDS_H__
 
+#include "app_manager_ids.h"
+
 #define APP_IMAGE_WEATHER_APP                 0x5700U
 
 #define APP_IMAGE_WEATHER_CLEAR_DAY_MAIN      0x5710U
@@ -74,14 +76,14 @@
 #define APP_IMAGE_UI_CHECK                    0x5782U
 #define APP_IMAGE_UI_TRASH                    0x5783U
 #define APP_IMAGE_UI_LOOP                     0x5784U
-#define APP_IMAGE_UI_VOLUME                   0x5785U
+#define APP_IMAGE_UI_VOLUME                   APP_MANAGER_IMAGE_UI_VOLUME
 #define APP_IMAGE_UI_PLUS                     0x5786U
-#define APP_IMAGE_UI_BLUETOOTH                0x5787U
-#define APP_IMAGE_UI_WIFI                     0x5788U
+#define APP_IMAGE_UI_BLUETOOTH                APP_MANAGER_IMAGE_UI_BLUETOOTH
+#define APP_IMAGE_UI_WIFI                     APP_MANAGER_IMAGE_UI_WIFI
 #define APP_IMAGE_UI_CLOCK                    0x5789U
-#define APP_IMAGE_UI_BRIGHTNESS               0x578AU
-#define APP_IMAGE_UI_POWER                    0x578BU
-#define APP_IMAGE_UI_STANDBY                  0x578CU
+#define APP_IMAGE_UI_BRIGHTNESS               APP_MANAGER_IMAGE_UI_BRIGHTNESS
+#define APP_IMAGE_UI_POWER                    APP_MANAGER_IMAGE_UI_POWER
+#define APP_IMAGE_UI_STANDBY                  APP_MANAGER_IMAGE_UI_STANDBY
 #define APP_IMAGE_UI_CHEVRON_RIGHT            0x578DU
 #define APP_IMAGE_UI_FOLDER                   0x578EU
 #define APP_IMAGE_UI_FILE                     0x578FU
