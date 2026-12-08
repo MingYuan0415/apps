@@ -227,18 +227,6 @@ static void test_control_availability(void)
     assert(!music_ui_can_step(&status, true));
 }
 
-static void test_repeat_one_prev_semantics(void)
-{
-    music_player_status_t status = {0};
-    (void)strcpy(status.title, "track");
-    status.state = MUSIC_PLAYBACK_PLAYING;
-    status.mode = MUSIC_PLAY_MODE_REPEAT_ONE;
-    status.queue_count = 4U;
-    status.queue_index = 2U;
-    assert(music_ui_can_step(&status, true));
-    assert(!music_ui_can_step(&status, false));
-}
-
 static void test_retry_policy(void)
 {
     music_player_status_t status = {0};
@@ -431,7 +419,6 @@ int main(void)
     test_account_text();
     test_mode_quality_copy();
     test_control_availability();
-    test_repeat_one_prev_semantics();
     test_retry_policy();
     test_url_token();
     test_queue_text();

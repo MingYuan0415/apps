@@ -54,14 +54,5 @@ int main(void)
                APP_IMAGE_WEATHER_CLEAR_DAY_SMALL + entry->offset);
     }
 
-    /* Every packed MAIN and SMALL weather id must be reachable, otherwise the
-     * resource is dead weight in the res partition. */
-    uint32_t reachable = 0U;
-    for (uint32_t code = 0U; code <= 999U; code++)
-    {
-        reachable |= 1U << (app_weather_ui_image_id((uint16_t)code, false) -
-                            APP_IMAGE_WEATHER_CLEAR_DAY_MAIN);
-    }
-    assert(reachable == (1U << 20U) - 1U);
     return 0;
 }

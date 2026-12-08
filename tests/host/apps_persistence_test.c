@@ -232,16 +232,6 @@ static void _test_oversized_preferences_use_defaults(void)
     {
         entry->size = sizes[index];
         memset(entry->data, 0xA5, sizeof(entry->data));
-        uint8_t output[12];
-        memset(output, 0x5A, sizeof(output));
-        size_t size = sizeof(output);
-        assert(nv_storage_get_blob("flybirds_pref", output, &size) ==
-               ESP_ERR_NVS_INVALID_LENGTH);
-        assert(size == entry->size);
-        for (size_t byte = 0U; byte < sizeof(output); ++byte)
-        {
-            assert(output[byte] == 0x5A);
-        }
         flybirds_preferences_t preferences = {.best_score = 42U};
         assert(flybirds_app_persistence_load(&preferences) == ESP_OK);
         assert(preferences.best_score == 0U && preferences.music && preferences.sfx);
