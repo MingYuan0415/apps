@@ -13,6 +13,13 @@
 #define COLOR_TEXT       APP_UI_COLOR_TEXT
 #define COLOR_MUTED      APP_UI_COLOR_MUTED
 
+/* Header trailing action geometry. The action is overlay-positioned so it can
+ * sit at the bottom of the header without stretching the header; the header
+ * text column must reserve the same width or a long title renders underneath
+ * the button. */
+#define APP_UI_PAGE_ACTION_SIZE 42
+#define APP_UI_PAGE_ACTION_RESERVE (APP_UI_PAGE_ACTION_SIZE + APP_UI_GAP_TIGHT)
+
 /* ~78% black scrim behind a modal bottom sheet. */
 #define APP_UI_SHEET_SCRIM_OPA 200
 /* A sheet's action list is unbounded; cap the panel and scroll the excess. */
@@ -1432,18 +1439,23 @@ lv_obj_t *app_ui_page_set_action(app_ui_page_t *page, uint32_t image_id,
                                  const char *fallback_symbol,
                                  lv_event_cb_t callback, void *user_data)
 {
-    if (page == NULL || page->header == NULL)
+    if (page == NULL || page->header == NULL || page->header_text == NULL)
     {
         return NULL;
     }
     _app_ui_styles_init();
+    /* The button does not participate in the header flex flow; reserve its
+     * footprint in the text column so the title and subtitle stop before the
+     * control instead of scrolling underneath it. */
+    lv_obj_set_style_pad_right(page->header_text,
+                               APP_UI_PAGE_ACTION_RESERVE, 0);
     lv_obj_t *button = lv_button_create(page->header);
     if (button == NULL)
     {
         return NULL;
     }
     app_ui_click_only(button);
-    lv_obj_set_size(button, 42, 42);
+    lv_obj_set_size(button, APP_UI_PAGE_ACTION_SIZE, APP_UI_PAGE_ACTION_SIZE);
     lv_obj_set_ext_click_area(button, 5);
     lv_obj_set_ignore_layout(button, true);
     lv_obj_align(button, LV_ALIGN_BOTTOM_RIGHT, 0, 2);

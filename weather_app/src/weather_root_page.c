@@ -7,12 +7,12 @@
 #include <string.h>
 
 #define WEATHER_ROOT_METRIC_COUNT 3U
+#define WEATHER_ROOT_METRIC_HEIGHT 30
 #define WEATHER_ROOT_HERO_MIN_HEIGHT 160
 #define WEATHER_ROOT_DETAIL_HEIGHT 52
-/* The subtitle shares its row with the 42 px refresh action at the right
- * edge: reserve the action width plus its gap and cap the copy at two compact
- * fragments so it never runs underneath the control. */
-#define WEATHER_ROOT_HEADER_ACTION_RESERVE 50
+/* Two compact status fragments fit beside the 42 px refresh action without
+ * running under it. The header action helper reserves the action footprint
+ * for both the title and this subtitle. */
 #define WEATHER_ROOT_STATUS_FRAGMENT_MAX 2U
 
 typedef struct weather_root_state
@@ -162,23 +162,22 @@ static void _weather_root_set_temperature(weather_root_state_t *state,
 static void _weather_root_create_metric(lv_obj_t *strip, const char *name,
                                         lv_obj_t **value_label)
 {
-    lv_obj_t *cell = weather_ui_container(strip, LV_SIZE_CONTENT,
-                                          LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_width(cell, 0);
-    lv_obj_set_flex_grow(cell, 1);
-    lv_obj_set_style_pad_hor(cell, 2, 0);
-    lv_obj_set_style_pad_row(cell, 0, 0);
-    lv_obj_set_flex_align(cell, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+    lv_obj_t *row = weather_ui_container(strip, LV_SIZE_CONTENT,
+                                         LV_FLEX_FLOW_ROW);
+    lv_obj_set_width(row, LV_PCT(100));
+    lv_obj_set_style_min_height(row, WEATHER_ROOT_METRIC_HEIGHT, 0);
+    lv_obj_set_style_pad_hor(row, 8, 0);
+    lv_obj_set_style_pad_column(row, 8, 0);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_t *label = weather_ui_text_label(cell, APP_THEME_FONT_SMALL);
-    lv_obj_set_width(label, LV_PCT(100));
-    lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_t *label = weather_ui_text_label(row, APP_THEME_FONT_SMALL);
     lv_obj_set_style_text_color(label, lv_color_hex(APP_UI_COLOR_FAINT), 0);
     lv_label_set_text(label, name);
-    lv_obj_t *value = weather_ui_text_label(cell, APP_THEME_FONT_SMALL);
-    lv_obj_set_width(value, LV_PCT(100));
+    lv_obj_t *value = weather_ui_text_label(row, APP_THEME_FONT_SMALL);
+    lv_obj_set_width(value, 0);
+    lv_obj_set_flex_grow(value, 1);
     lv_label_set_long_mode(value, LV_LABEL_LONG_WRAP);
-    lv_obj_set_style_text_align(value, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_align(value, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_set_style_text_color(value, lv_color_hex(WEATHER_COLOR_TEXT), 0);
     lv_label_set_text(value, "--");
     *value_label = value;
@@ -189,10 +188,10 @@ static void _weather_root_create_metrics(weather_root_state_t *state,
 {
     lv_obj_t *strip = weather_ui_surface(parent, LV_SIZE_CONTENT);
     lv_obj_set_style_pad_all(strip, 8, 0);
-    lv_obj_set_style_pad_column(strip, 4, 0);
-    lv_obj_set_flex_flow(strip, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(strip, LV_FLEX_ALIGN_SPACE_BETWEEN,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(strip, 0, 0);
+    lv_obj_set_flex_flow(strip, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(strip, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_START);
     static const char *const names[WEATHER_ROOT_METRIC_COUNT] =
     {
         "湿度", "降水", "风速",
@@ -387,9 +386,9 @@ static void _weather_root_render_metrics(weather_root_state_t *state)
     char wind[32];
     (void)snprintf(humidity, sizeof(humidity), "%u%%",
                    (unsigned)current->humidity_percent);
-    (void)snprintf(precipitation, sizeof(precipitation), "%.1fmm",
+    (void)snprintf(precipitation, sizeof(precipitation), "%.1f mm",
                    current->precipitation_tenths_mm / 10.0);
-    (void)snprintf(wind, sizeof(wind), "%.0fkm/h",
+    (void)snprintf(wind, sizeof(wind), "%.0f km/h",
                    current->wind_speed_tenths_kmh / 10.0);
     lv_label_set_text(state->metric_values[0], humidity);
     lv_label_set_text(state->metric_values[1], precipitation);
@@ -492,11 +491,11 @@ static void _weather_root_render(weather_root_state_t *state)
             (void)snprintf(title, sizeof(title), "%s",
                            state->snapshot->location.city);
         }
-        lv_label_set_text(state->city_label, title);
+        app_ui_label_set_text_if(state->city_label, title);
     }
     else
     {
-        lv_label_set_text(state->city_label, "天气");
+        app_ui_label_set_text_if(state->city_label, "天气");
     }
 
     const weather_mood_t mood = _weather_root_mood(state->snapshot);
@@ -556,30 +555,69 @@ static void _weather_root_render(weather_root_state_t *state)
 
     const bool alerts_available = state->snapshot != NULL &&
                                   state->snapshot->alerts.meta.available;
+    const bool alerts_expired = alerts_available &&
+                                state->snapshot->alerts.meta.expired;
+    const bool alerts_stale = alerts_available &&
+                              state->snapshot->alerts.meta.stale;
     const bool has_alerts = alerts_available &&
                             state->snapshot->alerts.count > 0U;
     if (has_alerts)
     {
-        char text[64];
-        (void)snprintf(text, sizeof(text), "共 %u 条气象预警%s",
-                       (unsigned)state->snapshot->alerts.count,
-                       state->snapshot->alerts.meta.expired ? " · 已过期" :
-                       (state->snapshot->alerts.meta.stale ? " · 缓存" : ""));
+        char text[96];
+        if (state->snapshot->alerts.truncated)
+        {
+            (void)snprintf(text, sizeof(text), "共 %u 条预警%s · 已截断",
+                           (unsigned)state->snapshot->alerts.count,
+                           alerts_expired ? " · 已过期" :
+                           (alerts_stale ? " · 缓存" : ""));
+        }
+        else
+        {
+            (void)snprintf(text, sizeof(text), "共 %u 条气象预警%s",
+                           (unsigned)state->snapshot->alerts.count,
+                           alerts_expired ? " · 已过期" :
+                           (alerts_stale ? " · 缓存" : ""));
+        }
         lv_label_set_text(state->alert_label, text);
     }
     lv_obj_set_hidden(state->alert_button, !has_alerts);
     lv_obj_set_hidden(state->calm_pill, has_alerts);
     if (!has_alerts)
     {
-        const bool clear = alerts_available;
-        lv_label_set_text(state->calm_label,
-                          clear ? "当前无气象预警" : "预警数据暂不可用");
-        lv_label_set_text(state->calm_glyph,
-                          clear ? LV_SYMBOL_OK : LV_SYMBOL_MINUS);
-        const uint32_t color = clear ? APP_UI_COLOR_SUCCESS :
-                               APP_UI_COLOR_MUTED;
-        const uint32_t tint = clear ? APP_UI_COLOR_SUCCESS_TINT :
-                              APP_UI_COLOR_SURFACE;
+        const char *text = NULL;
+        const char *glyph = NULL;
+        uint32_t color = 0U;
+        uint32_t tint = 0U;
+        if (!alerts_available)
+        {
+            text = "预警数据暂不可用";
+            glyph = LV_SYMBOL_MINUS;
+            color = APP_UI_COLOR_MUTED;
+            tint = WEATHER_COLOR_SURFACE;
+        }
+        else if (alerts_expired)
+        {
+            text = "预警数据已过期";
+            glyph = LV_SYMBOL_WARNING;
+            color = APP_UI_COLOR_WARNING;
+            tint = APP_UI_COLOR_WARNING_TINT;
+        }
+        else if (alerts_stale)
+        {
+            text = "预警数据来自缓存";
+            glyph = LV_SYMBOL_WARNING;
+            color = APP_UI_COLOR_WARNING;
+            tint = APP_UI_COLOR_WARNING_TINT;
+        }
+        else
+        {
+            text = "当前无气象预警";
+            glyph = LV_SYMBOL_OK;
+            color = APP_UI_COLOR_SUCCESS;
+            tint = APP_UI_COLOR_SUCCESS_TINT;
+        }
+        lv_label_set_text(state->calm_label, text);
+        lv_label_set_text(state->calm_glyph, glyph);
         lv_obj_set_style_bg_color(state->calm_pill, lv_color_hex(tint), 0);
         lv_obj_set_style_text_color(state->calm_glyph, lv_color_hex(color), 0);
         lv_obj_set_style_text_color(state->calm_label, lv_color_hex(color), 0);
@@ -691,8 +729,6 @@ static void _weather_root_build(weather_root_state_t *state)
     lv_label_set_long_mode(state->city_label, LV_LABEL_LONG_SCROLL_CIRCULAR);
     state->status_label = state->page.subtitle;
     lv_obj_set_width(state->status_label, LV_PCT(100));
-    lv_obj_set_style_pad_right(state->status_label,
-                               WEATHER_ROOT_HEADER_ACTION_RESERVE, 0);
     (void)_weather_root_header_button(state);
     lv_obj_set_style_pad_row(state->page.content, APP_UI_GAP_TIGHT, 0);
     lv_obj_set_style_pad_bottom(state->page.content, 4, 0);

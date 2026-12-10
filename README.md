@@ -176,8 +176,10 @@ drivers directly.
   the device only shows the six-digit Numeric Comparison and confirms it
   locally.
 - `weather_app/`: shows the current weather, alerts, 24-hour and 7-day
-  forecasts, including an alert list and a detail page; it consumes only
-  `weather_service` snapshots and performs no network, JSON or cache I/O.
+  forecasts, including an alert list and a detail page; cached or expired
+  datasets and truncated alert lists are labelled, and the root supports
+  pull-to-refresh. It consumes only `weather_service` snapshots and performs no
+  network, JSON or cache I/O.
 - `music_app/`: QQ Music online player with eight routes: a startup gate
   used as the code root, the player interaction home, sidebar,
   playlist, queue, lyrics, login-method selection and QR login. The start page

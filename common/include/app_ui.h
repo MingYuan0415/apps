@@ -458,6 +458,11 @@ lv_obj_t *app_ui_group_add_switch(lv_obj_t *group, const char *title,
 
 /**
  * @brief Add or replace the header trailing action button.
+ *
+ * The action is positioned at the bottom-right of the header. The header text
+ * column reserves the action footprint so a long title or subtitle remains
+ * readable instead of rendering underneath the control.
+ *
  * @param page owns the header.
  * @param image_id is the semantic image ID, or zero for the symbol.
  * @param fallback_symbol is drawn when the image is unavailable.

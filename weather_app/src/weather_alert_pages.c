@@ -216,8 +216,23 @@ static void _weather_alerts_render(weather_alerts_state_t *state)
     }
     if (state->snapshot->alerts.count == 0U)
     {
-        app_ui_set_status_text(state->status_label, "当前没有生效预警",
-                               APP_UI_STATUS_SUCCESS);
+        if (state->snapshot->alerts.meta.expired)
+        {
+            app_ui_set_status_text(state->status_label,
+                                   "预警数据已过期，当前预警未知",
+                                   APP_UI_STATUS_WARNING);
+        }
+        else if (state->snapshot->alerts.meta.stale)
+        {
+            app_ui_set_status_text(state->status_label,
+                                   "预警数据来自缓存，当前预警未知",
+                                   APP_UI_STATUS_WARNING);
+        }
+        else
+        {
+            app_ui_set_status_text(state->status_label, "当前没有生效预警",
+                                   APP_UI_STATUS_SUCCESS);
+        }
         return;
     }
     char text[80];
@@ -449,9 +464,14 @@ static void _weather_alert_detail_build(weather_alert_detail_state_t *state)
                                 lv_color_hex(WEATHER_COLOR_TEXT), 0);
 
     lv_obj_t *facts = app_ui_group_create(state->page.content);
-    (void)app_ui_group_add_value(facts, "类型", "--", &state->type_value);
     (void)app_ui_group_add_value(facts, "级别", "--", &state->severity_value);
     (void)app_ui_group_add_value(facts, "状态", "--", &state->state_value);
+    /* The provider type is a bounded external identifier. Keep it out of the
+     * one-line value row so its complete text remains reachable when it is
+     * longer than the group row's remaining width. */
+    (void)_weather_alert_detail_section(state->page.content, "类型");
+    state->type_value = _weather_alert_detail_value(state->page.content,
+        "--");
     (void)_weather_alert_detail_section(state->page.content, "有效时段");
     state->period_value = _weather_alert_detail_value(state->page.content,
         "--");

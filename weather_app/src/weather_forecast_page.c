@@ -15,6 +15,10 @@
 #define WEATHER_FORECAST_TILE_COUNT 3U
 #define WEATHER_FORECAST_CHART_HEIGHT 108
 #define WEATHER_FORECAST_METRIC_HEIGHT 30
+/* The first and last major labels are centered on the scale endpoints. Inset
+ * the tick area by half the widest degree label so negative signs and the
+ * trailing unit stay inside the page content. */
+#define WEATHER_FORECAST_SCALE_EDGE_RESERVE 40
 
 typedef enum weather_forecast_segment
 {
@@ -44,41 +48,54 @@ _Static_assert(sizeof(weather_forecast_state_t) <=
 
 static void _weather_forecast_render(weather_forecast_state_t *state);
 
-static void _weather_forecast_update_service_status(
-    weather_forecast_state_t *state)
+static const char *_weather_forecast_data_note(
+    const weather_service_snapshot_t *snapshot)
 {
-    if (state->service_status_box == NULL || state->service_status == NULL)
+    if (snapshot == NULL)
     {
-        return;
+        return NULL;
     }
-    weather_service_status_snapshot_t status = {0};
-    if (weather_service_get_status(&status) != ESP_OK ||
-            status.state == WEATHER_SERVICE_STATE_READY)
+    const bool current_available = snapshot->current.meta.available;
+    const bool forecast_available = snapshot->hourly.meta.available ||
+                                    snapshot->daily.meta.available;
+    const bool current_expired = current_available &&
+                                 snapshot->current.meta.expired;
+    const bool current_stale = current_available &&
+                               snapshot->current.meta.stale;
+    const bool forecast_expired =
+        (snapshot->hourly.meta.available && snapshot->hourly.meta.expired) ||
+        (snapshot->daily.meta.available && snapshot->daily.meta.expired);
+    const bool forecast_stale =
+        (snapshot->hourly.meta.available && snapshot->hourly.meta.stale) ||
+        (snapshot->daily.meta.available && snapshot->daily.meta.stale);
+    if (current_expired)
     {
-        lv_obj_set_hidden(state->service_status_box, true);
-        return;
+        return "实况数据已过期";
     }
+    if (forecast_expired)
+    {
+        return "预报数据已过期";
+    }
+    if (current_stale)
+    {
+        return "实况数据来自缓存";
+    }
+    if (forecast_stale)
+    {
+        return "预报数据来自缓存";
+    }
+    if (!current_available && forecast_available)
+    {
+        return "实况数据不可用";
+    }
+    return NULL;
+}
 
-    const char *short_text = weather_ui_state_short_text(status.state);
-    const bool retained =
-        (status.available_mask & (WEATHER_SERVICE_DATA_CURRENT |
-                                  WEATHER_SERVICE_DATA_ALERTS |
-                                  WEATHER_SERVICE_DATA_HOURLY |
-                                  WEATHER_SERVICE_DATA_DAILY)) != 0U;
-    char text[64];
-    if (retained && (status.state == WEATHER_SERVICE_STATE_DEGRADED ||
-                     status.state == WEATHER_SERVICE_STATE_AUTH_ERROR ||
-                     status.state == WEATHER_SERVICE_STATE_RATE_LIMITED))
-    {
-        (void)snprintf(text, sizeof(text), "%s，显示已有数据", short_text);
-    }
-    else
-    {
-        (void)snprintf(text, sizeof(text), "%s", short_text);
-    }
+static void _weather_forecast_show_service_status(
+    weather_forecast_state_t *state, const char *text,
+    app_ui_status_t semantic)
+{
     lv_label_set_text(state->service_status, text);
-
-    const app_ui_status_t semantic = weather_ui_state_color(status.state);
     uint32_t text_color = WEATHER_COLOR_MUTED;
     uint32_t tint = WEATHER_COLOR_SURFACE;
     if (semantic == APP_UI_STATUS_WARNING)
@@ -103,6 +120,50 @@ static void _weather_forecast_update_service_status(
     lv_obj_set_hidden(state->service_status_box, false);
 }
 
+static void _weather_forecast_update_service_status(
+    weather_forecast_state_t *state)
+{
+    if (state->service_status_box == NULL || state->service_status == NULL)
+    {
+        return;
+    }
+    weather_service_status_snapshot_t status = {0};
+    const bool have_status = weather_service_get_status(&status) == ESP_OK;
+    const char *data_note = _weather_forecast_data_note(state->snapshot);
+    if ((!have_status || status.state == WEATHER_SERVICE_STATE_READY) &&
+            data_note != NULL)
+    {
+        _weather_forecast_show_service_status(state, data_note,
+                                              APP_UI_STATUS_WARNING);
+        return;
+    }
+    if (!have_status || status.state == WEATHER_SERVICE_STATE_READY)
+    {
+        lv_obj_set_hidden(state->service_status_box, true);
+        return;
+    }
+
+    const char *short_text = weather_ui_state_short_text(status.state);
+    const bool retained =
+        (status.available_mask & (WEATHER_SERVICE_DATA_CURRENT |
+                                  WEATHER_SERVICE_DATA_ALERTS |
+                                  WEATHER_SERVICE_DATA_HOURLY |
+                                  WEATHER_SERVICE_DATA_DAILY)) != 0U;
+    char text[64];
+    if (retained && (status.state == WEATHER_SERVICE_STATE_DEGRADED ||
+                     status.state == WEATHER_SERVICE_STATE_AUTH_ERROR ||
+                     status.state == WEATHER_SERVICE_STATE_RATE_LIMITED))
+    {
+        (void)snprintf(text, sizeof(text), "%s，显示已有数据", short_text);
+    }
+    else
+    {
+        (void)snprintf(text, sizeof(text), "%s", short_text);
+    }
+    _weather_forecast_show_service_status(state, text,
+                                          weather_ui_state_color(status.state));
+}
+
 static void _weather_forecast_empty(lv_obj_t *parent, const char *text)
 {
     lv_obj_t *empty = weather_ui_text_label(parent, APP_THEME_FONT_BODY);
@@ -117,7 +178,7 @@ static lv_obj_t *_weather_forecast_metric(lv_obj_t *grid, const char *name,
 {
     lv_obj_t *cell = weather_ui_container(grid, LV_SIZE_CONTENT,
                                           LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_width(cell, LV_PCT(31));
+    lv_obj_set_width(cell, LV_PCT(48));
     lv_obj_set_style_min_height(cell, WEATHER_FORECAST_METRIC_HEIGHT, 0);
     lv_obj_set_style_pad_hor(cell, 2, 0);
     lv_obj_set_style_pad_row(cell, 0, 0);
@@ -156,7 +217,8 @@ static lv_obj_t *_weather_forecast_temperature_scale(lv_obj_t *parent,
     }
     lv_obj_t *scale_box = weather_ui_container(parent, 34,
         LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_hor(scale_box, 10, 0);
+    lv_obj_set_style_pad_hor(scale_box, WEATHER_FORECAST_SCALE_EDGE_RESERVE,
+                             0);
     lv_obj_t *scale = lv_scale_create(scale_box);
     lv_obj_set_size(scale, LV_PCT(100), 34);
     lv_scale_set_mode(scale, LV_SCALE_MODE_HORIZONTAL_BOTTOM);
@@ -204,10 +266,17 @@ static void _weather_forecast_wind_card(lv_obj_t *parent,
     lv_label_set_text(direction,
                       current->wind_direction[0] != '\0' ?
                       current->wind_direction : "--");
+    const char *wind_scale = current->wind_scale[0] != '\0' ?
+                             current->wind_scale : "--";
     char text[32];
-    (void)snprintf(text, sizeof(text), "%s 级",
-                   current->wind_scale[0] != '\0' ?
-                   current->wind_scale : "--");
+    if (strstr(wind_scale, "级") != NULL)
+    {
+        (void)snprintf(text, sizeof(text), "%s", wind_scale);
+    }
+    else
+    {
+        (void)snprintf(text, sizeof(text), "%s 级", wind_scale);
+    }
     lv_obj_t *scale = weather_ui_text_label(card, APP_THEME_FONT_BODY);
     lv_obj_set_width(scale, LV_PCT(100));
     lv_obj_set_style_text_align(scale, LV_TEXT_ALIGN_CENTER, 0);
@@ -406,13 +475,15 @@ static void _weather_forecast_hour_row(lv_obj_t *list,
     lv_obj_set_style_pad_row(row, 0, 0);
     lv_obj_t *top = weather_ui_container(row, LV_SIZE_CONTENT,
                                          LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_flow(top, LV_FLEX_FLOW_ROW_WRAP);
     lv_obj_set_style_pad_column(top, 8, 0);
+    lv_obj_set_style_pad_row(top, 2, 0);
     lv_obj_set_flex_align(top, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     char text[64];
     weather_ui_format_time(&hour->forecast_at, "%H:%M", text, sizeof(text));
     lv_obj_t *time = weather_ui_text_label(top, APP_THEME_FONT_SMALL);
-    lv_obj_set_size(time, 54, LV_SIZE_CONTENT);
+    lv_obj_set_size(time, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_label_set_long_mode(time, LV_LABEL_LONG_CLIP);
     lv_obj_set_style_text_color(time, lv_color_hex(WEATHER_COLOR_MUTED), 0);
     lv_label_set_text(time, text[0] != '\0' ? text : "--:--");
