@@ -9,6 +9,11 @@
 #define WEATHER_ROOT_METRIC_COUNT 3U
 #define WEATHER_ROOT_HERO_MIN_HEIGHT 160
 #define WEATHER_ROOT_DETAIL_HEIGHT 52
+/* The subtitle shares its row with the 42 px refresh action at the right
+ * edge: reserve the action width plus its gap and cap the copy at two compact
+ * fragments so it never runs underneath the control. */
+#define WEATHER_ROOT_HEADER_ACTION_RESERVE 50
+#define WEATHER_ROOT_STATUS_FRAGMENT_MAX 2U
 
 typedef struct weather_root_state
 {
@@ -42,15 +47,18 @@ static void _weather_root_open_forecast(lv_event_t *event);
 static void _weather_root_open_alerts(lv_event_t *event);
 
 static void _weather_root_append_status(char *text, size_t text_size,
-                                        const char *fragment)
+                                        const char *fragment,
+                                        uint32_t *fragment_count)
 {
     size_t used = strlen(text);
-    if (fragment[0] == '\0' || used >= text_size)
+    if (fragment[0] == '\0' || used >= text_size ||
+            *fragment_count >= WEATHER_ROOT_STATUS_FRAGMENT_MAX)
     {
         return;
     }
     (void)snprintf(text + used, text_size - used, "%s%s",
                    used > 0U ? " · " : "", fragment);
+    ++(*fragment_count);
 }
 
 static const weather_service_day_t *_weather_root_today(
@@ -424,11 +432,14 @@ static void _weather_root_render_status(weather_root_state_t *state)
         }
     }
     char text[64] = "";
+    uint32_t fragment_count = 0U;
     _weather_root_append_status(text, sizeof(text),
-                                weather_ui_state_short_text(status.state));
+                                weather_ui_state_short_text(status.state),
+                                &fragment_count);
     if (meta != NULL && meta->expired)
     {
-        _weather_root_append_status(text, sizeof(text), "实况过期");
+        _weather_root_append_status(text, sizeof(text), "实况过期",
+                                    &fragment_count);
         if (status.state == WEATHER_SERVICE_STATE_READY)
         {
             color = APP_UI_STATUS_WARNING;
@@ -436,7 +447,8 @@ static void _weather_root_render_status(weather_root_state_t *state)
     }
     else if (meta != NULL && meta->stale)
     {
-        _weather_root_append_status(text, sizeof(text), "缓存实况");
+        _weather_root_append_status(text, sizeof(text), "缓存实况",
+                                    &fragment_count);
         if (status.state == WEATHER_SERVICE_STATE_READY)
         {
             color = APP_UI_STATUS_WARNING;
@@ -444,7 +456,10 @@ static void _weather_root_render_status(weather_root_state_t *state)
     }
     if (location_reused)
     {
-        _weather_root_append_status(text, sizeof(text), "沿用位置");
+        /* Location reuse is the least actionable qualifier; it yields when
+         * the service state and a data-freshness note already fill the row. */
+        _weather_root_append_status(text, sizeof(text), "沿用位置",
+                                    &fragment_count);
         if (status.state == WEATHER_SERVICE_STATE_READY)
         {
             color = APP_UI_STATUS_WARNING;
@@ -676,6 +691,8 @@ static void _weather_root_build(weather_root_state_t *state)
     lv_label_set_long_mode(state->city_label, LV_LABEL_LONG_SCROLL_CIRCULAR);
     state->status_label = state->page.subtitle;
     lv_obj_set_width(state->status_label, LV_PCT(100));
+    lv_obj_set_style_pad_right(state->status_label,
+                               WEATHER_ROOT_HEADER_ACTION_RESERVE, 0);
     (void)_weather_root_header_button(state);
     lv_obj_set_style_pad_row(state->page.content, APP_UI_GAP_TIGHT, 0);
     lv_obj_set_style_pad_bottom(state->page.content, 4, 0);
