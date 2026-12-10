@@ -5,16 +5,16 @@
      stays inside the centred x,y = 13..50 design box
      (one pixel of clearance on all sides). The body outline spans 13..49. -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect x="17" y="15" width="30" height="32" rx="8" stroke="#F2F5F6" stroke-width="4"/>
-  <rect x="21" y="19" width="22" height="5" rx="2.5" fill="#93A0A6"/>
-  <rect x="21" y="27" width="5" height="5" rx="1.5" fill="#93A0A6"/>
-  <rect x="29" y="27" width="5" height="5" rx="1.5" fill="#93A0A6"/>
-  <rect x="37" y="27" width="5" height="5" rx="1.5" fill="#93A0A6"/>
-  <rect x="21" y="33" width="5" height="5" rx="1.5" fill="#93A0A6"/>
-  <rect x="29" y="33" width="5" height="5" rx="1.5" fill="#93A0A6"/>
-  <rect x="37" y="33" width="5" height="5" rx="1.5" fill="#93A0A6"/>
-  <rect x="21" y="39" width="5" height="5" rx="1.5" fill="#93A0A6"/>
-  <rect x="29" y="39" width="5" height="5" rx="1.5" fill="#93A0A6"/>
+  <rect x="17" y="15" width="30" height="32" rx="8" stroke="#EDEAF6" stroke-width="4"/>
+  <rect x="21" y="19" width="22" height="5" rx="2.5" fill="#B0AAC2"/>
+  <rect x="21" y="27" width="5" height="5" rx="1.5" fill="#B0AAC2"/>
+  <rect x="29" y="27" width="5" height="5" rx="1.5" fill="#B0AAC2"/>
+  <rect x="37" y="27" width="5" height="5" rx="1.5" fill="#B0AAC2"/>
+  <rect x="21" y="33" width="5" height="5" rx="1.5" fill="#B0AAC2"/>
+  <rect x="29" y="33" width="5" height="5" rx="1.5" fill="#B0AAC2"/>
+  <rect x="37" y="33" width="5" height="5" rx="1.5" fill="#B0AAC2"/>
+  <rect x="21" y="39" width="5" height="5" rx="1.5" fill="#B0AAC2"/>
+  <rect x="29" y="39" width="5" height="5" rx="1.5" fill="#B0AAC2"/>
   <!-- Bottom-right equals key carries the single accent. -->
-  <rect x="37" y="39" width="5" height="5" rx="1.5" fill="#4FC4D8"/>
+  <rect x="37" y="39" width="5" height="5" rx="1.5" fill="#A78BFA"/>
 </svg>

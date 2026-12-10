@@ -799,12 +799,17 @@ static void _weather_forecast_build(weather_forecast_state_t *state)
         lv_obj_set_style_radius(button, LV_RADIUS_CIRCLE, 0);
         lv_obj_set_style_bg_color(button,
                                   lv_color_hex(WEATHER_COLOR_SURFACE), 0);
-        lv_obj_set_style_bg_color(button, lv_color_hex(APP_UI_COLOR_TRACK),
+        lv_obj_set_style_bg_color(button,
+                                  lv_color_hex(APP_UI_COLOR_RAIN_TINT),
                                   LV_STATE_CHECKED);
         lv_obj_set_style_bg_color(button,
                                   lv_color_hex(WEATHER_COLOR_SURFACE_HI),
                                   LV_STATE_PRESSED);
         lv_obj_set_style_border_width(button, 0, 0);
+        lv_obj_set_style_border_width(button, 1, LV_STATE_CHECKED);
+        lv_obj_set_style_border_color(button, lv_color_hex(APP_UI_COLOR_RAIN),
+                                      LV_STATE_CHECKED);
+        lv_obj_set_style_border_opa(button, LV_OPA_COVER, LV_STATE_CHECKED);
         lv_obj_set_style_shadow_width(button, 0, 0);
         lv_obj_set_user_data(button, (void *)index);
         lv_obj_add_event_cb(button, _weather_forecast_segment_event,

@@ -4,8 +4,8 @@
      1:1 in the launcher well (72) and task switcher (56); every art element
      stays inside the centred x,y = 12..52 design box. -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <path d="M17 24.5 a21 21 0 0 1 30 0" stroke="#93A0A6" stroke-width="3.4" stroke-linecap="round"/>
-  <path d="M22 32 a13 13 0 0 1 20 0" stroke="#4FC4D8" stroke-width="3.4" stroke-linecap="round"/>
-  <path d="M27 39 a6.5 6.5 0 0 1 10 0" stroke="#4FC4D8" stroke-width="3.4" stroke-linecap="round"/>
-  <circle cx="32" cy="45.5" r="3" fill="#4FC4D8"/>
+  <path d="M17 24.5 a21 21 0 0 1 30 0" stroke="#B0AAC2" stroke-width="3.4" stroke-linecap="round"/>
+  <path d="M22 32 a13 13 0 0 1 20 0" stroke="#A78BFA" stroke-width="3.4" stroke-linecap="round"/>
+  <path d="M27 39 a6.5 6.5 0 0 1 10 0" stroke="#A78BFA" stroke-width="3.4" stroke-linecap="round"/>
+  <circle cx="32" cy="45.5" r="3" fill="#A78BFA"/>
 </svg>

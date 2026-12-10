@@ -5,10 +5,10 @@
      stays inside the centred x,y = 13..50 design box
      (one pixel of clearance on all sides). -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <path d="M15 21h34" stroke="#93A0A6" stroke-width="2.8" stroke-linecap="round"/>
-  <path d="M15 21h10.5" stroke="#F5C451" stroke-width="2.8" stroke-linecap="round"/>
-  <circle cx="25.5" cy="21" r="5" fill="#F5C451"/>
-  <path d="M15 43h34" stroke="#93A0A6" stroke-width="2.8" stroke-linecap="round"/>
-  <path d="M15 43h23.5" stroke="#4FC4D8" stroke-width="2.8" stroke-linecap="round"/>
-  <circle cx="38.5" cy="43" r="5" fill="#4FC4D8"/>
+  <path d="M15 21h34" stroke="#B0AAC2" stroke-width="2.8" stroke-linecap="round"/>
+  <path d="M15 21h10.5" stroke="#FFC857" stroke-width="2.8" stroke-linecap="round"/>
+  <circle cx="25.5" cy="21" r="5" fill="#FFC857"/>
+  <path d="M15 43h34" stroke="#B0AAC2" stroke-width="2.8" stroke-linecap="round"/>
+  <path d="M15 43h23.5" stroke="#A78BFA" stroke-width="2.8" stroke-linecap="round"/>
+  <circle cx="38.5" cy="43" r="5" fill="#A78BFA"/>
 </svg>

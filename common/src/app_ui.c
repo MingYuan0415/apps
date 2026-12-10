@@ -72,6 +72,7 @@ static lv_style_t s_tile_pressed;
 static lv_style_t s_switch_main;
 static lv_style_t s_switch_indicator_checked;
 static lv_style_t s_switch_knob;
+static lv_style_t s_switch_knob_checked;
 static lv_style_t s_pill;
 static bool s_styles_ready;
 
@@ -263,7 +264,7 @@ static void _app_ui_styles_init_controls(void)
                           lv_color_hex(APP_UI_COLOR_SURFACE_HI));
 
     /* Segmented control: the row is the pill track, chips are transparent
-     * segments and the selected one lifts onto the L2 surface. */
+     * segments and the selected one takes the accent tint plus a 1 px outline. */
     lv_style_init(&s_chip_button);
     lv_style_set_radius(&s_chip_button, LV_RADIUS_CIRCLE);
     lv_style_set_bg_opa(&s_chip_button, LV_OPA_TRANSP);
@@ -273,8 +274,13 @@ static void _app_ui_styles_init_controls(void)
     lv_style_set_pad_right(&s_chip_button, 2);
 
     lv_style_init(&s_chip_selected);
-    lv_style_set_bg_color(&s_chip_selected, lv_color_hex(APP_UI_COLOR_TRACK));
+    lv_style_set_bg_color(&s_chip_selected,
+                          lv_color_hex(APP_UI_COLOR_RAIN_TINT));
     lv_style_set_bg_opa(&s_chip_selected, LV_OPA_COVER);
+    lv_style_set_border_width(&s_chip_selected, 1);
+    lv_style_set_border_color(&s_chip_selected,
+                              lv_color_hex(APP_UI_COLOR_RAIN));
+    lv_style_set_border_opa(&s_chip_selected, LV_OPA_COVER);
 
     lv_style_init(&s_icon_tile);
     lv_style_set_radius(&s_icon_tile, APP_UI_RADIUS_CARD);
@@ -284,14 +290,16 @@ static void _app_ui_styles_init_controls(void)
     lv_style_set_pad_all(&s_icon_tile, 4);
     lv_style_set_pad_row(&s_icon_tile, 8);
 
+    /* Track-step well keeps the 72 px app-icon disc visible on PLUME. */
     lv_style_init(&s_icon_chip);
     lv_style_set_radius(&s_icon_chip, LV_RADIUS_CIRCLE);
-    lv_style_set_bg_color(&s_icon_chip, lv_color_hex(COLOR_SURFACE));
+    lv_style_set_bg_color(&s_icon_chip, lv_color_hex(APP_UI_COLOR_TRACK));
     lv_style_set_bg_opa(&s_icon_chip, LV_OPA_COVER);
 
     lv_style_init(&s_page_action_button);
     lv_style_set_radius(&s_page_action_button, LV_RADIUS_CIRCLE);
-    lv_style_set_bg_color(&s_page_action_button, lv_color_hex(COLOR_SURFACE));
+    lv_style_set_bg_color(&s_page_action_button,
+                          lv_color_hex(APP_UI_COLOR_RAIN_TINT));
     lv_style_set_bg_opa(&s_page_action_button, LV_OPA_COVER);
     lv_style_set_border_width(&s_page_action_button, 0);
     lv_style_set_shadow_width(&s_page_action_button, 0);
@@ -310,6 +318,11 @@ static void _app_ui_styles_init_controls(void)
     lv_style_set_bg_color(&s_switch_knob, lv_color_hex(COLOR_TEXT));
     lv_style_set_bg_opa(&s_switch_knob, LV_OPA_COVER);
     lv_style_set_pad_all(&s_switch_knob, -4);
+
+    lv_style_init(&s_switch_knob_checked);
+    lv_style_set_bg_color(&s_switch_knob_checked,
+                          lv_color_hex(APP_UI_COLOR_ON_ACCENT));
+    lv_style_set_bg_opa(&s_switch_knob_checked, LV_OPA_COVER);
 }
 
 static void _app_ui_styles_init(void)
@@ -1362,7 +1375,8 @@ static void _app_ui_group_switch_event(lv_event_t *event)
     }
 }
 
-/* iOS-proportioned switch: L3 track, azure when on, ink knob inset 4 px. */
+/* iOS-proportioned switch: L3 track, accent when on, on-accent knob inset
+ * 4 px; the unchecked knob stays ink for contrast against the track. */
 static lv_obj_t *_app_ui_switch(lv_obj_t *row, lv_event_cb_t callback,
                                 void *user_data)
 {
@@ -1373,6 +1387,8 @@ static lv_obj_t *_app_ui_switch(lv_obj_t *row, lv_event_cb_t callback,
     lv_obj_add_style(toggle, &s_switch_indicator_checked,
                      LV_PART_INDICATOR | LV_STATE_CHECKED);
     lv_obj_add_style(toggle, &s_switch_knob, LV_PART_KNOB);
+    lv_obj_add_style(toggle, &s_switch_knob_checked,
+                     LV_PART_KNOB | LV_STATE_CHECKED);
     if (callback != NULL)
     {
         lv_obj_add_event_cb(toggle, callback, LV_EVENT_VALUE_CHANGED,
@@ -1433,7 +1449,7 @@ lv_obj_t *app_ui_page_set_action(app_ui_page_t *page, uint32_t image_id,
                                   LV_SYMBOL_RIGHT, APP_UI_ROW_GLYPH);
     if (icon != NULL)
     {
-        app_ui_icon_set_color(icon, COLOR_TEXT);
+        app_ui_icon_set_color(icon, APP_UI_COLOR_RAIN);
         lv_obj_center(icon);
     }
     return button;
