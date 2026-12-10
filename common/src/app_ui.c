@@ -57,6 +57,7 @@ static lv_style_t s_button_danger;
 static lv_style_t s_button_danger_pressed;
 static lv_style_t s_chip_button;
 static lv_style_t s_chip_selected;
+static lv_style_t s_chip_pressed;
 static lv_style_t s_icon_tile;
 static lv_style_t s_icon_chip;
 static lv_style_t s_group;
@@ -204,6 +205,11 @@ static void _app_ui_styles_init_surfaces(void)
     lv_style_set_bg_opa(&s_tile_pressed, LV_OPA_COVER);
     lv_style_set_radius(&s_tile_pressed, 16);
     lv_style_set_border_opa(&s_tile_pressed, LV_OPA_TRANSP);
+
+    lv_style_init(&s_chip_pressed);
+    lv_style_set_bg_color(&s_chip_pressed, lv_color_hex(COLOR_SURFACE_HI));
+    lv_style_set_bg_opa(&s_chip_pressed, LV_OPA_COVER);
+    lv_style_set_radius(&s_chip_pressed, LV_RADIUS_CIRCLE);
 
     lv_style_init(&s_surface_pressed);
     lv_style_set_bg_color(&s_surface_pressed, lv_color_hex(COLOR_SURFACE_HI));
@@ -942,6 +948,8 @@ lv_obj_t *app_ui_chip_row_create(lv_obj_t *parent)
     lv_obj_set_style_bg_color(row, lv_color_hex(COLOR_SURFACE), 0);
     lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
     lv_obj_set_style_pad_all(row, 4, 0);
+    lv_obj_set_style_pad_top(row, 0, 0);
+    lv_obj_set_style_pad_bottom(row, 0, 0);
     lv_obj_set_style_pad_column(row, 2, 0);
     return row;
 }
@@ -956,7 +964,7 @@ lv_obj_t *app_ui_chip_create(lv_obj_t *row, const char *text,
     lv_obj_set_flex_grow(chip, 1);
     lv_obj_set_height(chip, LV_PCT(100));
     lv_obj_add_style(chip, &s_chip_button, 0);
-    lv_obj_add_style(chip, &s_tile_pressed, LV_STATE_PRESSED);
+    lv_obj_add_style(chip, &s_chip_pressed, LV_STATE_PRESSED);
     lv_obj_add_style(chip, &s_chip_selected, LV_STATE_CHECKED);
     lv_obj_set_style_radius(chip, LV_RADIUS_CIRCLE, LV_STATE_PRESSED);
     if (callback != NULL)
@@ -1436,6 +1444,7 @@ lv_obj_t *app_ui_page_set_action(app_ui_page_t *page, uint32_t image_id,
     }
     app_ui_click_only(button);
     lv_obj_set_size(button, 42, 42);
+    lv_obj_set_ext_click_area(button, 5);
     lv_obj_set_ignore_layout(button, true);
     lv_obj_align(button, LV_ALIGN_BOTTOM_RIGHT, 0, 2);
     lv_obj_add_style(button, &s_page_action_button, 0);

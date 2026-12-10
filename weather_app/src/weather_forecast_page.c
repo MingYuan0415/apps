@@ -788,6 +788,8 @@ static void _weather_forecast_build(weather_forecast_state_t *state)
     lv_obj_set_style_bg_opa(segments, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(segments, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_pad_all(segments, 4, 0);
+    lv_obj_set_style_pad_top(segments, 0, 0);
+    lv_obj_set_style_pad_bottom(segments, 0, 0);
     lv_obj_set_style_pad_column(segments, 2, 0);
     static const char *const titles[] = {"实况", "逐小时", "7 天"};
     for (uintptr_t index = 0U; index < WEATHER_FORECAST_SEGMENT_COUNT; ++index)

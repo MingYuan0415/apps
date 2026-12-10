@@ -25,6 +25,9 @@
 #define APP_UI_IME_K9_ROW_HEIGHT 56
 #define APP_UI_IME_K9_PAD_HEIGHT (APP_UI_IME_K9_ROWS * APP_UI_IME_K9_ROW_HEIGHT)
 #define APP_UI_IME_K9_BOTTOM_HEIGHT 44
+/* The floating English language key replaces the bottom-left key; keep its
+ * visible height at the 6 mm touch floor even though the keyboard row is 44. */
+#define APP_UI_IME_LANGUAGE_KEY_HEIGHT 52
 #define APP_UI_IME_K9_RAIL_WIDTH 64
 #define APP_UI_IME_SYMBOL_COLUMNS 6U
 #define APP_UI_IME_SYMBOL_ROWS 10U
@@ -2254,7 +2257,7 @@ static esp_err_t _ime_language_overlay_create(app_ui_ime_t *ime)
     }
     _ime_style_button(ime->language_button);
     lv_obj_set_width(ime->language_button, LV_PCT(16));
-    lv_obj_set_height(ime->language_button, APP_UI_IME_K9_BOTTOM_HEIGHT);
+    lv_obj_set_height(ime->language_button, APP_UI_IME_LANGUAGE_KEY_HEIGHT);
     lv_obj_set_ignore_layout(ime->language_button, true);
     lv_obj_set_floating(ime->language_button, true);
     lv_obj_align(ime->language_button, LV_ALIGN_BOTTOM_LEFT, 0, 0);
