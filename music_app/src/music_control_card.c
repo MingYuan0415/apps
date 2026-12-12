@@ -255,7 +255,11 @@ static void _music_card_open_event(lv_event_t *event)
 {
     if (lv_event_get_code(event) == LV_EVENT_CLICKED)
     {
-        app_ui_request_open_page(APP_MANAGER_ID_MUSIC, MUSIC_PAGE_PLAYER);
+        const esp_err_t result = music_ui_open_player();
+        if (result != ESP_OK)
+        {
+            LOG_W("open player rejected: %s", esp_err_to_name(result));
+        }
     }
 }
 

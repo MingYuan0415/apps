@@ -151,6 +151,12 @@ lv_obj_t *music_ui_add_song_row(lv_obj_t *parent, const music_song_t *song,
 /** @brief Copy one playlist reference into a Typed Blob navigation request. */
 esp_err_t music_ui_open_playlist(const music_playlist_ref_t *ref);
 
+/**
+ * @brief Open the player from any App and retire a retained startup gate on success.
+ * @return Navigation admission result.
+ */
+esp_err_t music_ui_open_player(void);
+
 /** @brief Navigate to the sidebar page. */
 esp_err_t music_ui_open_sidebar(void);
 
