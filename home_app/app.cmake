@@ -19,6 +19,7 @@ set(MT_APP_PRIVATE_REQUIRES
     lvgl__lvgl
     mt_log
     nv_storage
+    nvs_flash
     power_service
     time_service
     weather_service
