@@ -95,7 +95,8 @@ static lv_obj_t *_method_channel_row(lv_obj_t *parent, const char *well_text,
     }
     app_ui_click_only(row);
     lv_obj_set_width(row, LV_PCT(100));
-    lv_obj_set_height(row, 72);
+    lv_obj_set_height(row, LV_SIZE_CONTENT);
+    lv_obj_set_style_min_height(row, 72, 0);
     music_ui_flat_button_reset(row, APP_UI_RADIUS_CARD);
     lv_obj_set_style_bg_color(row, lv_color_hex(APP_UI_COLOR_SURFACE), 0);
     lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
@@ -120,37 +121,10 @@ static lv_obj_t *_method_channel_row(lv_obj_t *parent, const char *well_text,
     lv_obj_set_flex_flow(text, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(text, 2, 0);
     app_ui_make_passive(text, false);
-    lv_obj_t *title_label = lv_label_create(text);
-    if (title_label != NULL)
-    {
-        lv_obj_set_width(title_label, LV_PCT(100));
-        lv_obj_set_height(title_label,
-                          lv_font_get_line_height(app_ui_font(
-                                      APP_THEME_FONT_BODY)));
-        lv_label_set_long_mode(title_label, LV_LABEL_LONG_DOT);
-        lv_obj_set_style_text_font(title_label,
-                                   app_ui_font(APP_THEME_FONT_BODY), 0);
-        lv_obj_set_style_text_color(title_label,
-                                    lv_color_hex(APP_UI_COLOR_TEXT), 0);
-        lv_label_set_text(title_label, title != NULL ? title : "");
-        app_ui_make_passive(title_label, false);
-    }
-    lv_obj_t *subtitle_label = lv_label_create(text);
-    if (subtitle_label != NULL)
-    {
-        lv_obj_set_width(subtitle_label, LV_PCT(100));
-        lv_obj_set_height(subtitle_label,
-                          lv_font_get_line_height(app_ui_font(
-                                      APP_THEME_FONT_SMALL)));
-        lv_label_set_long_mode(subtitle_label, LV_LABEL_LONG_DOT);
-        lv_obj_set_style_text_font(subtitle_label,
-                                   app_ui_font(APP_THEME_FONT_SMALL), 0);
-        lv_obj_set_style_text_color(subtitle_label,
-                                    lv_color_hex(APP_UI_COLOR_MUTED), 0);
-        lv_label_set_text(subtitle_label,
-                          subtitle != NULL ? subtitle : "");
-        app_ui_make_passive(subtitle_label, false);
-    }
+    (void)music_ui_row_label(text, title, APP_THEME_FONT_BODY,
+                             APP_UI_COLOR_TEXT, LV_PCT(100));
+    (void)music_ui_row_label(text, subtitle, APP_THEME_FONT_SMALL,
+                             APP_UI_COLOR_MUTED, LV_PCT(100));
     lv_obj_t *chevron = music_ui_image(row, APP_IMAGE_UI_CHEVRON_RIGHT,
                                        LV_SYMBOL_RIGHT, 20);
     if (chevron != NULL)
@@ -314,8 +288,7 @@ static void _method_mount(const app_manager_page_context_t *context)
     app_ui_page_create_home(&state->page);
     lv_obj_set_style_pad_top(state->page.content, 12, 0);
     lv_obj_set_style_pad_bottom(state->page.content, 8, 0);
-    lv_obj_set_style_pad_left(state->page.content, 24, 0);
-    lv_obj_set_style_pad_right(state->page.content, 24, 0);
+    lv_obj_set_style_pad_hor(state->page.content, MUSIC_UI_PAGE_MARGIN, 0);
     lv_obj_set_style_pad_row(state->page.content, 8, 0);
     app_ui_make_passive(state->page.content, true);
     lv_obj_set_scroll_dir(state->page.content, LV_DIR_VER);

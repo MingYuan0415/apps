@@ -802,7 +802,7 @@ static lv_obj_t *_playlist_build_hero_area(music_playlist_state_t *state)
     lv_obj_set_flex_flow(hero, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(hero, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(hero, APP_UI_GAP, 0);
+    lv_obj_set_style_pad_column(hero, APP_UI_GAP_TIGHT, 0);
 
     music_ui_cover_create(&state->cover, hero, LV_SYMBOL_AUDIO,
                           MUSIC_PLAYLIST_COVER_SIZE);
@@ -815,15 +815,8 @@ static lv_obj_t *_playlist_build_hero_area(music_playlist_state_t *state)
     lv_obj_set_style_pad_row(details, 4, 0);
     app_ui_make_passive(details, false);
     state->details = details;
-    state->title_label = app_ui_add_section(details, "歌单");
-    lv_obj_set_width(state->title_label, LV_PCT(100));
-    lv_obj_set_height(state->title_label, LV_SIZE_CONTENT);
-    lv_label_set_long_mode(state->title_label, LV_LABEL_LONG_WRAP);
-    lv_obj_set_style_pad_top(state->title_label, 0, 0);
-    lv_obj_set_style_text_font(state->title_label,
-                               app_ui_font(APP_THEME_FONT_BIGL), 0);
-    lv_obj_set_style_text_color(state->title_label,
-                                lv_color_hex(APP_UI_COLOR_TEXT), 0);
+    state->title_label = music_ui_row_label(details, "歌单", APP_THEME_FONT_HEAD,
+                                            APP_UI_COLOR_TEXT, LV_PCT(100));
     state->creator_label = app_ui_add_body_label(details, "QQ 音乐");
     lv_obj_set_style_text_font(state->creator_label,
                                app_ui_font(APP_THEME_FONT_SMALL), 0);

@@ -137,6 +137,18 @@ void music_ui_set_button_enabled(lv_obj_t *button, bool enabled);
 /** @brief Insert a borderless accent back button and accent the page title. */
 lv_obj_t *music_ui_add_header_back(app_ui_page_t *page);
 
+/**
+ * @brief Create a passive, wrapping label for a music row or card.
+ * @param parent Container for the label.
+ * @param text Initial label text.
+ * @param font Theme font role.
+ * @param color Text color.
+ * @param width Label width, or zero to fill the remaining flex row space.
+ * @return The label, or NULL on allocation failure.
+ */
+lv_obj_t *music_ui_row_label(lv_obj_t *parent, const char *text,
+                             app_theme_font_id_t font, uint32_t color, int32_t width);
+
 /** @brief Add an icon-led navigation/command row with a wrapped title. */
 lv_obj_t *music_ui_add_nav_row(lv_obj_t *parent, uint32_t image_id,
                                const char *fallback_symbol, const char *title,

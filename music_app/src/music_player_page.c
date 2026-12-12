@@ -81,7 +81,8 @@ static lv_obj_t *_player_label(lv_obj_t *parent, const char *text,
         return NULL;
     }
     lv_obj_set_width(label, LV_PCT(100));
-    lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(label, fixed_line ? LV_LABEL_LONG_DOT :
+                           LV_LABEL_LONG_WRAP);
     const lv_font_t *font_ptr = app_ui_font(font);
     lv_obj_set_style_text_font(label, font_ptr, 0);
     if (fixed_line)
@@ -198,6 +199,10 @@ static void _player_update_lyrics(music_player_state_t *state,
 
 static void _player_update_browse(music_player_state_t *state, bool has_track)
 {
+    if (state->artist_label != NULL)
+    {
+        lv_obj_set_hidden(state->artist_label, !has_track && !state->service_retry);
+    }
     if (state->browse_button == NULL)
     {
         return;
@@ -215,7 +220,7 @@ static void _player_update_browse(music_player_state_t *state, bool has_track)
         return;
     }
     app_ui_label_set_text_if(state->browse_title, "去歌单选择音乐");
-    app_ui_label_set_text_if(state->browse_subtitle, "从侧边栏选择歌单");
+    app_ui_label_set_text_if(state->browse_subtitle, "从侧边栏选择歌单开始播放");
 }
 
 static void _player_update_cover(music_player_state_t *state,
@@ -388,11 +393,11 @@ static void _player_update(music_player_state_t *state)
                              _player_context_text(&status, has_track));
     app_ui_label_set_text_if(state->title_label,
                              has_track ? status.title : "暂无播放");
-    app_ui_label_set_text_if(state->artist_label,
-                             has_track ?
-                             (status.artist[0] == '\0' ? "未知歌手" :
-                              status.artist) :
-                             "从侧边栏选择歌单开始播放");
+    if (has_track)
+    {
+        app_ui_label_set_text_if(state->artist_label,
+                                 status.artist[0] == '\0' ? "未知歌手" : status.artist);
+    }
 
     const bool notice_active =
         state->notice_text[0] != '\0' &&
@@ -1028,8 +1033,7 @@ static void _player_mount(const app_manager_page_context_t *context)
                                                APP_THEME_FONT_HEAD,
                                                APP_UI_COLOR_TEXT,
                                                LV_TEXT_ALIGN_LEFT, true);
-            state->artist_label = _player_label(heading_text,
-                                                "从侧边栏选择歌单开始播放",
+            state->artist_label = _player_label(heading_text, "",
                                                 APP_THEME_FONT_SMALL,
                                                 APP_UI_COLOR_MUTED,
                                                 LV_TEXT_ALIGN_LEFT, true);
@@ -1063,12 +1067,11 @@ static void _player_mount(const app_manager_page_context_t *context)
                                             "去歌单选择音乐",
                                             APP_THEME_FONT_BODY,
                                             APP_UI_COLOR_TEXT,
-                                            LV_TEXT_ALIGN_CENTER, true);
-        state->browse_subtitle = _player_label(state->browse_button,
-                                               "从侧边栏选择歌单",
+                                            LV_TEXT_ALIGN_CENTER, false);
+        state->browse_subtitle = _player_label(state->browse_button, "",
                                                APP_THEME_FONT_SMALL,
                                                APP_UI_COLOR_MUTED,
-                                               LV_TEXT_ALIGN_CENTER, true);
+                                               LV_TEXT_ALIGN_CENTER, false);
     }
 
     state->lyric_button = lv_button_create(state->play_view);

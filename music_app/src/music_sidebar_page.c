@@ -10,8 +10,7 @@
 #define MUSIC_SIDEBAR_AVATAR_SIZE 56
 #define MUSIC_SIDEBAR_AVATAR_TIMEOUT_MS 8000U
 #define MUSIC_SIDEBAR_AVATAR_MAX_ATTEMPTS 3U
-#define MUSIC_SIDEBAR_RADIO_HEIGHT 128
-#define MUSIC_SIDEBAR_SHORTCUT_HEIGHT 128
+#define MUSIC_SIDEBAR_CARD_MIN_HEIGHT 128
 
 typedef struct music_sidebar_state
 {
@@ -70,30 +69,6 @@ static void _sidebar_retry_clicked(lv_event_t *event)
     state->dirty = true;
     _sidebar_update_service(state);
     _sidebar_refresh(state);
-}
-
-static lv_obj_t *_sidebar_card_label(lv_obj_t *parent, const char *text,
-                                     app_theme_font_id_t font,
-                                     uint32_t color, bool one_line)
-{
-    lv_obj_t *label = lv_label_create(parent);
-    if (label == NULL)
-    {
-        return NULL;
-    }
-    lv_obj_set_width(label, LV_PCT(100));
-    lv_label_set_long_mode(label, one_line ? LV_LABEL_LONG_DOT :
-                           LV_LABEL_LONG_WRAP);
-    const lv_font_t *font_ptr = app_ui_font(font);
-    lv_obj_set_style_text_font(label, font_ptr, 0);
-    if (one_line)
-    {
-        lv_obj_set_height(label, lv_font_get_line_height(font_ptr));
-    }
-    lv_obj_set_style_text_color(label, lv_color_hex(color), 0);
-    lv_label_set_text(label, text != NULL ? text : "");
-    app_ui_make_passive(label, false);
-    return label;
 }
 
 static music_playlist_ref_t *_sidebar_store_ref(music_sidebar_state_t *state,
@@ -218,7 +193,7 @@ static void _sidebar_logout_clicked(lv_event_t *event)
 
 static lv_obj_t *_sidebar_card(lv_obj_t *parent, uint32_t image_id,
                                const char *fallback, const char *title,
-                               const char *subtitle, int32_t height,
+                               const char *subtitle, int32_t horizontal_pad,
                                int32_t icon_size,
                                app_theme_font_id_t title_font,
                                lv_event_cb_t callback, void *user_data)
@@ -231,11 +206,13 @@ static lv_obj_t *_sidebar_card(lv_obj_t *parent, uint32_t image_id,
     app_ui_click_only(card);
     lv_obj_set_width(card, 0);
     lv_obj_set_flex_grow(card, 1);
-    lv_obj_set_height(card, height);
+    lv_obj_set_height(card, LV_SIZE_CONTENT);
+    lv_obj_set_style_min_height(card, MUSIC_SIDEBAR_CARD_MIN_HEIGHT, 0);
     music_ui_flat_button_reset(card, APP_UI_RADIUS_CARD);
     lv_obj_set_style_bg_color(card, lv_color_hex(APP_UI_COLOR_SURFACE), 0);
     lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
-    lv_obj_set_style_pad_all(card, 12, 0);
+    lv_obj_set_style_pad_ver(card, APP_UI_GAP, 0);
+    lv_obj_set_style_pad_hor(card, horizontal_pad, 0);
     lv_obj_set_style_pad_row(card, 4, 0);
     lv_obj_set_style_bg_color(card, lv_color_hex(APP_UI_COLOR_SURFACE_HI),
                               LV_STATE_PRESSED);
@@ -247,12 +224,11 @@ static lv_obj_t *_sidebar_card(lv_obj_t *parent, uint32_t image_id,
     {
         app_ui_icon_set_color(icon, APP_UI_COLOR_RAIN);
     }
-    (void)_sidebar_card_label(card, title, title_font,
-                              APP_UI_COLOR_TEXT, false);
+    (void)music_ui_row_label(card, title, title_font, APP_UI_COLOR_TEXT, LV_PCT(100));
     if (subtitle != NULL && subtitle[0] != '\0')
     {
-        (void)_sidebar_card_label(card, subtitle, APP_THEME_FONT_SMALL,
-                                  APP_UI_COLOR_MUTED, true);
+        (void)music_ui_row_label(card, subtitle, APP_THEME_FONT_SMALL,
+                                 APP_UI_COLOR_MUTED, LV_PCT(100));
     }
     if (callback != NULL)
     {
@@ -326,7 +302,7 @@ static void _sidebar_rebuild(music_sidebar_state_t *state,
             lv_obj_t *login_card = _sidebar_card(
                                        state->scroll, APP_IMAGE_MUSIC_ICON,
                                        LV_SYMBOL_AUDIO, "扫码登录",
-                                       "登录后同步歌单", 128, 32,
+                                       "登录后同步歌单", APP_UI_GAP, 32,
                                        APP_THEME_FONT_HEAD,
                                        _sidebar_login_clicked, state);
             if (login_card != NULL)
@@ -367,7 +343,7 @@ static void _sidebar_rebuild(music_sidebar_state_t *state,
     lv_obj_t *radio_card = _sidebar_card(
                                state->scroll, APP_IMAGE_MUSIC_RADIO,
                                LV_SYMBOL_AUDIO, "个性电台",
-                               "推荐随机播放", MUSIC_SIDEBAR_RADIO_HEIGHT, 28,
+                               "推荐随机播放", APP_UI_GAP, 28,
                                APP_THEME_FONT_HEAD,
                                radio_ref != NULL ? _sidebar_radio_clicked :
                                NULL, state);
@@ -380,7 +356,7 @@ static void _sidebar_rebuild(music_sidebar_state_t *state,
     lv_obj_t *shortcuts = lv_obj_create(state->scroll);
     lv_obj_remove_style_all(shortcuts);
     lv_obj_set_width(shortcuts, LV_PCT(100));
-    lv_obj_set_height(shortcuts, MUSIC_SIDEBAR_SHORTCUT_HEIGHT);
+    lv_obj_set_height(shortcuts, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(shortcuts, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(shortcuts, APP_UI_GAP_TIGHT, 0);
     app_ui_make_passive(shortcuts, false);
@@ -388,7 +364,7 @@ static void _sidebar_rebuild(music_sidebar_state_t *state,
                                shortcuts, APP_IMAGE_MUSIC_DAILY,
                                LV_SYMBOL_IMAGE, "每日推荐",
                                daily != NULL ? daily->title : "暂无推荐",
-                               MUSIC_SIDEBAR_SHORTCUT_HEIGHT, 30,
+                               APP_UI_GAP_TIGHT, 30,
                                APP_THEME_FONT_HEAD,
                                daily_ref != NULL ? _sidebar_shortcut_clicked :
                                NULL, daily_ref);
@@ -396,7 +372,7 @@ static void _sidebar_rebuild(music_sidebar_state_t *state,
                                shortcuts, APP_IMAGE_MUSIC_HEART,
                                LV_SYMBOL_AUDIO, "喜欢",
                                liked != NULL ? liked->title : "暂无喜欢的歌曲",
-                               MUSIC_SIDEBAR_SHORTCUT_HEIGHT, 30,
+                               APP_UI_GAP_TIGHT, 30,
                                APP_THEME_FONT_HEAD,
                                liked_ref != NULL ? _sidebar_shortcut_clicked :
                                NULL, liked_ref);

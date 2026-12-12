@@ -8,13 +8,10 @@
 
 #define MUSIC_UI_COVER_RADIUS       APP_UI_RADIUS_CONTROL
 #define MUSIC_UI_ROW_PAD            8
-#define MUSIC_UI_ORDINAL_WIDTH      30
+#define MUSIC_UI_ORDINAL_MIN_WIDTH  30
 #define MUSIC_UI_BUSY_USER_DATA     ((void *)(uintptr_t)UINTPTR_MAX)
 
 static lv_obj_t *_music_ui_passive_box(lv_obj_t *parent);
-static lv_obj_t *_music_ui_row_label(lv_obj_t *parent, const char *text,
-                                     app_theme_font_id_t font,
-                                     uint32_t color, bool one_line);
 #define MUSIC_SESSION_CLEANUP_RETRY_MS 250U
 #define MUSIC_SESSION_CLEANUP_TARGET_COUNT 6U
 
@@ -446,13 +443,13 @@ lv_obj_t *music_ui_add_nav_row(lv_obj_t *parent, uint32_t image_id,
     }
     lv_obj_set_width(text, 0);
     lv_obj_set_flex_grow(text, 1);
-    (void)_music_ui_row_label(text, title, APP_THEME_FONT_BODY,
-                              danger ? APP_UI_COLOR_WARNING :
-                              APP_UI_COLOR_TEXT, false);
+    (void)music_ui_row_label(text, title, APP_THEME_FONT_BODY,
+                             danger ? APP_UI_COLOR_WARNING : APP_UI_COLOR_TEXT,
+                             LV_PCT(100));
     if (subtitle != NULL && subtitle[0] != '\0')
     {
-        (void)_music_ui_row_label(text, subtitle, APP_THEME_FONT_SMALL,
-                                  APP_UI_COLOR_MUTED, true);
+        (void)music_ui_row_label(text, subtitle, APP_THEME_FONT_SMALL,
+                                 APP_UI_COLOR_MUTED, LV_PCT(100));
     }
     lv_obj_t *chevron = music_ui_image(row, APP_IMAGE_UI_CHEVRON_RIGHT,
                                        LV_SYMBOL_RIGHT, 20);
@@ -484,27 +481,24 @@ static lv_obj_t *_music_ui_passive_box(lv_obj_t *parent)
     return box;
 }
 
-static lv_obj_t *_music_ui_row_label(lv_obj_t *parent, const char *text,
-                                     app_theme_font_id_t font,
-                                     uint32_t color, bool one_line)
+lv_obj_t *music_ui_row_label(lv_obj_t *parent, const char *text,
+                             app_theme_font_id_t font, uint32_t color, int32_t width)
 {
     lv_obj_t *label = lv_label_create(parent);
     if (label == NULL)
     {
         return NULL;
     }
-    lv_obj_set_width(label, LV_PCT(100));
-    lv_label_set_long_mode(label, one_line ? LV_LABEL_LONG_DOT :
-                           LV_LABEL_LONG_WRAP);
-    const lv_font_t *font_ptr = app_ui_font(font);
-    lv_obj_set_style_text_font(label, font_ptr, 0);
-    if (one_line)
+    app_ui_make_passive(label, false);
+    lv_obj_set_size(label, width, LV_SIZE_CONTENT);
+    if (width == 0)
     {
-        lv_obj_set_height(label, lv_font_get_line_height(font_ptr));
+        lv_obj_set_flex_grow(label, 1);
     }
+    lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_font(label, app_ui_font(font), 0);
     lv_obj_set_style_text_color(label, lv_color_hex(color), 0);
     lv_label_set_text(label, text != NULL ? text : "");
-    app_ui_make_passive(label, false);
     return label;
 }
 
@@ -704,10 +698,13 @@ lv_obj_t *music_ui_add_song_row(lv_obj_t *parent, const music_song_t *song,
     }
     char ordinal[8];
     (void)snprintf(ordinal, sizeof(ordinal), "%u", (unsigned)(index + 1U));
-    lv_obj_t *number = _music_ui_row_label(row, ordinal, APP_THEME_FONT_SMALL,
-                                           APP_UI_COLOR_FAINT, true);
-    lv_obj_set_width(number, MUSIC_UI_ORDINAL_WIDTH);
-    lv_obj_set_style_text_align(number, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_t *number = music_ui_row_label(row, ordinal, APP_THEME_FONT_SMALL,
+                                          APP_UI_COLOR_FAINT, LV_SIZE_CONTENT);
+    if (number != NULL)
+    {
+        lv_obj_set_style_min_width(number, MUSIC_UI_ORDINAL_MIN_WIDTH, 0);
+        lv_obj_set_style_text_align(number, LV_TEXT_ALIGN_CENTER, 0);
+    }
 
     lv_obj_t *text = _music_ui_passive_box(row);
     if (text == NULL)
@@ -716,8 +713,17 @@ lv_obj_t *music_ui_add_song_row(lv_obj_t *parent, const music_song_t *song,
     }
     lv_obj_set_width(text, 0);
     lv_obj_set_flex_grow(text, 1);
-    (void)_music_ui_row_label(text, song->title, APP_THEME_FONT_BODY,
-                              APP_UI_COLOR_TEXT, false);
+    lv_obj_set_flex_flow(text, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_flex_align(text, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_column(text, APP_UI_GAP_TIGHT, 0);
+    (void)music_ui_row_label(text, song->title, APP_THEME_FONT_BODY,
+                             APP_UI_COLOR_TEXT, 0);
+    char duration[16];
+    music_ui_format_time(song->duration_ms, duration, sizeof(duration));
+    (void)music_ui_row_label(text, duration, APP_THEME_FONT_SMALL,
+                             APP_UI_COLOR_FAINT, LV_SIZE_CONTENT);
+
     char detail[MUSIC_SERVICE_ARTIST_BYTES + MUSIC_SERVICE_ALBUM_BYTES + 4U];
     if (song->album[0] != '\0')
     {
@@ -730,15 +736,8 @@ lv_obj_t *music_ui_add_song_row(lv_obj_t *parent, const music_song_t *song,
         (void)snprintf(detail, sizeof(detail), "%s",
                        song->artist[0] == '\0' ? "未知歌手" : song->artist);
     }
-    (void)_music_ui_row_label(text, detail, APP_THEME_FONT_SMALL,
-                              APP_UI_COLOR_MUTED, true);
-
-    char duration[16];
-    music_ui_format_time(song->duration_ms, duration, sizeof(duration));
-    lv_obj_t *time = _music_ui_row_label(row, duration, APP_THEME_FONT_SMALL,
-                                         APP_UI_COLOR_FAINT, true);
-    lv_obj_set_width(time, 46);
-    lv_obj_set_style_text_align(time, LV_TEXT_ALIGN_RIGHT, 0);
+    (void)music_ui_row_label(text, detail, APP_THEME_FONT_SMALL,
+                             APP_UI_COLOR_MUTED, LV_PCT(100));
     if (callback != NULL)
     {
         lv_obj_add_event_cb(row, callback, LV_EVENT_CLICKED, user_data);
