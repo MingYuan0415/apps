@@ -36,11 +36,13 @@ static const app_manager_page_route_t s_music_routes[] =
         .page_id = MUSIC_PAGE_LOGIN_METHOD,
         .definition = &music_login_method_page_definition,
         .user_data = NULL,
+        .transient = true,
     },
     {
         .page_id = MUSIC_PAGE_LOGIN,
         .definition = &music_login_page_definition,
         .user_data = NULL,
+        .transient = true,
     },
 };
 

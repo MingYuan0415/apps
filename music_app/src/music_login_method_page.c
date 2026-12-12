@@ -192,7 +192,7 @@ static void _method_update(music_login_method_state_t *state)
         {
             state->routed = true;
             state->routed_ms = lv_tick_get();
-            (void)music_ui_enter_player();
+            (void)music_ui_open_player();
         }
         return;
     }

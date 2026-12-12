@@ -164,7 +164,7 @@ lv_obj_t *music_ui_add_song_row(lv_obj_t *parent, const music_song_t *song,
 esp_err_t music_ui_open_playlist(const music_playlist_ref_t *ref);
 
 /**
- * @brief Open the player from any App and retire a retained startup gate on success.
+ * @brief Open the player from any App, leaving startup and login behind.
  * @return Navigation admission result.
  */
 esp_err_t music_ui_open_player(void);
@@ -183,12 +183,6 @@ esp_err_t music_ui_open_login(void);
 
 /** @brief Navigate to the QR page for one login channel. */
 esp_err_t music_ui_open_login_qr(music_login_type_t type);
-
-/** @brief Enter the QR page from start and remove the start page. */
-esp_err_t music_ui_enter_login_qr(music_login_type_t type);
-
-/** @brief Enter the player and remove the start/login pages if needed. */
-esp_err_t music_ui_enter_player(void);
 
 /** @brief Open the login method page and remove the current app pages. */
 esp_err_t music_ui_reset_to_login(void);

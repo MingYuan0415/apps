@@ -67,7 +67,7 @@ static void _start_check(music_start_state_t *state)
         {
             state->routed = true;
             state->routed_ms = lv_tick_get();
-            (void)music_ui_enter_player();
+            (void)music_ui_open_player();
         }
         return;
     }
@@ -86,7 +86,7 @@ static void _start_check(music_start_state_t *state)
         {
             state->routed = true;
             state->routed_ms = lv_tick_get();
-            (void)music_ui_enter_login_qr(status.login_type);
+            (void)music_ui_open_login_qr(status.login_type);
         }
         return;
     }

@@ -13,7 +13,7 @@
 
 static lv_obj_t *_music_ui_passive_box(lv_obj_t *parent);
 #define MUSIC_SESSION_CLEANUP_RETRY_MS 250U
-#define MUSIC_SESSION_CLEANUP_TARGET_COUNT 6U
+#define MUSIC_SESSION_CLEANUP_TARGET_COUNT 5U
 
 typedef enum
 {
@@ -45,7 +45,6 @@ static const char *const s_session_cleanup_pages[
 {
     MUSIC_PAGE_SIDEBAR,
     MUSIC_PAGE_PLAYER,
-    MUSIC_PAGE_START,
     MUSIC_PAGE_PLAYLIST,
     MUSIC_PAGE_QUEUE,
     MUSIC_PAGE_LYRICS,
@@ -750,7 +749,7 @@ static void _music_navigation_complete(esp_err_t result, void *context)
     (void)context;
     if (result != ESP_OK)
     {
-        (void)result;
+        LOG_W("open page failed: %s", esp_err_to_name(result));
     }
 }
 
@@ -783,8 +782,7 @@ esp_err_t music_ui_open_playlist(const music_playlist_ref_t *ref)
                                       NULL);
 }
 
-static esp_err_t _music_ui_open_page(const char *page_id,
-                                     app_manager_nav_completion_cb_t completion)
+static esp_err_t _music_ui_open_page(const char *page_id)
 {
     const app_manager_nav_request_t request =
     {
@@ -794,27 +792,33 @@ static esp_err_t _music_ui_open_page(const char *page_id,
         .has_arguments = false,
         .transition = { .effect = APP_MANAGER_TRANSITION_DEFAULT },
     };
-    return app_manager_navigate_async(&request, completion, NULL);
+    return app_manager_navigate_async(&request, _music_navigation_complete,
+                                      NULL);
+}
+
+esp_err_t music_ui_open_player(void)
+{
+    return _music_ui_open_page(MUSIC_PAGE_PLAYER);
 }
 
 esp_err_t music_ui_open_sidebar(void)
 {
-    return _music_ui_open_page(MUSIC_PAGE_SIDEBAR, _music_navigation_complete);
+    return _music_ui_open_page(MUSIC_PAGE_SIDEBAR);
 }
 
 esp_err_t music_ui_open_queue(void)
 {
-    return _music_ui_open_page(MUSIC_PAGE_QUEUE, _music_navigation_complete);
+    return _music_ui_open_page(MUSIC_PAGE_QUEUE);
 }
 
 esp_err_t music_ui_open_lyrics(void)
 {
-    return _music_ui_open_page(MUSIC_PAGE_LYRICS, _music_navigation_complete);
+    return _music_ui_open_page(MUSIC_PAGE_LYRICS);
 }
 
 esp_err_t music_ui_open_login(void)
 {
-    return _music_ui_open_page(MUSIC_PAGE_LOGIN_METHOD, _music_navigation_complete);
+    return _music_ui_open_page(MUSIC_PAGE_LOGIN_METHOD);
 }
 
 esp_err_t music_ui_open_login_qr(music_login_type_t type)
@@ -842,50 +846,6 @@ esp_err_t music_ui_open_login_qr(music_login_type_t type)
                                       NULL);
 }
 
-static void _music_remove_start_after_open(esp_err_t result, void *context)
-{
-    (void)context;
-    if (result != ESP_OK)
-    {
-        LOG_W("open page failed: %s", esp_err_to_name(result));
-        return;
-    }
-    if (app_manager_is_page_present(APP_MANAGER_ID_MUSIC, MUSIC_PAGE_START))
-    {
-        const esp_err_t cleanup = _music_ui_remove_page(
-                                      MUSIC_PAGE_START, _music_navigation_complete, NULL);
-        if (cleanup != ESP_OK)
-        {
-            LOG_W("remove start rejected: %s", esp_err_to_name(cleanup));
-        }
-    }
-}
-
-esp_err_t music_ui_enter_login_qr(music_login_type_t type)
-{
-    const music_login_arguments_t arguments =
-    {
-        .type = type,
-    };
-    app_manager_nav_request_t request =
-    {
-        .operation = APP_MANAGER_NAV_OP_OPEN_PAGE,
-        .app_id = APP_MANAGER_ID_MUSIC,
-        .page_id = MUSIC_PAGE_LOGIN,
-        .has_arguments = true,
-        .arguments =
-        {
-            .version = APP_MANAGER_TYPED_BLOB_VERSION,
-            .type = MUSIC_ARGUMENT_LOGIN,
-            .size = sizeof(arguments),
-        },
-        .transition = { .effect = APP_MANAGER_TRANSITION_DEFAULT },
-    };
-    memcpy(request.arguments.payload, &arguments, sizeof(arguments));
-    return app_manager_navigate_async(&request, _music_remove_start_after_open,
-                                      NULL);
-}
-
 static esp_err_t _music_ui_remove_page(
     const char *page_id,
     app_manager_nav_completion_cb_t completion, void *context)
@@ -899,33 +859,6 @@ static esp_err_t _music_ui_remove_page(
         .transition = { .effect = APP_MANAGER_TRANSITION_NONE },
     };
     return app_manager_navigate_async(&request, completion, context);
-}
-
-static void _music_enter_player_done(esp_err_t result, void *context)
-{
-    _music_remove_start_after_open(result, context);
-    if (result != ESP_OK)
-    {
-        return;
-    }
-    (void)_music_ui_remove_page(MUSIC_PAGE_LOGIN,
-                                _music_navigation_complete, NULL);
-    (void)_music_ui_remove_page(MUSIC_PAGE_LOGIN_METHOD,
-                                _music_navigation_complete, NULL);
-}
-
-esp_err_t music_ui_open_player(void)
-{
-    return _music_ui_open_page(MUSIC_PAGE_PLAYER, _music_remove_start_after_open);
-}
-
-esp_err_t music_ui_enter_player(void)
-{
-    if (app_manager_is_page_present(APP_MANAGER_ID_MUSIC, MUSIC_PAGE_PLAYER))
-    {
-        return music_ui_back_to_player();
-    }
-    return _music_ui_open_page(MUSIC_PAGE_PLAYER, _music_enter_player_done);
 }
 
 static void _music_session_cleanup_complete(esp_err_t result, void *context)

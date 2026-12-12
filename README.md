@@ -183,12 +183,13 @@ drivers directly.
 - `music_app/`: QQ Music online player with eight routes: a startup gate
   used as the code root, the player interaction home, sidebar,
   playlist, queue, lyrics, login-method selection and QR login. The start page
-  checks service/login state and enters the player or login-method page; it is
-  removed after routing and can be closed while waiting. Music declares
+  checks service/login state and enters the player or login flow. It can be
+  closed while waiting. Music declares
   `APP_MANAGER_APP_FLAG_TRANSIENT_ROOT` so a cold start from the control-center
-  card opens only the player. If the App went into the background during startup,
-  the card removes the retained start page after the player opens successfully.
-  In both cases Back returns to the previous App. The player shows a
+  card opens only the player. The two login routes are transient, so Back from
+  QR login still returns to channel selection. If Music was backgrounded during
+  startup or login, opening the player from the card retires those entry pages
+  in the same navigation. Back returns to the previous App. The player shows a
   current-track thumbnail, title/artist, a three-line lyric window
   that opens the lyrics page when tapped, progress, transport controls, a
   mode/volume/stop tool row, idle selection guidance and playback-error retry.
