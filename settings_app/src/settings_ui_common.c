@@ -192,6 +192,7 @@ lv_obj_t *settings_ui_add_level_row(lv_obj_t *parent, const char *title, uint32_
     lv_obj_set_style_border_width(slider, 4, LV_PART_KNOB);
     lv_obj_set_style_shadow_width(slider, 0, LV_PART_KNOB);
     lv_obj_set_ext_click_area(slider, APP_UI_GAP);
+    app_ui_guard_slider(slider);
     lv_obj_add_event_cb(slider, callback, LV_EVENT_VALUE_CHANGED, user_data);
     lv_obj_add_event_cb(slider, callback, LV_EVENT_RELEASED, user_data);
     lv_obj_add_event_cb(slider, callback, LV_EVENT_PRESS_LOST, user_data);

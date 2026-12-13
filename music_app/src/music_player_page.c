@@ -209,8 +209,10 @@ static const music_playlist_t *_player_shortcut(const music_home_snapshot_t *hom
     return home != NULL && home->recommended_count > 0U ? &home->recommended[0] : NULL;
 }
 
-static void _player_browse_update(music_player_state_t *state, bool unavailable)
+static void _player_browse_update(music_player_state_t *state, const music_player_status_t *status)
 {
+    const bool unavailable = status == NULL;
+    const bool failed = !unavailable && status->state == MUSIC_PLAYBACK_ERROR;
     state->service_retry = unavailable;
     lv_obj_set_hidden(state->browse, false);
     lv_obj_set_hidden(state->play_view, true);
@@ -228,10 +230,11 @@ static void _player_browse_update(music_player_state_t *state, bool unavailable)
         state->shown_icon = 0U;
     }
     app_ui_label_set_text_if(state->context_label, "QQ 音乐");
-    app_ui_label_set_text_if(state->browse_title, unavailable ? "音乐服务不可用" : "听点什么？");
+    app_ui_label_set_text_if(state->browse_title, unavailable ? "音乐服务不可用" :
+                             failed ? "播放失败" : "听点什么？");
     app_ui_button_set_text(state->browse_action, unavailable ? "重新检查音乐服务" : "全部歌单");
-    _player_meta(state, unavailable ? "服务异常" : "暂无播放",
-                 unavailable ? APP_UI_STATUS_ERROR : APP_UI_STATUS_NEUTRAL);
+    _player_meta(state, unavailable ? "服务异常" : failed ? music_ui_failure_text(status->failure) : "暂无播放",
+                 unavailable || failed ? APP_UI_STATUS_ERROR : APP_UI_STATUS_NEUTRAL);
 
     const music_home_snapshot_t *home = NULL;
     if (!unavailable && music_service_home_acquire(&home) == ESP_ERR_NOT_FOUND &&
@@ -302,7 +305,7 @@ static void _player_update(music_player_state_t *state)
     const bool unavailable = music_service_get_player_status(&status) != ESP_OK;
     if (unavailable || (status.title[0] == '\0' && status.state != MUSIC_PLAYBACK_BUFFERING))
     {
-        _player_browse_update(state, unavailable);
+        _player_browse_update(state, unavailable ? NULL : &status);
         return;
     }
 
@@ -334,8 +337,14 @@ static void _player_update(music_player_state_t *state)
                      APP_UI_STATUS_NEUTRAL);
     }
     _player_update_cover(state, status.cover_url);
-    lv_obj_set_hidden(lv_obj_get_parent(state->lyric_current), loading);
-    if (!loading)
+    music_ui_set_button_enabled(lv_obj_get_parent(state->lyric_current), !loading);
+    if (loading)
+    {
+        app_ui_label_set_text_if(state->lyric_previous, "");
+        app_ui_label_set_text_if(state->lyric_current, "");
+        app_ui_label_set_text_if(state->lyric_next, "");
+    }
+    else
     {
         _player_update_lyrics(state, &status);
     }
@@ -343,9 +352,41 @@ static void _player_update(music_player_state_t *state)
     _player_update_transport(state, &status);
 }
 
+static void _player_sync_volume(music_player_state_t *state, bool force)
+{
+    lv_obj_t *slider = state->volume_slider;
+    if (slider == NULL || lv_obj_has_state(slider, LV_STATE_PRESSED) ||
+            app_manager_control_center_is_visible())
+    {
+        return;
+    }
+    uint8_t percent = 0U;
+    const bool available = audio_service_get_volume(&percent) == ESP_OK && percent <= 100U;
+    if (!force && available != lv_obj_has_state(slider, LV_STATE_DISABLED) &&
+            (!available || lv_slider_get_value(slider) == percent))
+    {
+        return;
+    }
+    music_ui_set_button_enabled(slider, available);
+    if (available)
+    {
+        lv_slider_set_value(slider, percent, LV_ANIM_OFF);
+        lv_label_set_text_fmt(state->volume_percent, "%u%%", (unsigned)percent);
+        app_ui_set_status_text(state->volume_status, " ", APP_UI_STATUS_NEUTRAL);
+    }
+    else
+    {
+        lv_slider_set_value(slider, 0, LV_ANIM_OFF);
+        lv_label_set_text(state->volume_percent, "--");
+        app_ui_set_status_text(state->volume_status, "音频不可用", APP_UI_STATUS_WARNING);
+    }
+}
+
 static void _player_timer_cb(lv_timer_t *timer)
 {
-    _player_update(lv_timer_get_user_data(timer));
+    music_player_state_t *state = lv_timer_get_user_data(timer);
+    _player_sync_volume(state, false);
+    _player_update(state);
 }
 
 static void _player_event_cb(event_bus_msg_id_t msg_id, uint32_t sub_type,
@@ -472,6 +513,10 @@ static void _player_volume_event(lv_event_t *event)
     else
     {
         const esp_err_t result = audio_service_set_volume_persisted(percent);
+        if (result != ESP_OK)
+        {
+            _player_sync_volume(state, true);
+        }
         app_ui_set_status_text(state->volume_status, result == ESP_OK ? "已保存" : "保存失败",
                                result == ESP_OK ? APP_UI_STATUS_SUCCESS : APP_UI_STATUS_ERROR);
     }
@@ -503,23 +548,14 @@ static void _player_volume_clicked(lv_event_t *event)
     lv_obj_set_style_pad_all(slider, APP_UI_GAP_TIGHT, LV_PART_KNOB);
     lv_obj_set_style_shadow_width(slider, 0, LV_PART_KNOB);
     lv_obj_set_ext_click_area(slider, 18);
+    app_ui_guard_slider(slider);
     lv_obj_add_event_cb(slider, _player_volume_event, LV_EVENT_VALUE_CHANGED, state);
     lv_obj_add_event_cb(slider, _player_volume_event, LV_EVENT_RELEASED, state);
     state->volume_status = music_ui_row_label(panel, " ", APP_THEME_FONT_SMALL,
         APP_UI_COLOR_MUTED, LV_PCT(100));
     lv_obj_set_style_text_align(state->volume_status, LV_TEXT_ALIGN_CENTER, 0);
     (void)app_ui_sheet_add_action(state->sheet, "关闭", false, _player_close_clicked, state);
-    uint8_t percent = 0U;
-    if (audio_service_get_volume(&percent) == ESP_OK)
-    {
-        lv_slider_set_value(slider, percent, LV_ANIM_OFF);
-        lv_label_set_text_fmt(state->volume_percent, "%u%%", (unsigned)percent);
-    }
-    else
-    {
-        lv_obj_add_state(slider, LV_STATE_DISABLED);
-        app_ui_set_status_text(state->volume_status, "音频不可用", APP_UI_STATUS_WARNING);
-    }
+    _player_sync_volume(state, true);
 }
 
 static void _player_browse_clicked(lv_event_t *event)

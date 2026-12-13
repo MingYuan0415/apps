@@ -5,6 +5,7 @@
 #include "app_weather_ui.h"
 #include "weather_service.h"
 
+#include "apps_weather_alerts.h"
 #include "apps_weather_location.h"
 
 #include <stdio.h>
@@ -112,30 +113,14 @@ static void _home_hours(home_face_t *face, const weather_service_snapshot_t *sna
 static void _home_alert(home_face_t *face, const weather_service_snapshot_t *snapshot,
                         time_t now, time_t *next)
 {
-    const char *title = NULL;
-    if (snapshot != NULL && (snapshot->available_mask & WEATHER_SERVICE_DATA_ALERTS) &&
-            !snapshot->alerts.meta.expired && !snapshot->alerts.meta.stale && now > 0)
+    const weather_service_alerts_t *alerts = snapshot != NULL &&
+        (snapshot->available_mask & WEATHER_SERVICE_DATA_ALERTS) ? &snapshot->alerts : NULL;
+    const apps_weather_alert_summary_t summary = apps_weather_alert_summary(alerts, now);
+    _home_deadline(next, summary.next_change, now);
+    lv_obj_set_hidden(face->alert, summary.title == NULL);
+    if (summary.title != NULL)
     {
-        for (size_t index = 0; index < snapshot->alerts.count; ++index)
-        {
-            const weather_service_alert_t *alert = &snapshot->alerts.items[index];
-            const int64_t start = alert->starts_at.epoch_seconds > 0 ?
-                                  alert->starts_at.epoch_seconds : alert->issued_at.epoch_seconds;
-            const int64_t end = alert->ends_at.epoch_seconds;
-            _home_deadline(next, start, now);
-            _home_deadline(next, end, now);
-            if (title == NULL && start > 0 && start <= now &&
-                    (end == 0 || now < end) &&
-                    strcmp(alert->status, "cancel") != 0 && strcmp(alert->status, "解除") != 0)
-            {
-                title = alert->title[0] ? alert->title : "气象预警";
-            }
-        }
-    }
-    lv_obj_set_hidden(face->alert, title == NULL);
-    if (title != NULL)
-    {
-        app_ui_label_set_text_if(face->alert_title, title);
+        app_ui_label_set_text_if(face->alert_title, summary.title);
     }
 }
 

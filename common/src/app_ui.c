@@ -1011,6 +1011,21 @@ void app_ui_click_only(lv_obj_t *obj)
     lv_obj_set_press_lock(obj, false);
 }
 
+static void _app_ui_slider_input(lv_event_t *event)
+{
+    const lv_event_code_t code = lv_event_get_code(event);
+    if ((code == LV_EVENT_PRESSING || code == LV_EVENT_PRESS_LOST || code == LV_EVENT_RELEASED) &&
+            !lv_obj_has_state(lv_event_get_target(event), LV_STATE_PRESSED))
+    {
+        lv_event_stop_processing(event);
+    }
+}
+
+void app_ui_guard_slider(lv_obj_t *slider)
+{
+    lv_obj_add_event_cb(slider, _app_ui_slider_input, LV_EVENT_ALL | LV_EVENT_PREPROCESS, NULL);
+}
+
 lv_obj_t *app_ui_add_icon_tile(lv_obj_t *parent, uint32_t image_id,
                                const char *fallback_symbol, const char *label,
                                lv_event_cb_t callback, void *user_data)

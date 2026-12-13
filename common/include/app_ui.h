@@ -334,6 +334,12 @@ void app_ui_chip_set_selected(lv_obj_t *chip, bool selected);
 void app_ui_click_only(lv_obj_t *obj);
 
 /**
+ * @brief Ignore drags that started outside a slider before LVGL moves its knob.
+ * @param slider is the slider to guard.
+ */
+void app_ui_guard_slider(lv_obj_t *slider);
+
+/**
  * @brief Add a launcher tile: square icon well plus centered caption.
  *
  * The caller owns the tile size: set an explicit width for a launcher grid

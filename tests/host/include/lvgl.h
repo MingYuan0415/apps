@@ -68,6 +68,7 @@ typedef int lv_text_align_t;
 /* Mirrors the LVGL 9.6 enum: production code that registers LV_EVENT_ALL and
  * discriminates inside one callback is exercised with the real codes. */
 #define LV_EVENT_ALL                0
+#define LV_EVENT_PREPROCESS         0x8000
 #define LV_EVENT_PRESSED            1
 #define LV_EVENT_PRESSING           2
 #define LV_EVENT_PRESS_LOST         3
@@ -248,6 +249,11 @@ MT_FAKE_FLAG_SETTER(floating, LV_OBJ_FLAG_FLOATING)
 #undef MT_FAKE_FLAG_SETTER
 /** @brief Return a fake event code. */
 lv_event_code_t lv_event_get_code(lv_event_t *event);
+
+static inline void lv_event_stop_processing(lv_event_t *event)
+{
+    (void)event;
+}
 /** @brief Return fake callback user data. */
 void *lv_event_get_user_data(lv_event_t *event);
 /** @brief Return the event target (the same object; no bubbling). */

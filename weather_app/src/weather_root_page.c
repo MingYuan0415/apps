@@ -2,6 +2,7 @@
 #include "mt_log.h"
 
 #include "weather_app_internal.h"
+#include "apps_weather_alerts.h"
 #include "apps_weather_location.h"
 #include "time_service.h"
 
@@ -24,6 +25,7 @@ typedef struct weather_root_state
     lv_obj_t *fallback;
     lv_obj_t *range;
     lv_obj_t *alert;
+    lv_obj_t *alert_icon;
     lv_obj_t *alert_title;
     lv_obj_t *alert_count;
     lv_obj_t *notice;
@@ -40,9 +42,10 @@ typedef struct weather_root_state
     lv_obj_t *wifi;
     const weather_service_snapshot_t *snapshot;
     event_bus_sub_handle_t subscription;
-    lv_timer_t *hour_timer;
+    lv_timer_t *preview_timer;
     time_t preview_time;
     int64_t next_hour;
+    int64_t next_alert;
     bool previous_location;
 } weather_root_state_t;
 
@@ -157,13 +160,12 @@ static void _weather_root_create_outlook(weather_root_state_t *state, lv_obj_t *
     state->alert = weather_ui_action(parent, LV_FLEX_FLOW_ROW, _weather_root_alerts, NULL);
     lv_obj_set_style_pad_column(state->alert, 4, 0);
     lv_obj_set_style_pad_hor(state->alert, APP_UI_GAP_TIGHT, 0);
-    lv_obj_set_style_bg_color(state->alert, lv_color_hex(APP_UI_COLOR_WARNING_TINT), 0);
-    weather_ui_symbol(state->alert, LV_SYMBOL_WARNING, WEATHER_COLOR_WARNING);
+    state->alert_icon = weather_ui_symbol(state->alert, LV_SYMBOL_WARNING, WEATHER_COLOR_WARNING);
     state->alert_title = weather_ui_caption(state->alert, "", WEATHER_COLOR_TEXT);
     lv_obj_set_width(state->alert_title, 0);
     lv_obj_set_flex_grow(state->alert_title, 1);
     state->alert_count = weather_ui_caption(state->alert, "", WEATHER_COLOR_WARNING);
-    weather_ui_symbol(state->alert, LV_SYMBOL_RIGHT, WEATHER_COLOR_WARNING);
+    weather_ui_symbol(state->alert, LV_SYMBOL_RIGHT, WEATHER_COLOR_MUTED);
     state->hourly = weather_ui_action(parent, LV_FLEX_FLOW_COLUMN, _weather_root_forecast,
                                       (void *)APP_WEATHER_OPEN_HOURLY);
     lv_obj_t *heading = _weather_root_row(state->hourly);
@@ -301,15 +303,23 @@ static void _weather_root_current(weather_root_state_t *state, const weather_ser
 
 static void _weather_root_warnings(weather_root_state_t *state, const weather_service_alerts_t *alerts)
 {
+    state->next_alert = 0;
     const bool present = alerts != NULL && alerts->count > 0U;
     lv_obj_set_hidden(state->alert, !present);
     lv_obj_set_hidden(state->notice, present || state->previous_location ||
                       (alerts == NULL && (state->snapshot == NULL || !state->snapshot->current.meta.available)));
     if (present)
     {
-        const char *title = alerts->items[0].title;
-        lv_label_set_text(state->alert_title, title[0] ? title : "气象预警");
-        lv_label_set_text_fmt(state->alert_count, "%u 条%s%s", (unsigned)alerts->count,
+        const apps_weather_alert_summary_t summary = apps_weather_alert_summary(alerts, state->preview_time);
+        const bool active = summary.count > 0U;
+        state->next_alert = summary.next_change;
+        lv_obj_set_hidden(state->alert_icon, !active);
+        lv_obj_set_style_bg_color(state->alert, lv_color_hex(active ? APP_UI_COLOR_WARNING_TINT :
+                WEATHER_COLOR_SURFACE), 0);
+        lv_obj_set_style_text_color(state->alert_count, lv_color_hex(active ? WEATHER_COLOR_WARNING :
+                WEATHER_COLOR_MUTED), 0);
+        lv_label_set_text(state->alert_title, active ? summary.title : "预警记录");
+        lv_label_set_text_fmt(state->alert_count, "%u 条%s%s", active ? summary.count : (unsigned)alerts->count,
                               alerts->meta.expired ? "\n已过期" : alerts->meta.stale ? "\n缓存" : "",
                               alerts->truncated ? "\n已截断" : "");
         return;
@@ -340,7 +350,6 @@ static void _weather_root_hours(weather_root_state_t *state, const weather_servi
     {
         return;
     }
-    state->preview_time = _weather_root_now();
     unsigned count = 0U;
     unsigned peak = 0U;
     for (uint8_t index = 0; !hourly->meta.expired && index < hourly->count &&
@@ -385,20 +394,25 @@ static void _weather_root_hours(weather_root_state_t *state, const weather_servi
     }
 }
 
-static void _weather_root_hour_tick(lv_timer_t *timer)
+static void _weather_root_preview_tick(lv_timer_t *timer)
 {
     weather_root_state_t *state = lv_timer_get_user_data(timer);
     if (state->snapshot == NULL || state->previous_location)
     {
         return;
     }
-    const weather_service_hourly_t *hourly = &state->snapshot->hourly;
-    if (!hourly->meta.available || hourly->meta.expired || !hourly->count)
-    {
-        return;
-    }
     const time_t now = _weather_root_now();
-    if (now < state->preview_time || (state->next_hour && now >= state->next_hour))
+    const bool clock_reset = now < state->preview_time || (now > 0 && state->preview_time <= 0);
+    state->preview_time = now;
+    const weather_service_alerts_t *alerts = &state->snapshot->alerts;
+    if (alerts->meta.available && alerts->count &&
+            (clock_reset || (state->next_alert && now >= state->next_alert)))
+    {
+        _weather_root_warnings(state, alerts);
+    }
+    const weather_service_hourly_t *hourly = &state->snapshot->hourly;
+    if (hourly->meta.available && !hourly->meta.expired && hourly->count &&
+            (clock_reset || (state->next_hour && now >= state->next_hour)))
     {
         _weather_root_hours(state, hourly);
     }
@@ -432,6 +446,7 @@ static void _weather_root_render(weather_root_state_t *state)
     const weather_service_daily_t *daily = snapshot != NULL && snapshot->daily.meta.available &&
                                            snapshot->daily.count ? &snapshot->daily : NULL;
     _weather_root_current(state, current, daily);
+    state->preview_time = _weather_root_now();
     _weather_root_warnings(state, snapshot != NULL && snapshot->alerts.meta.available ?
                            &snapshot->alerts : NULL);
     _weather_root_hours(state, snapshot != NULL && snapshot->hourly.meta.available &&
@@ -512,8 +527,7 @@ static void _weather_root_mount(const app_manager_page_context_t *context)
                                           "Wi-Fi 设置", NULL, _weather_root_wifi, NULL);
     _weather_root_create_outlook(state, parent);
     app_ui_pull_refresh_attach(&state->pull, &state->page, _weather_root_request_refresh, state);
-    state->hour_timer = app_ui_timer_create_passive(_weather_root_hour_tick,
-        1000U, state);
+    state->preview_timer = app_ui_timer_create_passive(_weather_root_preview_tick, 1000U, state);
 }
 
 static void _weather_root_resume(const app_manager_page_context_t *context)
@@ -533,18 +547,18 @@ static void _weather_root_resume(const app_manager_page_context_t *context)
         }
     }
     _weather_root_render(state);
-    if (state->hour_timer != NULL)
+    if (state->preview_timer != NULL)
     {
-        lv_timer_resume(state->hour_timer);
+        lv_timer_resume(state->preview_timer);
     }
 }
 
 static esp_err_t _weather_root_pause(const app_manager_page_context_t *context)
 {
     weather_root_state_t *state = context->state;
-    if (state->hour_timer != NULL)
+    if (state->preview_timer != NULL)
     {
-        lv_timer_pause(state->hour_timer);
+        lv_timer_pause(state->preview_timer);
     }
     esp_err_t result = weather_ui_unsubscribe(&state->subscription);
     app_ui_pull_refresh_pause(&state->pull);
@@ -555,10 +569,10 @@ static esp_err_t _weather_root_pause(const app_manager_page_context_t *context)
 static void _weather_root_unmount(const app_manager_page_context_t *context)
 {
     weather_root_state_t *state = context->state;
-    if (state->hour_timer != NULL)
+    if (state->preview_timer != NULL)
     {
-        lv_timer_delete(state->hour_timer);
-        state->hour_timer = NULL;
+        lv_timer_delete(state->preview_timer);
+        state->preview_timer = NULL;
     }
     app_ui_pull_refresh_detach(&state->pull);
     weather_ui_release_snapshot(&state->snapshot);

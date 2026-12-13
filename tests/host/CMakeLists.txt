@@ -286,6 +286,16 @@ target_link_options(weather_icon_test PRIVATE
 
 add_apps_host_test(weather_icon_test weather_icon_test)
 
+add_executable(weather_alerts_test weather_alerts_test.c)
+target_include_directories(weather_alerts_test PRIVATE
+    include
+    ../../common/include
+    ../../../middleware/components/weather_service/include
+    ../../../middleware/components/event_bus/include
+)
+configure_apps_host_target(weather_alerts_test)
+add_apps_host_test(weather_alerts_test weather_alerts_test)
+
 add_executable(theme_contrast_test
     theme_contrast_test.c
 )
