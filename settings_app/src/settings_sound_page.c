@@ -11,7 +11,10 @@ typedef struct settings_sound_state
     lv_obj_t *slider;
     lv_obj_t *percent_label;
     lv_obj_t *status_label;
-    lv_obj_t *output_pill;
+    lv_obj_t *mute_row;
+    lv_obj_t *mute_switch;
+    lv_obj_t *down;
+    lv_obj_t *up;
     uint8_t committed_volume;
     bool dragging;
     bool restoring;
@@ -26,24 +29,46 @@ static void _sound_percent_text(settings_sound_state_t *state,
     lv_label_set_text_fmt(state->percent_label, "%u%%", (unsigned)percent);
 }
 
+static void _sound_enable(lv_obj_t *control, bool enabled)
+{
+    if (enabled)
+    {
+        lv_obj_remove_state(control, LV_STATE_DISABLED);
+    }
+    else
+    {
+        lv_obj_add_state(control, LV_STATE_DISABLED);
+    }
+}
+
 /* The row mirrors the service: a level it cannot read means the board has no
  * audio path, so the control is greyed instead of pretending to work. */
 static void _sound_sync(settings_sound_state_t *state)
 {
     uint8_t percent = 0U;
-    if (audio_service_get_volume(&percent) != ESP_OK)
+    bool muted = false;
+    const bool available = audio_service_get_volume(&percent) == ESP_OK && percent <= 100U;
+    const bool can_mute = available && audio_service_get_mute(&muted) == ESP_OK;
+    _sound_enable(state->slider, available);
+    _sound_enable(state->down, available);
+    _sound_enable(state->up, available);
+    _sound_enable(state->mute_switch, can_mute);
+    _sound_enable(state->mute_row, can_mute);
+    if (muted)
     {
-        lv_obj_add_state(state->slider, LV_STATE_DISABLED);
+        lv_obj_add_state(state->mute_switch, LV_STATE_CHECKED);
+    }
+    else
+    {
+        lv_obj_remove_state(state->mute_switch, LV_STATE_CHECKED);
+    }
+    if (!available)
+    {
+        lv_slider_set_value(state->slider, 0, LV_ANIM_OFF);
         lv_label_set_text(state->percent_label, "--");
         app_ui_set_status_text(state->status_label, "音频不可用",
                                APP_UI_STATUS_WARNING);
-        app_ui_pill_set(state->output_pill, "不可用", APP_UI_STATUS_ERROR);
         return;
-    }
-    lv_obj_remove_state(state->slider, LV_STATE_DISABLED);
-    if (percent > 100U)
-    {
-        percent = 100U;
     }
     if (!state->dragging)
     {
@@ -52,18 +77,48 @@ static void _sound_sync(settings_sound_state_t *state)
     lv_slider_set_value(state->slider, (int32_t)percent, LV_ANIM_OFF);
     _sound_percent_text(state, percent);
 
-    bool muted = false;
-    if (audio_service_get_mute(&muted) == ESP_OK && muted)
+    app_ui_set_status_text(state->status_label, !can_mute ? "静音不可用" :
+                           muted ? "已静音" : " ",
+                           muted || !can_mute ? APP_UI_STATUS_WARNING : APP_UI_STATUS_NEUTRAL);
+}
+
+static void _sound_mute_event(lv_event_t *event)
+{
+    settings_sound_state_t *state = lv_event_get_user_data(event);
+    const bool mute = lv_obj_has_state(state->mute_switch, LV_STATE_CHECKED);
+    const esp_err_t result = audio_service_set_mute(mute);
+    _sound_sync(state);
+    if (result != ESP_OK)
     {
-        app_ui_set_status_text(state->status_label, "已静音",
-                               APP_UI_STATUS_WARNING);
-        app_ui_pill_set(state->output_pill, "静音", APP_UI_STATUS_WARNING);
+        app_ui_set_status_text(state->status_label, "切换静音失败", APP_UI_STATUS_ERROR);
+    }
+}
+
+static void _sound_commit(settings_sound_state_t *state, uint8_t percent)
+{
+    const esp_err_t result = audio_service_set_volume_persisted(percent);
+    _sound_sync(state);
+    if (result != ESP_OK)
+    {
+        app_ui_set_status_text(state->status_label, "保存失败", APP_UI_STATUS_ERROR);
     }
     else
     {
-        app_ui_set_status_text(state->status_label, "拖动即时生效,松手保存",
-                               APP_UI_STATUS_NEUTRAL);
-        app_ui_pill_set(state->output_pill, "扬声器", APP_UI_STATUS_SUCCESS);
+        app_ui_set_status_text(state->status_label,
+                               lv_obj_has_state(state->mute_switch, LV_STATE_CHECKED) ?
+                               "已保存 · 静音中" : "已保存", APP_UI_STATUS_SUCCESS);
+    }
+}
+
+static void _sound_step_event(lv_event_t *event)
+{
+    settings_sound_state_t *state = lv_event_get_user_data(event);
+    const int32_t value = lv_slider_get_value(state->slider);
+    const int32_t next = value + (lv_event_get_current_target(event) == state->up ? 5 : -5);
+    const uint8_t percent = next > 100 ? 100 : next < 0 ? 0 : (uint8_t)next;
+    if (value != percent)
+    {
+        _sound_commit(state, percent);
     }
 }
 
@@ -113,18 +168,7 @@ static void _sound_event(lv_event_t *event)
     else if (code == LV_EVENT_RELEASED)
     {
         state->dragging = false;
-        /* The settled level is applied now; audio_service queues the one-byte
-         * NVS commit on a flash-safe worker. */
-        const esp_err_t result =
-            audio_service_set_volume_persisted(percent);
-        if (result == ESP_OK)
-        {
-            state->committed_volume = percent;
-        }
-        app_ui_set_status_text(state->status_label,
-                               result == ESP_OK ? "已保存" : "保存失败",
-                               result == ESP_OK ? APP_UI_STATUS_SUCCESS :
-                               APP_UI_STATUS_ERROR);
+        _sound_commit(state, percent);
     }
 }
 
@@ -135,32 +179,26 @@ static void _sound_mount(const app_manager_page_context_t *context)
     app_ui_page_create(&state->page, "声音", true);
     lv_obj_set_scroll_dir(state->page.content, LV_DIR_NONE);
     lv_obj_set_scrollable(state->page.content, false);
-    lv_obj_set_style_pad_top(state->page.content, 0, 0);
-    lv_obj_set_style_pad_bottom(state->page.content, 0, 0);
+    lv_obj_set_style_pad_bottom(state->page.content, APP_UI_PAGE_MARGIN, 0);
 
-    lv_obj_t *volume_section = app_ui_add_section(state->page.content, "音量");
-    lv_obj_set_style_pad_top(volume_section, 0, 0);
-    (void)settings_ui_add_level_row(state->page.content,
-                                    APP_IMAGE_UI_VOLUME,
-                                    LV_SYMBOL_VOLUME_MAX,
-                                    APP_UI_COLOR_RAIN,
-                                    0, 100, 0,
-                                    _sound_event, state,
-                                    &state->slider,
-                                    &state->percent_label);
+    lv_obj_t *level = settings_ui_add_level_row(state->page.content, "音量",
+        APP_IMAGE_UI_VOLUME,
+        LV_SYMBOL_VOLUME_MAX,
+        APP_UI_COLOR_RAIN,
+        0, 100, 0,
+        _sound_event, state,
+        &state->slider,
+        &state->percent_label);
 
-    state->status_label = app_ui_add_body_label(state->page.content, " ");
-    lv_obj_set_width(state->status_label, LV_PCT(100));
-    lv_obj_set_style_text_font(state->status_label,
-                               app_ui_font(APP_THEME_FONT_SMALL), 0);
-    lv_obj_set_style_text_color(state->status_label,
-                                lv_color_hex(APP_UI_COLOR_FAINT), 0);
-
+    lv_obj_t *steps = app_ui_button_row_create(level, APP_UI_CHIP_HEIGHT);
+    state->down = app_ui_button_create(steps, "-5%", _sound_step_event, state);
+    state->up = app_ui_button_create(steps, "+5%", _sound_step_event, state);
     lv_obj_t *output_group = app_ui_group_create(state->page.content);
-    (void)settings_ui_add_status_index_row(output_group, APP_IMAGE_UI_VOLUME,
-                                           LV_SYMBOL_VOLUME_MAX, "输出",
-                                           &state->output_pill,
-                                           APP_UI_STATUS_SUCCESS, NULL, NULL);
+    state->mute_row = app_ui_group_add_switch(output_group, "扬声器静音", NULL,
+        _sound_mute_event, state, &state->mute_switch);
+    state->status_label = app_ui_add_body_label(state->page.content, " ");
+    lv_obj_set_style_text_font(state->status_label, app_ui_font(APP_THEME_FONT_SMALL), 0);
+    lv_obj_set_style_text_align(state->status_label, LV_TEXT_ALIGN_CENTER, 0);
 
     _sound_sync(state);
 }
@@ -174,10 +212,7 @@ static void _sound_unmount(const app_manager_page_context_t *context)
 {
     settings_sound_state_t *state = context->state;
     app_ui_page_destroy(&state->page);
-    state->slider = NULL;
-    state->percent_label = NULL;
-    state->status_label = NULL;
-    state->output_pill = NULL;
+    memset(state, 0, sizeof(*state));
 }
 
 static const app_manager_page_ops_t s_settings_sound_ops =

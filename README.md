@@ -146,20 +146,22 @@ drivers directly.
 - `diagnostics_app/`: hardware self-test page, opened from the five-tap entry
   on the settings page; the `HIDDEN` flag keeps it out of the normal app
   catalog.
-- `settings_app/`: single-card grouped list (seven rows: "显示与电源" (display &
-  power), "声音" (sound), Wi-Fi, "蓝牙" (Bluetooth), "连接向导" (connection
-  wizard), "设备状态" (device status), "关于与维护" (about & maintenance)); the
-  hub scrolls once the rows exceed one screen. Provides brightness, a speaker
-  volume page, fixed screen-off/standby delay options, power details, connection
-  management, time status, runtime firmware description, a separate storage
+- `settings_app/`: the single-screen hub opens “显示与电源” and “声音” from
+  brightness and volume readouts. Four links show Wi-Fi, Bluetooth, battery
+  and SD card status. The footer opens “关于与维护” and, when installed,
+  “连接向导”. The device page also links to storage and local time; the time
+  page shows the clock source and links to Wi-Fi for network time sync.
+  Settings provides screen-off and supported standby delays, power details,
+  connection management, runtime firmware information, a separate storage
   page (mount status, total/free amount, current operation, remount, refresh
   capacity, safe unmount, twice-confirmed format and format recovery, with a
   hint and a refusal of destructive operations while occupied) and a factory
-  reset confirmation page. The sound page mirrors the control center row: a drag
-  applies the level through `audio_service_set_volume()` and stays off flash,
-  the release applies and queues one commit through
-  `audio_service_set_volume_persisted()`, and a board without an audio path
-  greys the slider and shows "--" instead of faking a level. Forget network and
+  reset confirmation page. On the sound page, dragging previews volume through
+  `audio_service_set_volume()` without writing flash. Release or a 5-point
+  step that changes the level queues one commit through
+  `audio_service_set_volume_persisted()`. Speaker mute leaves the volume
+  intact. Without an audio path the controls are disabled and the level is
+  “--”. Forget network and
   unbind are confirmed twice in
   the in-page bottom sheet; a reset request enters the non-repeatable
   reboot-wait state only after the reset journal is persisted successfully;

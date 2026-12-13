@@ -8,29 +8,33 @@
 #include <stdint.h>
 
 /**
- * @brief Add one compact status-index row to a settings group.
- *
- * The row is a 52 px touch target with an optional 24 px glyph, a one-line
- * title, an optional status pill and a chevron. It keeps the group divider
- * rhythm used by app_ui groups.
+ * @brief Open a settings page on a click.
+ * @param event carries the static page ID as user data.
+ */
+void settings_ui_open_page_event(lv_event_t *event);
+
+/**
+ * @brief Add a compact settings link with a trailing value.
  *
  * @param group is the owning app_ui group.
  * @param image_id is an APP_IMAGE_* id, or 0 to use fallback_symbol.
  * @param fallback_symbol is used when the image is not staged.
  * @param title is the row name.
- * @param pill_out receives the pill object, or NULL when no pill is wanted.
- * @param status is the initial pill state.
- * @param callback receives LV_EVENT_CLICKED when the row is activated.
- * @param user_data is passed to callback.
- * @return the row object.
+ * @param page_id is the static destination page ID.
+ * @return The value label.
  */
-lv_obj_t *settings_ui_add_status_index_row(lv_obj_t *group, uint32_t image_id,
-        const char *fallback_symbol,
-        const char *title,
-        lv_obj_t **pill_out,
-        app_ui_status_t status,
-        lv_event_cb_t callback,
-        void *user_data);
+lv_obj_t *settings_ui_add_link(lv_obj_t *group, uint32_t image_id,
+                               const char *fallback_symbol, const char *title,
+                               const char *page_id);
+
+/**
+ * @brief Add a value row that grows to show full external text.
+ * @param group owns the row.
+ * @param title is the field name.
+ * @param text is the initial value.
+ * @return The value label.
+ */
+lv_obj_t *settings_ui_add_detail(lv_obj_t *group, const char *title, const char *text);
 
 /**
  * @brief Add a page-level readout: caption plus one large value.
@@ -43,12 +47,10 @@ lv_obj_t *settings_ui_add_readout(lv_obj_t *parent, const char *caption,
                                   lv_obj_t **value_out);
 
 /**
- * @brief Add a control-center style level row: icon, capsule fader, value.
- *
- * The row is a 68 px capsule with a 44 px track, an invisible knob and a
- * fixed-width right-aligned percentage label.
+ * @brief Add a labeled level control with a full-width slider.
  *
  * @param parent receives the row.
+ * @param title names the adjusted level.
  * @param image_id is an APP_IMAGE_* id, or 0 to use fallback_symbol.
  * @param fallback_symbol is used when the image is not staged.
  * @param accent is the filled track colour.
@@ -62,7 +64,7 @@ lv_obj_t *settings_ui_add_readout(lv_obj_t *parent, const char *caption,
  * @param value_out receives the percentage label.
  * @return the row object.
  */
-lv_obj_t *settings_ui_add_level_row(lv_obj_t *parent, uint32_t image_id,
+lv_obj_t *settings_ui_add_level_row(lv_obj_t *parent, const char *title, uint32_t image_id,
                                     const char *fallback_symbol,
                                     uint32_t accent,
                                     int32_t minimum, int32_t maximum,

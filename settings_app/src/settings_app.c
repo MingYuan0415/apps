@@ -13,14 +13,22 @@
 
 #include <stdlib.h>
 
+typedef struct settings_level
+{
+    lv_obj_t *value;
+    lv_obj_t *meter;
+} settings_level_t;
+
 typedef struct settings_root_state
 {
     app_ui_page_t page;
-    lv_obj_t *display_pill;
-    lv_obj_t *sound_pill;
-    lv_obj_t *wifi_pill;
-    lv_obj_t *bluetooth_pill;
-    lv_obj_t *device_pill;
+    settings_level_t display;
+    settings_level_t sound;
+    lv_obj_t *wifi;
+    lv_obj_t *bluetooth;
+    lv_obj_t *device;
+    lv_obj_t *storage;
+    lv_timer_t *refresh_timer;
 } settings_root_state_t;
 
 typedef struct settings_about_state
@@ -35,7 +43,7 @@ typedef struct settings_info_state
     app_ui_page_t page;
     lv_obj_t *time_value;
     lv_obj_t *date_value;
-    lv_obj_t *source_pill;
+    lv_obj_t *source_value;
     lv_timer_t *refresh_timer;
 } settings_info_state_t;
 
@@ -46,48 +54,6 @@ _Static_assert(sizeof(settings_about_state_t) <= APP_MANAGER_PAGE_STATE_BYTES,
 _Static_assert(sizeof(settings_info_state_t) <= APP_MANAGER_PAGE_STATE_BYTES,
                "Settings info state exceeds the lifecycle arena slot");
 
-const char *settings_ui_screen_timeout_text(int32_t timeout_ms)
-{
-    switch (timeout_ms)
-    {
-    case 30000:
-        return "30 秒";
-    case 60000:
-        return "1 分钟";
-    case 300000:
-        return "5 分钟";
-    case -1:
-        return "从不";
-    default:
-        return "自定义";
-    }
-}
-
-const char *settings_ui_standby_timeout_text(int32_t timeout_ms)
-{
-    switch (timeout_ms)
-    {
-    case 5000:
-        return "5 秒";
-    case 30000:
-        return "30 秒";
-    case -1:
-        return "从不";
-    default:
-        return "自定义";
-    }
-}
-
-static void _settings_open_page_event(lv_event_t *event)
-{
-    if (lv_event_get_code(event) != LV_EVENT_CLICKED)
-    {
-        return;
-    }
-    app_ui_request_open_page(APP_MANAGER_ID_SETTINGS,
-                             (const char *)lv_event_get_user_data(event));
-}
-
 static void _settings_open_setup_event(lv_event_t *event)
 {
     if (lv_event_get_code(event) == LV_EVENT_CLICKED)
@@ -96,50 +62,85 @@ static void _settings_open_setup_event(lv_event_t *event)
     }
 }
 
+static void _settings_level_create(lv_obj_t *parent, settings_level_t *level,
+                                   const char *title, const char *page_id,
+                                   uint32_t icon, const char *symbol, uint32_t color)
+{
+    lv_obj_t *button = lv_button_create(parent);
+    lv_obj_remove_style_all(button);
+    app_ui_click_only(button);
+    lv_obj_set_size(button, 0, LV_PCT(100));
+    lv_obj_set_flex_grow(button, 1);
+    lv_obj_set_flex_flow(button, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(button, LV_FLEX_ALIGN_SPACE_BETWEEN,
+                          LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_hor(button, APP_UI_GAP, 0);
+    lv_obj_set_style_pad_ver(button, APP_UI_GAP_TIGHT, 0);
+    lv_obj_set_style_radius(button, APP_UI_RADIUS_CARD, 0);
+    lv_obj_set_style_bg_color(button, lv_color_hex(APP_UI_COLOR_SURFACE), 0);
+    lv_obj_set_style_bg_color(button, lv_color_hex(APP_UI_COLOR_SURFACE_HI), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(button, LV_OPA_COVER, 0);
+    lv_obj_add_event_cb(button, settings_ui_open_page_event, LV_EVENT_CLICKED, (void *)page_id);
+
+    lv_obj_t *caption = lv_label_create(button);
+    lv_obj_set_style_text_font(caption, app_ui_font(APP_THEME_FONT_SMALL), 0);
+    lv_obj_set_style_text_color(caption, lv_color_hex(APP_UI_COLOR_MUTED), 0);
+    lv_label_set_text(caption, title);
+
+    lv_obj_t *row = app_ui_button_row_create(button, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_column(row, 4, 0);
+    app_ui_icon_set_color(app_ui_image(row, icon, symbol, 24), color);
+    level->value = lv_label_create(row);
+    lv_obj_set_style_text_font(level->value, app_ui_font(APP_THEME_FONT_HEAD), 0);
+    lv_obj_set_style_text_color(level->value, lv_color_hex(APP_UI_COLOR_TEXT), 0);
+    level->meter = settings_ui_add_meter(button, color);
+    lv_obj_set_height(level->meter, 8);
+}
+
+static void _settings_root_status(lv_obj_t *label, const char *text, app_ui_status_t status)
+{
+    if (strcmp(lv_label_get_text(label), text) != 0)
+    {
+        app_ui_set_status_text(label, text, status);
+    }
+}
+
 static void _settings_root_render(settings_root_state_t *state)
 {
-    char text[96];
-    const uint8_t brightness = app_manager_screen_get_brightness();
-    /* Keep the index pill to one short readout; the full timeout set lives on
-     * the display page. */
-    (void)snprintf(text, sizeof(text), "%u%%",
-                   (unsigned)(((unsigned)brightness * 100U + 127U) / 255U));
-    app_ui_pill_set(state->display_pill, text, APP_UI_STATUS_NEUTRAL);
+    char text[32];
+    const unsigned brightness = (app_manager_screen_get_brightness() * 100U + 127U) / 255U;
+    (void)snprintf(text, sizeof(text), "%u%%", brightness);
+    app_ui_label_set_text_if(state->display.value, text);
+    settings_ui_meter_set(state->display.meter, (int32_t)brightness);
 
     uint8_t volume = 0U;
     bool muted = false;
-    app_ui_status_t sound_status = APP_UI_STATUS_NEUTRAL;
     if (audio_service_get_volume(&volume) != ESP_OK || volume > 100U)
     {
-        (void)snprintf(text, sizeof(text), "不可用");
-        sound_status = APP_UI_STATUS_ERROR;
+        app_ui_label_set_text_if(state->sound.value, "--");
+        settings_ui_meter_set(state->sound.meter, 0);
     }
     else if (audio_service_get_mute(&muted) == ESP_OK && muted)
     {
-        (void)snprintf(text, sizeof(text), "静音");
-        sound_status = APP_UI_STATUS_WARNING;
+        app_ui_label_set_text_if(state->sound.value, "静音");
+        settings_ui_meter_set(state->sound.meter, 0);
     }
     else
     {
         (void)snprintf(text, sizeof(text), "%u%%", (unsigned)volume);
+        app_ui_label_set_text_if(state->sound.value, text);
+        settings_ui_meter_set(state->sound.meter, volume);
     }
-    app_ui_pill_set(state->sound_pill, text, sound_status);
 
     const char *wifi = "未连接";
     app_ui_status_t wifi_status = APP_UI_STATUS_NEUTRAL;
     connectivity_manager_status_snapshot_t wifi_snapshot;
-    if (connectivity_manager_get_status(&wifi_snapshot) != ESP_OK)
+    if (connectivity_manager_get_status(&wifi_snapshot) != ESP_OK || !wifi_snapshot.available)
     {
         wifi = "不可用";
         wifi_status = APP_UI_STATUS_ERROR;
     }
-    else if (!wifi_snapshot.available)
-    {
-        /* The service is not initialized yet; keep the hub's historical
-         * "not connected" wording and leave the failure detail to Wi-Fi. */
-        wifi = "未连接";
-    }
-    else if (wifi_snapshot.manual_hold)
+    else if (wifi_snapshot.manual_hold || !wifi_snapshot.wifi_enabled)
     {
         wifi = "已关闭";
     }
@@ -159,73 +160,71 @@ static void _settings_root_render(settings_root_state_t *state)
         wifi = "连接失败";
         wifi_status = APP_UI_STATUS_WARNING;
     }
-    app_ui_pill_set(state->wifi_pill, wifi, wifi_status);
+    _settings_root_status(state->wifi, wifi, wifi_status);
 
     const char *bt = "不可用";
     app_ui_status_t bt_status = APP_UI_STATUS_ERROR;
     device_link_service_status_t bluetooth;
-    if (device_link_service_get_status(&bluetooth) == ESP_OK)
+    if (device_link_service_get_status(&bluetooth) == ESP_OK && bluetooth.available)
     {
-        if (!bluetooth.available)
+        bt_status = APP_UI_STATUS_NEUTRAL;
+        if (bluetooth.transitioning)
         {
-            bt = "不可用";
+            bt = "切换中";
+            bt_status = APP_UI_STATUS_ACCENT;
+        }
+        else if (bluetooth.policy_error != ESP_OK)
+        {
+            bt = "切换失败";
             bt_status = APP_UI_STATUS_ERROR;
+        }
+        else if (!bluetooth.enabled)
+        {
+            bt = "已关闭";
+        }
+        else if (bluetooth.bound)
+        {
+            bt = bluetooth.client_connected ? "已连接" : "已绑定";
+            bt_status = APP_UI_STATUS_SUCCESS;
+        }
+        else if (bluetooth.active || bluetooth.pending_confirmation)
+        {
+            bt = "配对中";
+            bt_status = APP_UI_STATUS_ACCENT;
         }
         else
         {
-            bt_status = APP_UI_STATUS_NEUTRAL;
-            if (bluetooth.transitioning)
-            {
-                bt = "切换中";
-                bt_status = APP_UI_STATUS_ACCENT;
-            }
-            else if (bluetooth.policy_error != ESP_OK)
-            {
-                bt = "切换失败";
-                bt_status = APP_UI_STATUS_ERROR;
-            }
-            else if (!bluetooth.enabled)
-            {
-                bt = "已关闭";
-            }
-            else if (bluetooth.bound)
-            {
-                bt = "已绑定";
-                bt_status = APP_UI_STATUS_SUCCESS;
-            }
-            else if (bluetooth.active || bluetooth.pending_confirmation)
-            {
-                bt = "配对中";
-                bt_status = APP_UI_STATUS_ACCENT;
-            }
-            else
-            {
-                bt = "未绑定";
-            }
+            bt = "未绑定";
         }
     }
-    app_ui_pill_set(state->bluetooth_pill, bt, bt_status);
+    _settings_root_status(state->bluetooth, bt, bt_status);
 
     file_service_snapshot_t files;
-    const char *storage = "未知";
+    const char *storage = "SD 未知";
     if (file_service_get_snapshot(&files) == ESP_OK)
     {
-        storage = files.volume == FILE_SERVICE_VOLUME_READY ? "已挂载" :
-                  (files.volume == FILE_SERVICE_VOLUME_BUSY ? "使用中" :
-                   "未挂载");
+        storage = files.volume == FILE_SERVICE_VOLUME_READY ? "SD 已挂载" :
+                  (files.volume == FILE_SERVICE_VOLUME_BUSY ? "SD 使用中" : "SD 未挂载");
     }
+    app_ui_label_set_text_if(state->storage, storage);
+
     power_service_snapshot_t power;
     if (power_service_get_snapshot(&power) == ESP_OK && power.valid &&
             power.info.battery_percent >= 0)
     {
-        (void)snprintf(text, sizeof(text), "%d%%",
+        (void)snprintf(text, sizeof(text), "%s %d%%", power.info.is_charging ? "充电" : "电量",
                        (int)power.info.battery_percent);
+        app_ui_label_set_text_if(state->device, text);
     }
     else
     {
-        (void)snprintf(text, sizeof(text), "SD %s", storage);
+        app_ui_label_set_text_if(state->device, "电量未知");
     }
-    app_ui_pill_set(state->device_pill, text, APP_UI_STATUS_NEUTRAL);
+}
+
+static void _settings_root_timer(lv_timer_t *timer)
+{
+    _settings_root_render(lv_timer_get_user_data(timer));
 }
 
 static void _settings_root_mount(const app_manager_page_context_t *context)
@@ -236,71 +235,69 @@ static void _settings_root_mount(const app_manager_page_context_t *context)
     lv_obj_t *root = state->page.content;
     lv_obj_set_scroll_dir(root, LV_DIR_NONE);
     lv_obj_set_scrollable(root, false);
-    lv_obj_set_scrollbar_mode(root, LV_SCROLLBAR_MODE_OFF);
-    /* Seven 52 px rows + the 4 px group inset fit the 384 px content area. */
     lv_obj_set_style_pad_top(root, 0, 0);
-    lv_obj_set_style_pad_bottom(root, 0, 0);
+    lv_obj_set_style_pad_bottom(root, APP_UI_GAP_TIGHT, 0);
+    lv_obj_set_style_pad_row(root, APP_UI_GAP_TIGHT, 0);
+
+    lv_obj_t *levels = app_ui_button_row_create(root, 0);
+    lv_obj_set_flex_grow(levels, 1);
+    lv_obj_set_style_pad_column(levels, APP_UI_GAP_TIGHT, 0);
+    _settings_level_create(levels, &state->display, "显示与电源", SETTINGS_PAGE_DISPLAY,
+                           APP_IMAGE_UI_BRIGHTNESS, LV_SYMBOL_EYE_OPEN, APP_UI_COLOR_SUN);
+    _settings_level_create(levels, &state->sound, "声音", SETTINGS_PAGE_SOUND,
+                           APP_IMAGE_UI_VOLUME, LV_SYMBOL_VOLUME_MAX, APP_UI_COLOR_RAIN);
 
     lv_obj_t *group = app_ui_group_create(root);
-    (void)settings_ui_add_status_index_row(group, APP_IMAGE_UI_BRIGHTNESS,
-                                           LV_SYMBOL_EYE_OPEN, "显示与电源",
-                                           &state->display_pill,
-                                           APP_UI_STATUS_NEUTRAL,
-                                           _settings_open_page_event,
-                                           (void *)SETTINGS_PAGE_DISPLAY);
-    (void)settings_ui_add_status_index_row(group, APP_IMAGE_UI_VOLUME,
-                                           LV_SYMBOL_VOLUME_MAX, "声音",
-                                           &state->sound_pill,
-                                           APP_UI_STATUS_NEUTRAL,
-                                           _settings_open_page_event,
-                                           (void *)SETTINGS_PAGE_SOUND);
-    (void)settings_ui_add_status_index_row(group, APP_IMAGE_UI_WIFI,
-                                           LV_SYMBOL_WIFI, "Wi-Fi",
-                                           &state->wifi_pill,
-                                           APP_UI_STATUS_NEUTRAL,
-                                           _settings_open_page_event,
-                                           (void *)SETTINGS_PAGE_WIFI);
-    (void)settings_ui_add_status_index_row(group, APP_IMAGE_UI_BLUETOOTH,
-                                           LV_SYMBOL_BLUETOOTH, "蓝牙",
-                                           &state->bluetooth_pill,
-                                           APP_UI_STATUS_NEUTRAL,
-                                           _settings_open_page_event,
-                                           (void *)SETTINGS_PAGE_BLUETOOTH);
+    state->wifi = settings_ui_add_link(group, APP_IMAGE_UI_WIFI, LV_SYMBOL_WIFI,
+                                       "Wi-Fi", SETTINGS_PAGE_WIFI);
+    state->bluetooth = settings_ui_add_link(group, APP_IMAGE_UI_BLUETOOTH, LV_SYMBOL_BLUETOOTH,
+                                            "蓝牙", SETTINGS_PAGE_BLUETOOTH);
+    state->device = settings_ui_add_link(group, APP_IMAGE_UI_POWER, LV_SYMBOL_POWER,
+                                         "设备状态", SETTINGS_PAGE_DEVICE);
+    state->storage = settings_ui_add_link(group, APP_IMAGE_UI_FOLDER, LV_SYMBOL_SD_CARD,
+                                          "存储管理", SETTINGS_PAGE_STORAGE);
+
+    lv_obj_t *footer = app_ui_button_row_create(root, APP_UI_CHIP_HEIGHT);
+    lv_obj_set_style_pad_column(footer, APP_UI_GAP_TIGHT, 0);
     if (app_manager_builtin_has_app(APP_MANAGER_ID_SETUP))
     {
-        (void)settings_ui_add_status_index_row(group, APP_IMAGE_UI_WIFI,
-                                               LV_SYMBOL_WIFI, "连接向导",
-                                               NULL, APP_UI_STATUS_NEUTRAL,
-                                               _settings_open_setup_event, NULL);
+        (void)app_ui_button_create(footer, "连接向导", _settings_open_setup_event, NULL);
     }
-    (void)settings_ui_add_status_index_row(group, APP_IMAGE_UI_POWER,
-                                           LV_SYMBOL_POWER, "设备状态",
-                                           &state->device_pill,
-                                           APP_UI_STATUS_NEUTRAL,
-                                           _settings_open_page_event,
-                                           (void *)SETTINGS_PAGE_DEVICE);
-    (void)settings_ui_add_status_index_row(group, APP_IMAGE_UI_FILE,
-                                           LV_SYMBOL_LIST, "关于与维护",
-                                           NULL, APP_UI_STATUS_NEUTRAL,
-                                           _settings_open_page_event,
-                                           (void *)SETTINGS_PAGE_ABOUT);
+    (void)app_ui_button_create(footer, "关于与维护", settings_ui_open_page_event,
+                               (void *)SETTINGS_PAGE_ABOUT);
+    state->refresh_timer = app_ui_timer_create_passive(_settings_root_timer, 1000U, state);
     _settings_root_render(state);
 }
 
 static void _settings_root_resume(const app_manager_page_context_t *context)
 {
-    _settings_root_render(context->state);
+    settings_root_state_t *state = context->state;
+    _settings_root_render(state);
+    if (state->refresh_timer != NULL)
+    {
+        lv_timer_resume(state->refresh_timer);
+    }
+}
+
+static esp_err_t _settings_root_pause(const app_manager_page_context_t *context)
+{
+    settings_root_state_t *state = context->state;
+    if (state->refresh_timer != NULL)
+    {
+        lv_timer_pause(state->refresh_timer);
+    }
+    return ESP_OK;
 }
 
 static void _settings_root_unmount(const app_manager_page_context_t *context)
 {
     settings_root_state_t *state = context->state;
+    if (state->refresh_timer != NULL)
+    {
+        lv_timer_delete(state->refresh_timer);
+    }
     app_ui_page_destroy(&state->page);
-    state->display_pill = NULL;
-    state->sound_pill = NULL;
-    state->wifi_pill = NULL;
-    state->bluetooth_pill = NULL;
-    state->device_pill = NULL;
+    memset(state, 0, sizeof(*state));
 }
 
 static void _settings_info_refresh(settings_info_state_t *state)
@@ -311,16 +308,16 @@ static void _settings_info_refresh(settings_info_state_t *state)
     const char *quality_text = quality == TIME_SERVICE_QUALITY_NTP ? "网络校时" :
                                (quality == TIME_SERVICE_QUALITY_RTC ? "RTC" :
                                 (quality == TIME_SERVICE_QUALITY_MANUAL ?
-                                 "手动设置" : "无有效时间"));
-    app_ui_pill_set(state->source_pill, quality_text,
-                    quality == TIME_SERVICE_QUALITY_INVALID ?
-                    APP_UI_STATUS_WARNING : APP_UI_STATUS_SUCCESS);
+                                 "手动设置" : "未校准"));
+    app_ui_set_status_text(state->source_value, quality_text,
+                           quality == TIME_SERVICE_QUALITY_INVALID ?
+                           APP_UI_STATUS_WARNING : APP_UI_STATUS_SUCCESS);
     if (time_service_get_local(&local_time) == ESP_OK)
     {
         (void)strftime(text, sizeof(text), "%H:%M", &local_time);
-        lv_label_set_text(state->time_value, text);
+        app_ui_label_set_text_if(state->time_value, text);
         (void)strftime(text, sizeof(text), "%Y-%m-%d", &local_time);
-        lv_label_set_text(state->date_value, text);
+        app_ui_label_set_text_if(state->date_value, text);
     }
     else
     {
@@ -342,10 +339,16 @@ static void _settings_info_mount(const app_manager_page_context_t *context)
     lv_obj_set_scroll_dir(state->page.content, LV_DIR_NONE);
     lv_obj_set_scrollable(state->page.content, false);
 
-    (void)settings_ui_add_readout(state->page.content, "当前时间",
-                                  &state->time_value);
-    state->date_value = lv_label_create(state->page.content);
+    lv_obj_set_flex_align(state->page.content, LV_FLEX_ALIGN_SPACE_EVENLY,
+                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_t *clock = settings_ui_add_readout(state->page.content, "当前时间",
+        &state->time_value);
+    lv_obj_set_flex_align(clock, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_text_align(state->time_value, LV_TEXT_ALIGN_CENTER, 0);
+    state->date_value = lv_label_create(clock);
     lv_obj_set_width(state->date_value, LV_PCT(100));
+    lv_obj_set_style_text_align(state->date_value, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_text_font(state->date_value,
                                app_ui_font(APP_THEME_FONT_SMALL), 0);
     lv_obj_set_style_text_color(state->date_value,
@@ -353,13 +356,10 @@ static void _settings_info_mount(const app_manager_page_context_t *context)
     lv_label_set_text(state->date_value, "读取中");
 
     lv_obj_t *source_group = app_ui_group_create(state->page.content);
-    (void)settings_ui_add_status_index_row(source_group, APP_IMAGE_UI_CLOCK,
-                                           LV_SYMBOL_LOOP, "时间来源",
-                                           &state->source_pill,
-                                           APP_UI_STATUS_NEUTRAL, NULL, NULL);
-
-    app_ui_add_body_label(state->page.content,
-                          "网络校时需要设备连接 Wi-Fi");
+    (void)app_ui_group_add_value(source_group, "时间来源", "", &state->source_value);
+    (void)app_ui_group_add_nav_image(source_group, APP_IMAGE_UI_WIFI, LV_SYMBOL_WIFI,
+                                     "Wi-Fi", "联网后自动校时", settings_ui_open_page_event,
+                                     (void *)SETTINGS_PAGE_WIFI);
     state->refresh_timer = app_ui_timer_create_passive(_settings_info_timer, 1000U, state);
     _settings_info_refresh(state);
 }
@@ -395,7 +395,7 @@ static void _settings_info_unmount(const app_manager_page_context_t *context)
     app_ui_page_destroy(&state->page);
     state->time_value = NULL;
     state->date_value = NULL;
-    state->source_pill = NULL;
+    state->source_value = NULL;
 }
 
 static void _settings_about_tap_event(lv_event_t *event)
@@ -429,6 +429,8 @@ static void _settings_about_mount(const app_manager_page_context_t *context)
     lv_obj_set_width(name_button, LV_PCT(100));
     lv_obj_set_height(name_button, 52);
     lv_obj_set_style_bg_opa(name_button, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_bg_opa(name_button, LV_OPA_COVER, LV_STATE_PRESSED);
+    lv_obj_set_style_bg_color(name_button, lv_color_hex(APP_UI_COLOR_SURFACE_HI), LV_STATE_PRESSED);
     lv_obj_set_style_border_width(name_button, 0, 0);
     lv_obj_set_style_shadow_width(name_button, 0, 0);
     lv_obj_set_style_pad_left(name_button, 0, 0);
@@ -443,37 +445,32 @@ static void _settings_about_mount(const app_manager_page_context_t *context)
     app_ui_add_section(state->page.content, "硬件");
     lv_obj_t *hardware_group = app_ui_group_create(state->page.content);
     const app_manager_device_info_t *device = app_manager_get_device_info();
-    (void)app_ui_group_add_value(hardware_group, "显示",
-                                 device != NULL && device->panel != NULL ?
-                                 device->panel : "--", NULL);
-    (void)app_ui_group_add_value(hardware_group, "平台",
-                                 device != NULL && device->platform != NULL ?
-                                 device->platform : "--", NULL);
+    (void)settings_ui_add_detail(hardware_group, "显示",
+                                 device != NULL && device->panel != NULL ? device->panel : "--");
+    (void)settings_ui_add_detail(hardware_group, "平台",
+                                 device != NULL && device->platform != NULL ? device->platform : "--");
 
     app_ui_add_section(state->page.content, "固件");
     lv_obj_t *firmware_group = app_ui_group_create(state->page.content);
-    (void)app_ui_group_add_value(firmware_group, "项目",
-                                 description != NULL ? description->project_name :
-                                 "--", NULL);
-    (void)app_ui_group_add_value(firmware_group, "版本",
-                                 description != NULL ? description->version : "--",
-                                 NULL);
-    (void)app_ui_group_add_value(firmware_group, "ESP-IDF",
-                                 description != NULL ? description->idf_ver : "--",
-                                 NULL);
+    (void)settings_ui_add_detail(firmware_group, "项目",
+                                 description != NULL ? description->project_name : "--");
+    (void)settings_ui_add_detail(firmware_group, "版本",
+                                 description != NULL ? description->version : "--");
+    (void)settings_ui_add_detail(firmware_group, "ESP-IDF",
+                                 description != NULL ? description->idf_ver : "--");
     if (description != NULL)
     {
         char build[40];
-        (void)snprintf(build, sizeof(build), "%s %s",
+        (void)snprintf(build, sizeof(build), "%s\n%s",
                        description->date, description->time);
-        (void)app_ui_group_add_value(firmware_group, "构建", build, NULL);
+        (void)settings_ui_add_detail(firmware_group, "构建", build);
     }
 
     app_ui_add_section(state->page.content, "维护");
     lv_obj_t *maintenance_group = app_ui_group_create(state->page.content);
     (void)app_ui_group_add_danger(maintenance_group, LV_SYMBOL_TRASH,
-                                  "恢复出厂设置", "清除本机数据并重启",
-                                  _settings_open_page_event,
+                                  "恢复出厂设置", "清除数据并重启",
+                                  settings_ui_open_page_event,
                                   (void *)SETTINGS_PAGE_FACTORY_RESET);
 }
 
@@ -486,6 +483,7 @@ static const app_manager_page_ops_t s_settings_root_ops =
 {
     .mount = _settings_root_mount,
     .resume = _settings_root_resume,
+    .pause = _settings_root_pause,
     .unmount = _settings_root_unmount,
 };
 

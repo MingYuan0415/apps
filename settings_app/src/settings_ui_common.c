@@ -34,18 +34,18 @@ static void _group_row_base(lv_obj_t *group, lv_obj_t *row, int32_t height,
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_left(row, 12, 0);
-    lv_obj_set_style_pad_right(row, 10, 0);
+    lv_obj_set_style_pad_right(row, 8, 0);
     lv_obj_set_style_pad_top(row, 8, 0);
     lv_obj_set_style_pad_bottom(row, 8, 0);
-    lv_obj_set_style_pad_column(row, 12, 0);
-    lv_obj_set_style_radius(row, APP_UI_RADIUS_CONTROL, 0);
+    lv_obj_set_style_pad_column(row, APP_UI_GAP_TIGHT, 0);
+    lv_obj_set_style_radius(row, APP_UI_RADIUS_CONTROL, LV_STATE_PRESSED);
     lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(row, 0, 0);
     lv_obj_set_style_shadow_width(row, 0, 0);
     lv_obj_set_style_bg_color(row, lv_color_hex(APP_UI_COLOR_SURFACE_HI),
                               LV_STATE_PRESSED);
     lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_PRESSED);
-    if (lv_obj_get_child_count(group) > 0U)
+    if (lv_obj_get_child_count(group) > 1U)
     {
         lv_obj_set_style_border_side(row, LV_BORDER_SIDE_TOP, 0);
         lv_obj_set_style_border_width(row, 1, 0);
@@ -55,68 +55,54 @@ static void _group_row_base(lv_obj_t *group, lv_obj_t *row, int32_t height,
     }
 }
 
-lv_obj_t *settings_ui_add_status_index_row(lv_obj_t *group, uint32_t image_id,
-        const char *fallback_symbol,
-        const char *title,
-        lv_obj_t **pill_out,
-        app_ui_status_t status,
-        lv_event_cb_t callback,
-        void *user_data)
+void settings_ui_open_page_event(lv_event_t *event)
 {
-    if (group == NULL)
+    if (lv_event_get_code(event) == LV_EVENT_CLICKED)
     {
-        return NULL;
+        app_ui_request_open_page(APP_MANAGER_ID_SETTINGS, lv_event_get_user_data(event));
     }
-    if (pill_out != NULL)
-    {
-        *pill_out = NULL;
-    }
+}
 
+lv_obj_t *settings_ui_add_link(lv_obj_t *group, uint32_t image_id,
+                               const char *fallback_symbol, const char *title,
+                               const char *page_id)
+{
     lv_obj_t *row = lv_button_create(group);
-    if (row == NULL)
-    {
-        return NULL;
-    }
     app_ui_click_only(row);
-    _group_row_base(group, row, 52, false);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-
-    lv_obj_t *glyph = app_ui_image(row, image_id, fallback_symbol, 24);
-    if (glyph != NULL)
-    {
-        app_ui_icon_set_color(glyph, APP_UI_COLOR_MUTED);
-    }
+    _group_row_base(group, row, APP_UI_VALUE_ROW_HEIGHT, false);
+    lv_obj_set_style_pad_left(row, APP_UI_GAP_TIGHT, 0);
+    lv_obj_set_style_pad_right(row, 4, 0);
+    lv_obj_add_event_cb(row, settings_ui_open_page_event, LV_EVENT_CLICKED, (void *)page_id);
+    app_ui_icon_set_color(app_ui_image(row, image_id, fallback_symbol, 24), APP_UI_COLOR_MUTED);
 
     lv_obj_t *name = lv_label_create(row);
     lv_obj_set_width(name, 0);
     lv_obj_set_flex_grow(name, 1);
-    lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(name, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_font(name, app_ui_font(APP_THEME_FONT_BODY), 0);
     lv_obj_set_style_text_color(name, lv_color_hex(APP_UI_COLOR_TEXT), 0);
-    lv_label_set_text(name, title != NULL ? title : "");
+    lv_label_set_text(name, title);
 
-    if (pill_out != NULL)
-    {
-        *pill_out = app_ui_add_pill(row, "", status);
-    }
+    lv_obj_t *value = lv_label_create(row);
+    lv_obj_set_style_text_font(value, app_ui_font(APP_THEME_FONT_SMALL), 0);
+    app_ui_set_status_text(value, "", APP_UI_STATUS_NEUTRAL);
+    app_ui_icon_set_color(app_ui_image(row, APP_IMAGE_UI_CHEVRON_RIGHT, LV_SYMBOL_RIGHT, 20),
+                          APP_UI_COLOR_FAINT);
+    return value;
+}
 
-    if (callback != NULL)
-    {
-        lv_obj_t *chevron = app_ui_image(row, APP_IMAGE_UI_CHEVRON_RIGHT,
-                                         LV_SYMBOL_RIGHT, 20);
-        if (chevron != NULL)
-        {
-            app_ui_icon_set_color(chevron, APP_UI_COLOR_FAINT);
-        }
-        lv_obj_add_event_cb(row, callback, LV_EVENT_CLICKED, user_data);
-    }
-    else
-    {
-        app_ui_make_passive(row, false);
-    }
-    return row;
+lv_obj_t *settings_ui_add_detail(lv_obj_t *group, const char *title, const char *text)
+{
+    lv_obj_t *value;
+    lv_obj_t *row = app_ui_group_add_value(group, title, "", &value);
+    lv_obj_set_height(row, LV_SIZE_CONTENT);
+    lv_obj_set_style_min_height(row, APP_UI_VALUE_ROW_HEIGHT, 0);
+    lv_obj_set_style_pad_ver(row, APP_UI_GAP_TIGHT, 0);
+    lv_obj_set_height(value, LV_SIZE_CONTENT);
+    lv_label_set_long_mode(value, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_font(value, app_ui_font(APP_THEME_FONT_SMALL), 0);
+    lv_label_set_text(value, text);
+    return value;
 }
 
 lv_obj_t *settings_ui_add_readout(lv_obj_t *parent, const char *caption,
@@ -149,7 +135,7 @@ lv_obj_t *settings_ui_add_readout(lv_obj_t *parent, const char *caption,
 
     lv_obj_t *value = lv_label_create(box);
     lv_obj_set_width(value, LV_PCT(100));
-    lv_label_set_long_mode(value, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(value, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_font(value, app_ui_font(APP_THEME_FONT_HUGE), 0);
     lv_obj_set_style_text_color(value, lv_color_hex(APP_UI_COLOR_TEXT), 0);
     lv_label_set_text(value, "--");
@@ -160,7 +146,7 @@ lv_obj_t *settings_ui_add_readout(lv_obj_t *parent, const char *caption,
     return box;
 }
 
-lv_obj_t *settings_ui_add_level_row(lv_obj_t *parent, uint32_t image_id,
+lv_obj_t *settings_ui_add_level_row(lv_obj_t *parent, const char *title, uint32_t image_id,
                                     const char *fallback_symbol,
                                     uint32_t accent,
                                     int32_t minimum, int32_t maximum,
@@ -169,96 +155,48 @@ lv_obj_t *settings_ui_add_level_row(lv_obj_t *parent, uint32_t image_id,
                                     lv_obj_t **slider_out,
                                     lv_obj_t **value_out)
 {
-    if (slider_out != NULL)
-    {
-        *slider_out = NULL;
-    }
-    if (value_out != NULL)
-    {
-        *value_out = NULL;
-    }
-    lv_obj_t *row = lv_obj_create(parent);
-    if (row == NULL)
-    {
-        return NULL;
-    }
-    lv_obj_remove_style_all(row);
-    lv_obj_set_width(row, LV_PCT(100));
-    lv_obj_set_height(row, 68);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_left(row, 12, 0);
-    lv_obj_set_style_pad_right(row, 12, 0);
-    lv_obj_set_style_pad_column(row, 12, 0);
-    lv_obj_set_style_bg_color(row, lv_color_hex(APP_UI_COLOR_SURFACE_HI), 0);
-    lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(row, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_border_width(row, 0, 0);
-    lv_obj_set_style_shadow_width(row, 0, 0);
-    app_ui_make_passive(row, false);
+    lv_obj_t *box = app_ui_group_create(parent);
+    lv_obj_set_style_pad_all(box, APP_UI_CARD_PAD, 0);
+    lv_obj_set_style_pad_row(box, APP_UI_GAP, 0);
+    lv_obj_t *row = app_ui_button_row_create(box, LV_SIZE_CONTENT);
+    app_ui_icon_set_color(app_ui_image(row, image_id, fallback_symbol, 26), accent);
+    lv_obj_t *name = lv_label_create(row);
+    lv_obj_set_flex_grow(name, 1);
+    lv_obj_set_style_text_font(name, app_ui_font(APP_THEME_FONT_BODY), 0);
+    lv_obj_set_style_text_color(name, lv_color_hex(APP_UI_COLOR_TEXT), 0);
+    lv_label_set_text(name, title);
 
-    lv_obj_t *icon = app_ui_image(row, image_id, fallback_symbol, 26);
-    if (icon != NULL)
-    {
-        app_ui_icon_set_color(icon, accent);
-    }
+    *value_out = lv_label_create(row);
+    lv_obj_set_style_text_color(*value_out, lv_color_hex(APP_UI_COLOR_TEXT), 0);
+    lv_obj_set_style_text_font(*value_out, app_ui_font(APP_THEME_FONT_HEAD), 0);
+    lv_label_set_text(*value_out, "--");
 
-    lv_obj_t *slider = lv_slider_create(row);
-    if (slider != NULL)
-    {
-        lv_obj_set_width(slider, 0);
-        lv_obj_set_height(slider, 44);
-        lv_obj_set_flex_grow(slider, 1);
-        lv_slider_set_range(slider, minimum, maximum);
-        lv_slider_set_value(slider, value, LV_ANIM_OFF);
-        lv_obj_set_style_bg_color(slider, lv_color_hex(APP_UI_COLOR_TRACK),
-                                  LV_PART_MAIN);
-        lv_obj_set_style_bg_opa(slider, LV_OPA_COVER, LV_PART_MAIN);
-        lv_obj_set_style_radius(slider, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-        lv_obj_set_style_pad_all(slider, 0, LV_PART_MAIN);
-        lv_obj_set_style_border_width(slider, 0, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(slider, lv_color_hex(accent),
-                                  LV_PART_INDICATOR);
-        lv_obj_set_style_bg_opa(slider, LV_OPA_COVER, LV_PART_INDICATOR);
-        lv_obj_set_style_radius(slider, LV_RADIUS_CIRCLE, LV_PART_INDICATOR);
-        lv_obj_set_style_pad_all(slider, 0, LV_PART_INDICATOR);
-        /* The illuminated fill edge is the handle; keep LVGL's knob for hit
-         * geometry but do not paint a separate puck. */
-        lv_obj_set_style_bg_opa(slider, LV_OPA_TRANSP, LV_PART_KNOB);
-        lv_obj_set_style_border_width(slider, 0, LV_PART_KNOB);
-        lv_obj_set_style_shadow_width(slider, 0, LV_PART_KNOB);
-        lv_obj_set_ext_click_area(slider, 20);
-        if (callback != NULL)
-        {
-            lv_obj_add_event_cb(slider, callback, LV_EVENT_VALUE_CHANGED,
-                                user_data);
-            lv_obj_add_event_cb(slider, callback, LV_EVENT_RELEASED,
-                                user_data);
-            lv_obj_add_event_cb(slider, callback, LV_EVENT_PRESS_LOST,
-                                user_data);
-        }
-    }
-    if (slider_out != NULL)
-    {
-        *slider_out = slider;
-    }
-
-    if (value_out != NULL)
-    {
-        lv_obj_t *value_label = lv_label_create(row);
-        lv_obj_set_width(value_label, 80);
-        lv_obj_set_height(value_label, LV_SIZE_CONTENT);
-        lv_label_set_long_mode(value_label, LV_LABEL_LONG_CLIP);
-        lv_obj_set_style_text_align(value_label, LV_TEXT_ALIGN_RIGHT, 0);
-        lv_obj_set_style_text_color(value_label,
-                                    lv_color_hex(APP_UI_COLOR_TEXT), 0);
-        lv_obj_set_style_text_font(value_label,
-                                   app_ui_font(APP_THEME_FONT_HEAD), 0);
-        lv_label_set_text(value_label, "0%");
-        *value_out = value_label;
-    }
-    return row;
+    lv_obj_t *slider = lv_slider_create(box);
+    lv_obj_set_size(slider, LV_PCT(100), 32);
+    lv_slider_set_range(slider, minimum, maximum);
+    lv_slider_set_value(slider, value, LV_ANIM_OFF);
+    lv_obj_set_style_bg_color(slider, lv_color_hex(APP_UI_COLOR_TRACK), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(slider, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_radius(slider, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(slider, 0, LV_PART_MAIN);
+    lv_obj_set_style_border_width(slider, 0, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(slider, lv_color_hex(accent), LV_PART_INDICATOR);
+    lv_obj_set_style_bg_opa(slider, LV_OPA_COVER, LV_PART_INDICATOR);
+    lv_obj_set_style_radius(slider, LV_RADIUS_CIRCLE, LV_PART_INDICATOR);
+    lv_obj_set_style_pad_all(slider, 0, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(slider, lv_color_hex(APP_UI_COLOR_TEXT), LV_PART_KNOB);
+    lv_obj_set_style_bg_opa(slider, LV_OPA_COVER, LV_PART_KNOB);
+    lv_obj_set_style_radius(slider, LV_RADIUS_CIRCLE, LV_PART_KNOB);
+    lv_obj_set_style_pad_all(slider, 0, LV_PART_KNOB);
+    lv_obj_set_style_border_color(slider, lv_color_hex(APP_UI_COLOR_SURFACE), LV_PART_KNOB);
+    lv_obj_set_style_border_width(slider, 4, LV_PART_KNOB);
+    lv_obj_set_style_shadow_width(slider, 0, LV_PART_KNOB);
+    lv_obj_set_ext_click_area(slider, APP_UI_GAP);
+    lv_obj_add_event_cb(slider, callback, LV_EVENT_VALUE_CHANGED, user_data);
+    lv_obj_add_event_cb(slider, callback, LV_EVENT_RELEASED, user_data);
+    lv_obj_add_event_cb(slider, callback, LV_EVENT_PRESS_LOST, user_data);
+    *slider_out = slider;
+    return box;
 }
 
 lv_obj_t *settings_ui_add_segmented_row(lv_obj_t *parent)
@@ -275,7 +213,7 @@ lv_obj_t *settings_ui_add_segmented_row(lv_obj_t *parent)
     lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(row, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_pad_all(row, 4, 0);
-    lv_obj_set_style_pad_column(row, 2, 0);
+    lv_obj_set_style_pad_column(row, 0, 0);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);

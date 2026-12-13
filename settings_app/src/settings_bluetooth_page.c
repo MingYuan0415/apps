@@ -12,7 +12,7 @@ typedef struct settings_bluetooth_state
     app_ui_page_t page;
     lv_obj_t *switch_group;
     lv_obj_t *enable_switch;
-    lv_obj_t *status_pill;
+    lv_obj_t *status_value;
     lv_obj_t *detail_label;
     lv_obj_t *action_group;
     lv_obj_t *pair_command;
@@ -130,8 +130,7 @@ static void _bluetooth_render(settings_bluetooth_state_t *state,
     {
         status_kind = APP_UI_STATUS_ACCENT;
     }
-    app_ui_pill_set(state->status_pill, _bluetooth_status_text(status),
-                    status_kind);
+    app_ui_set_status_text(state->status_value, _bluetooth_status_text(status), status_kind);
 
     const bool confirmation = status->pending_confirmation &&
                               status->confirmation_token != 0U;
@@ -184,26 +183,19 @@ static void _bluetooth_render(settings_bluetooth_state_t *state,
         else
         {
             app_ui_set_status_text(state->detail_label,
+                                   !status->available ? "蓝牙不可用" :
                                    status->client_connected ? "手机已连接" :
-                                   (status->bound ? "手机可随时连接" : "尚无配对"),
+                                   !status->bound ? "尚无配对" :
+                                   status->enabled ? "手机可随时连接" : "已暂停连接",
                                    APP_UI_STATUS_NEUTRAL);
             lv_obj_set_hidden(state->ring_row, true);
         }
     }
 
     lv_obj_set_hidden(state->pair_panel, !(pairing || confirmation));
-    if (confirmation || pairing)
-    {
-        lv_obj_set_hidden(state->switch_group, true);
-        lv_obj_set_hidden(state->action_group, true);
-        lv_obj_set_hidden(state->danger_group, true);
-    }
-    else
-    {
-        lv_obj_set_hidden(state->switch_group, false);
-        lv_obj_set_hidden(state->action_group, false);
-        lv_obj_set_hidden(state->danger_group, !status->bound);
-    }
+    lv_obj_set_hidden(state->switch_group, confirmation || pairing);
+    lv_obj_set_hidden(state->action_group, confirmation || pairing || status->bound);
+    lv_obj_set_hidden(state->danger_group, confirmation || pairing || !status->bound);
 
     if (progress != NULL && !confirmation)
     {
@@ -279,7 +271,7 @@ static void _bluetooth_enable_event(lv_event_t *event)
     _bluetooth_refresh(state);
     if (result != ESP_OK)
     {
-        app_ui_pill_set(state->status_pill, "切换失败", APP_UI_STATUS_ERROR);
+        app_ui_set_status_text(state->status_value, "切换失败", APP_UI_STATUS_ERROR);
     }
 }
 
@@ -388,25 +380,18 @@ static void _bluetooth_mount(const app_manager_page_context_t *context)
 
     state->switch_group = app_ui_group_create(state->page.content);
     (void)app_ui_group_add_switch(state->switch_group, "蓝牙开关",
-                                  "关闭后暂停配对与连接",
+                                  "关闭后暂停连接",
                                   _bluetooth_enable_event, state,
                                   &state->enable_switch);
 
     lv_obj_t *bt_status = app_ui_group_create(state->page.content);
-    (void)settings_ui_add_status_index_row(bt_status, APP_IMAGE_UI_BLUETOOTH,
-                                           LV_SYMBOL_BLUETOOTH, "状态",
-                                           &state->status_pill,
-                                           APP_UI_STATUS_NEUTRAL, NULL, NULL);
-    (void)app_ui_group_add_value(bt_status, "详情", " ", &state->detail_label);
-    lv_obj_set_style_text_font(state->detail_label,
-                               app_ui_font(APP_THEME_FONT_SMALL), 0);
-    lv_obj_set_style_text_color(state->detail_label,
-                                lv_color_hex(APP_UI_COLOR_FAINT), 0);
+    (void)app_ui_group_add_value(bt_status, "状态", "读取中", &state->status_value);
+    state->detail_label = settings_ui_add_detail(bt_status, "详情", " ");
 
     state->action_group = app_ui_group_create(state->page.content);
-    state->pair_command = app_ui_group_add_command(
-                              state->action_group, LV_SYMBOL_BLUETOOTH,
-                              "配对手机", "开启蓝牙，用手机发起配对",
+    state->pair_command = app_ui_group_add_command_image(
+                              state->action_group, APP_IMAGE_UI_BLUETOOTH, LV_SYMBOL_BLUETOOTH,
+                              "配对手机", "开启蓝牙并等待连接",
                               _bluetooth_pair_event, state);
 
     /* The passkey panel is the page's single focal block: instruction, code,
@@ -536,7 +521,7 @@ static void _bluetooth_unmount(const app_manager_page_context_t *context)
     state->instruction = NULL;
     app_ui_page_destroy(&state->page);
     state->enable_switch = NULL;
-    state->status_pill = NULL;
+    state->status_value = NULL;
     state->detail_label = NULL;
     state->action_group = NULL;
     state->pair_command = NULL;

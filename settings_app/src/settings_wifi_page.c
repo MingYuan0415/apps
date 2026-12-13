@@ -51,7 +51,11 @@ static app_ui_pull_refresh_t s_wifi_page_pull;
 static const char *_wifi_state_text(
     const connectivity_manager_status_snapshot_t *status)
 {
-    if (status->manual_hold)
+    if (!status->available)
+    {
+        return "不可用";
+    }
+    if (status->manual_hold || !status->wifi_enabled)
     {
         return "已关闭";
     }
@@ -89,6 +93,9 @@ static void _wifi_render_attempt(
 
     lv_obj_set_hidden(state->attempt_row, !sweeping);
     lv_obj_set_hidden(state->attempt_network_row, !sweeping);
+    lv_obj_set_hidden(lv_obj_get_parent(state->ssid_value),
+                      sweeping || !status->wifi_enabled || status->manual_hold ||
+                      !status->available || status->ssid[0] == '\0');
     if (!sweeping)
     {
         return;
@@ -108,13 +115,14 @@ static void _wifi_render_status(
     settings_wifi_state_t *state,
     const connectivity_manager_status_snapshot_t *status)
 {
-    const bool connected = status->state == CONNECTIVITY_MANAGER_STATE_IP_READY;
+    const bool online = status->available && status->wifi_enabled && !status->manual_hold;
+    const bool connected = online && status->state == CONNECTIVITY_MANAGER_STATE_IP_READY;
     app_ui_set_status_text(state->status_value, _wifi_state_text(status),
+                           !status->available ? APP_UI_STATUS_ERROR :
                            connected ? APP_UI_STATUS_SUCCESS :
-                           (status->manual_hold ? APP_UI_STATUS_NEUTRAL :
-                            APP_UI_STATUS_ACCENT));
-    lv_label_set_text(state->ssid_value,
-                      status->ssid[0] != '\0' ? status->ssid : "--");
+                           online ? APP_UI_STATUS_ACCENT : APP_UI_STATUS_NEUTRAL);
+    app_ui_label_set_text_if(state->ssid_value, status->ssid);
+    lv_obj_set_hidden(lv_obj_get_parent(state->ip_value), !connected);
     if (connected)
     {
         const uint32_t ip = status->ipv4_address;
@@ -124,17 +132,12 @@ static void _wifi_render_status(
                               (unsigned)((ip >> 16) & 0xFFU),
                               (unsigned)((ip >> 24) & 0xFFU));
     }
-    else
-    {
-        lv_label_set_text(state->ip_value, "--");
-    }
     _wifi_render_attempt(state, status);
-    const bool switch_on = status->wifi_enabled && !status->manual_hold;
     if (!state->online_pending &&
             lv_obj_has_state(state->online_switch, LV_STATE_CHECKED) !=
-            switch_on)
+            online)
     {
-        if (switch_on)
+        if (online)
         {
             lv_obj_add_state(state->online_switch, LV_STATE_CHECKED);
         }
@@ -294,8 +297,7 @@ static void _wifi_render_saved(settings_wifi_state_t *state)
     lv_obj_set_hidden(state->forget_group, state->profiles.count == 0U);
     if (state->profiles.count == 0U)
     {
-        (void)app_ui_add_empty_state(state->saved_list, "尚未保存任何网络",
-                                     "连接过的网络会显示在这里");
+        (void)app_ui_add_body_label(state->saved_list, "尚未保存任何网络");
         return;
     }
     lv_obj_t *group = app_ui_group_create(state->saved_list);
@@ -459,6 +461,10 @@ static void _wifi_refresh(settings_wifi_state_t *state)
     }
     else
     {
+        lv_obj_set_hidden(lv_obj_get_parent(state->ssid_value), true);
+        lv_obj_set_hidden(lv_obj_get_parent(state->ip_value), true);
+        lv_obj_set_hidden(state->attempt_network_row, true);
+        lv_obj_set_hidden(state->attempt_row, true);
         app_ui_set_status_text(state->status_value, "不可用",
                                APP_UI_STATUS_ERROR);
     }
@@ -473,13 +479,15 @@ static void _wifi_refresh(settings_wifi_state_t *state)
         else if (scan.record_count == 0U)
         {
             app_ui_set_status_text(state->scan_hint,
-                                   "未发现网络，可重新扫描",
+                                   lv_obj_has_state(state->online_switch, LV_STATE_CHECKED) ?
+                                   "未发现网络，可重新扫描" : "打开 Wi-Fi 后可扫描网络",
                                    APP_UI_STATUS_NEUTRAL);
         }
         else
         {
             char hint[48];
-            (void)snprintf(hint, sizeof(hint), "发现 %u 个%s网络",
+            (void)snprintf(hint, sizeof(hint), "%s发现 %u 个%s网络",
+                           lv_obj_has_state(state->online_switch, LV_STATE_CHECKED) ? "" : "上次",
                            (unsigned)scan.record_count,
                            scan.truncated ? "以上" : "");
             app_ui_set_status_text(state->scan_hint, hint,
@@ -679,25 +687,39 @@ static void _wifi_mount(const app_manager_page_context_t *context)
     state->rendered_profile_generation = UINT64_MAX;
     app_ui_page_create(&state->page, "Wi-Fi", true);
 
-    lv_obj_t *conn_group = app_ui_group_create(state->page.content);
-    (void)app_ui_group_add_switch(conn_group, "Wi-Fi 开关",
-                                  "关闭后保持离线",
+    lv_obj_t *info_group = app_ui_group_create(state->page.content);
+    (void)app_ui_group_add_switch(info_group, "Wi-Fi 开关", NULL,
                                   _wifi_online_event, state,
                                   &state->online_switch);
 
-    lv_obj_t *info_group = app_ui_group_create(state->page.content);
     (void)app_ui_group_add_value(info_group, "状态", "读取中",
                                  &state->status_value);
-    state->attempt_network_row = app_ui_group_add_value(info_group,
-        "正在尝试", "--", &state->attempt_network);
+    state->attempt_network = settings_ui_add_detail(info_group, "正在尝试", "");
+    state->attempt_network_row = lv_obj_get_parent(state->attempt_network);
     lv_obj_set_hidden(state->attempt_network_row, true);
     state->attempt_row = app_ui_group_add_value(info_group, "尝试进度", "--",
         &state->attempt_value);
     lv_obj_set_hidden(state->attempt_row, true);
-    (void)app_ui_group_add_value(info_group, "网络", "--",
-                                 &state->ssid_value);
-    (void)app_ui_group_add_value(info_group, "IP 地址", "--",
-                                 &state->ip_value);
+    state->ssid_value = settings_ui_add_detail(info_group, "网络", "");
+    state->ip_value = settings_ui_add_detail(info_group, "IP 地址", "");
+    state->forget_status = app_ui_add_body_label(state->page.content, " ");
+    lv_obj_set_hidden(state->forget_status, true);
+
+    app_ui_add_section(state->page.content, "可用网络");
+    state->scan_hint = app_ui_add_body_label(state->page.content, "读取中");
+    lv_obj_set_style_text_font(state->scan_hint, app_ui_font(APP_THEME_FONT_SMALL), 0);
+    lv_obj_t *tools = app_ui_button_row_create(state->page.content, APP_UI_ROW_HEIGHT);
+    lv_obj_set_style_pad_column(tools, APP_UI_GAP_TIGHT, 0);
+    lv_obj_t *scan = app_ui_button_create(tools, "重新扫描", _wifi_rescan_event, state);
+    lv_obj_t *add = app_ui_button_create(tools, "手动添加网络", _wifi_manual_event, state);
+    lv_obj_set_flex_grow(scan, 2);
+    lv_obj_set_flex_grow(add, 3);
+    state->scan_list = lv_obj_create(state->page.content);
+    lv_obj_remove_style_all(state->scan_list);
+    lv_obj_set_width(state->scan_list, LV_PCT(100));
+    lv_obj_set_height(state->scan_list, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(state->scan_list, LV_FLEX_FLOW_COLUMN);
+    app_ui_make_passive(state->scan_list, false);
 
     app_ui_add_section(state->page.content, "已保存网络");
     state->saved_list = lv_obj_create(state->page.content);
@@ -713,24 +735,6 @@ static void _wifi_mount(const app_manager_page_context_t *context)
                                state->forget_group, LV_SYMBOL_TRASH, "忘记网络",
                                "清除已保存的凭据", _wifi_forget_event,
                                state);
-    state->forget_status = app_ui_add_body_label(state->page.content, " ");
-    lv_obj_set_hidden(state->forget_status, true);
-
-    app_ui_add_section(state->page.content, "可用网络");
-    state->scan_hint = app_ui_add_body_label(state->page.content,
-        "点击网络进行连接，或手动添加网络");
-    (void)app_ui_add_command(state->page.content, LV_SYMBOL_REFRESH,
-                             "重新扫描", NULL, _wifi_rescan_event, state);
-    (void)app_ui_add_command(state->page.content, LV_SYMBOL_PLUS,
-                             "手动添加网络", "输入可见或隐藏网络名称",
-                             _wifi_manual_event, state);
-    state->scan_list = lv_obj_create(state->page.content);
-    lv_obj_remove_style_all(state->scan_list);
-    lv_obj_set_width(state->scan_list, LV_PCT(100));
-    lv_obj_set_height(state->scan_list, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(state->scan_list, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(state->scan_list, 8, 0);
-    app_ui_make_passive(state->scan_list, false);
 
     state->refresh_timer = app_ui_timer_create_passive(_wifi_timer, 1000U,
         state);

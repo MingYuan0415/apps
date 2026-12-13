@@ -22,7 +22,6 @@ typedef struct settings_display_state
     lv_obj_t *slider;
     lv_obj_t *percent_label;
     lv_obj_t *status_label;
-    lv_obj_t *pm_status_label;
     lv_obj_t *standby_section;
     lv_obj_t *standby_row;
     lv_timer_t *pending_timer;
@@ -59,11 +58,9 @@ static void _display_sync(settings_display_state_t *state)
     if (!state->dragging)
     {
         state->committed_brightness = brightness;
+        lv_slider_set_value(state->slider, brightness, LV_ANIM_OFF);
+        lv_label_set_text_fmt(state->percent_label, "%u%%", (brightness * 100U + 127U) / 255U);
     }
-    lv_slider_set_value(state->slider, brightness, LV_ANIM_OFF);
-    lv_label_set_text_fmt(state->percent_label, "%u%%",
-                          (unsigned)(((unsigned)brightness * 100U + 127U) /
-                                     255U));
 
     /* While a change is being persisted the clicked value outranks the
      * getter, which still returns the previous one. */
@@ -183,8 +180,10 @@ static void _display_pending_timer(lv_timer_t *timer)
     if (state->pending_screen_ms == SETTINGS_PM_PENDING_NONE &&
             state->pending_standby_ms == SETTINGS_PM_PENDING_NONE)
     {
-        app_ui_set_status_text(state->pm_status_label, "已保存",
-                               APP_UI_STATUS_SUCCESS);
+        if (!state->dragging)
+        {
+            app_ui_set_status_text(state->status_label, "已保存", APP_UI_STATUS_SUCCESS);
+        }
         _display_sync(state);
         lv_timer_pause(timer);
         return;
@@ -192,7 +191,7 @@ static void _display_pending_timer(lv_timer_t *timer)
     if (++state->pending_ticks > SETTINGS_PM_PENDING_TICKS)
     {
         _display_forget_pending(state);
-        app_ui_set_status_text(state->pm_status_label, "保存失败",
+        app_ui_set_status_text(state->status_label, "保存失败",
                                APP_UI_STATUS_ERROR);
         LOG_W("pm timeout persist not observed");
         _display_sync(state);
@@ -223,7 +222,7 @@ static void _display_chip_event(lv_event_t *event)
                                  chip->timeout_ms);
     if (result != ESP_OK)
     {
-        app_ui_set_status_text(state->pm_status_label, "保存失败",
+        app_ui_set_status_text(state->status_label, "保存失败",
                                APP_UI_STATUS_ERROR);
         LOG_W("timeout update failed: %s", esp_err_to_name(result));
         return;
@@ -237,7 +236,7 @@ static void _display_chip_event(lv_event_t *event)
         state->pending_screen_ms = chip->timeout_ms;
     }
     state->pending_ticks = 0U;
-    app_ui_set_status_text(state->pm_status_label, "正在保存",
+    app_ui_set_status_text(state->status_label, "正在保存",
                            APP_UI_STATUS_ACCENT);
     if (state->pending_timer != NULL)
     {
@@ -276,10 +275,7 @@ static void _display_mount(const app_manager_page_context_t *context)
     lv_obj_set_style_pad_bottom(state->page.content, 0, 0);
     lv_obj_set_style_pad_row(state->page.content, 8, 0);
 
-    lv_obj_t *brightness_section = app_ui_add_section(state->page.content,
-        "亮度");
-    lv_obj_set_style_pad_top(brightness_section, 0, 0);
-    (void)settings_ui_add_level_row(state->page.content,
+    (void)settings_ui_add_level_row(state->page.content, "亮度",
                                     APP_IMAGE_UI_BRIGHTNESS,
                                     LV_SYMBOL_IMAGE,
                                     APP_UI_COLOR_SUN,
@@ -288,14 +284,6 @@ static void _display_mount(const app_manager_page_context_t *context)
                                     _display_event, state,
                                     &state->slider,
                                     &state->percent_label);
-
-    state->status_label = app_ui_add_body_label(state->page.content,
-        "拖动即时预览,松手保存");
-    lv_obj_set_width(state->status_label, LV_PCT(100));
-    lv_obj_set_style_text_font(state->status_label,
-                               app_ui_font(APP_THEME_FONT_SMALL), 0);
-    lv_obj_set_style_text_color(state->status_label,
-                                lv_color_hex(APP_UI_COLOR_FAINT), 0);
 
     lv_obj_t *screen_section = app_ui_add_section(state->page.content,
         "自动熄屏");
@@ -317,16 +305,10 @@ static void _display_mount(const app_manager_page_context_t *context)
                            SETTINGS_SCREEN_CHIP_COUNT, true);
     }
 
-    state->pm_status_label = app_ui_add_body_label(state->page.content, " ");
-    lv_obj_set_width(state->pm_status_label, LV_PCT(100));
-    lv_obj_set_style_text_align(state->pm_status_label, LV_TEXT_ALIGN_CENTER,
-                                0);
-
-    state->pending_timer = lv_timer_create(_display_pending_timer, 500U, state);
-    if (state->pending_timer != NULL)
-    {
-        lv_timer_pause(state->pending_timer);
-    }
+    state->status_label = app_ui_add_body_label(state->page.content, " ");
+    lv_obj_set_style_text_font(state->status_label, app_ui_font(APP_THEME_FONT_SMALL), 0);
+    lv_obj_set_style_text_align(state->status_label, LV_TEXT_ALIGN_CENTER, 0);
+    state->pending_timer = app_ui_timer_create_passive(_display_pending_timer, 500U, state);
 
     _display_sync(state);
 }
@@ -356,7 +338,6 @@ static void _display_unmount(const app_manager_page_context_t *context)
     state->slider = NULL;
     state->percent_label = NULL;
     state->status_label = NULL;
-    state->pm_status_label = NULL;
     state->standby_section = NULL;
     state->standby_row = NULL;
     for (size_t index = 0U; index < SETTINGS_SCREEN_CHIP_COUNT; ++index)

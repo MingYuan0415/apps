@@ -40,17 +40,4 @@ extern const app_manager_page_definition_t settings_time_page_definition;
 extern const app_manager_page_definition_t settings_storage_page_definition;
 extern const app_manager_page_definition_t settings_sound_page_definition;
 
-/**
- * @brief Describe a screen timeout in words.
- * @param timeout_ms is the configured delay, or -1 for never.
- * @return Static display text.
- */
-const char *settings_ui_screen_timeout_text(int32_t timeout_ms);
-/**
- * @brief Describe a standby delay in words.
- * @param timeout_ms is the configured delay, or -1 for never.
- * @return Static display text.
- */
-const char *settings_ui_standby_timeout_text(int32_t timeout_ms);
-
 #endif /* __SETTINGS_APP_INTERNAL_H__ */

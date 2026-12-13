@@ -876,6 +876,15 @@ const char *esp_err_to_name(esp_err_t error)
     return error == ESP_OK ? "ESP_OK" : "ESP_FAIL";
 }
 
+esp_err_t time_service_get_local(struct tm *local_time)
+{
+    *local_time = (struct tm)
+    {
+        .tm_hour = 8, .tm_min = 30
+    };
+    return ESP_OK;
+}
+
 esp_err_t power_service_get_snapshot(power_service_snapshot_t *snapshot)
 {
     *snapshot = (power_service_snapshot_t)
@@ -1444,7 +1453,8 @@ static void _test_unavailable_and_busy_states(void)
     test_page_state_t state = {0};
     const app_manager_page_context_t context = _context(&state);
     settings_device_page_definition.ops->mount(&context);
-    assert(_test_find_live_label("已挂载") != NULL);
+    assert(_test_find_live_label("08:30") != NULL);
+    assert(_test_find_live_label("已挂载·忙") != NULL);
     assert(_test_find_live_label("未挂载") == NULL);
     settings_device_page_definition.ops->unmount(&context);
 }
