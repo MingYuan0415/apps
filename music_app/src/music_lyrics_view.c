@@ -2,7 +2,7 @@
 
 #include <string.h>
 
-#define MUSIC_LYRIC_WAIT_TICKS 60U
+#define MUSIC_LYRIC_TIMEOUT_MS 15000U
 
 void music_lyrics_view_reset(music_lyrics_view_t *view)
 {
@@ -13,7 +13,6 @@ void music_lyrics_view_reset(music_lyrics_view_t *view)
     music_service_lyric_retry(view->songmid);
     music_lyrics_view_release(view);
     view->songmid[0] = '\0';
-    view->wait_ticks = 0U;
     view->loading = false;
     view->failed = false;
 }
@@ -40,11 +39,10 @@ void music_lyrics_view_retry(music_lyrics_view_t *view)
     music_service_lyric_retry(view->songmid);
     view->failed = false;
     view->loading = false;
-    view->wait_ticks = 0U;
 }
 
 bool music_lyrics_view_poll(music_lyrics_view_t *view,
-                            const music_player_status_t *status)
+                            const music_player_status_t *status, uint32_t now_ms)
 {
     if (view == NULL)
     {
@@ -63,7 +61,6 @@ bool music_lyrics_view_poll(music_lyrics_view_t *view,
         (void)memcpy(view->songmid, status->songmid,
                      sizeof(view->songmid));
         view->songmid[sizeof(view->songmid) - 1U] = '\0';
-        view->wait_ticks = 0U;
         view->loading = false;
         view->failed = false;
     }
@@ -75,7 +72,6 @@ bool music_lyrics_view_poll(music_lyrics_view_t *view,
     {
         view->loading = false;
         view->failed = true;
-        view->wait_ticks = 0U;
         return false;
     }
     const music_lyric_snapshot_t *snapshot = NULL;
@@ -86,7 +82,6 @@ bool music_lyrics_view_poll(music_lyrics_view_t *view,
         view->snapshot = (music_lyric_snapshot_t *)snapshot;
         view->loading = false;
         view->failed = false;
-        view->wait_ticks = 0U;
         return true;
     }
     if (result == ESP_ERR_NOT_FOUND)
@@ -98,22 +93,16 @@ bool music_lyrics_view_poll(music_lyrics_view_t *view,
         if (!view->loading)
         {
             view->loading = true;
-            view->wait_ticks = 0U;
+            view->requested_ms = now_ms;
         }
-        else if (view->wait_ticks < MUSIC_LYRIC_WAIT_TICKS)
-        {
-            ++view->wait_ticks;
-        }
-        if (view->wait_ticks >= MUSIC_LYRIC_WAIT_TICKS)
+        if (now_ms - view->requested_ms >= MUSIC_LYRIC_TIMEOUT_MS)
         {
             view->loading = false;
             view->failed = true;
-            view->wait_ticks = 0U;
         }
         return false;
     }
     view->loading = false;
     view->failed = true;
-    view->wait_ticks = 0U;
     return false;
 }

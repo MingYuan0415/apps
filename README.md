@@ -205,10 +205,13 @@ drivers directly.
   card opens only the player. The two login routes are transient, so Back from
   QR login still returns to channel selection. If Music was backgrounded during
   startup or login, opening the player from the card retires those entry pages
-  in the same navigation. Back returns to the previous App. The player shows a
-  current-track thumbnail, title/artist, a three-line lyric window
-  that opens the lyrics page when tapped, progress, transport controls, a
-  mode/volume/stop tool row, idle selection guidance and playback-error retry.
+  in the same navigation. Back returns to the previous App. With no track,
+  the player opens all playlists or goes directly to daily recommendations
+  and liked songs when available. During playback, tap the cover or title for
+  full track details and the three-line preview for lyrics. The player shows
+  queue position, read-only progress, transport controls and the current play
+  mode. It supports volume adjustment, retry for recoverable playback errors
+  and confirmation before stopping and clearing the queue.
   The sidebar is a long scrolling page that shows the current signed-in account
   avatar and display name, and includes personal radio, daily recommendation,
   liked playlist, self-created and available collected playlists, and confirmed
@@ -216,8 +219,10 @@ drivers directly.
   uses 10-track pages with previous/next controls at the list ends, prefetches the
   current page and the two adjacent pages, and returns to the list top after a
   page change; queue shows the live playback queue with a summary, switch and
-  confirmed delete actions; lyrics keeps a seven-line current-track window and
-  wraps long lines inside a scrollable panel; login is split into channel
+  confirmed delete actions. Lyrics reuses seven rows, wraps long lines and
+  follows the current line. Paging or scrolling pauses following without
+  pausing playback. Tap "回到当前" to resume following; a new track also
+  restores it. Login is split into channel
   selection and a dedicated non-scrolling QR page with stable channel identity,
   a centred code, an expired-code refresh overlay and retry for service
   failures. A loaded credential is shown as validating rather than logged in,

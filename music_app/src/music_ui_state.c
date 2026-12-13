@@ -2,7 +2,6 @@
 
 #include <stdio.h>
 
-#define MUSIC_LYRIC_WINDOW_LINES 7U
 #define MUSIC_UI_PLAYLIST_PAGE_SIZE 10U
 
 void music_ui_format_time(uint32_t milliseconds, char *output,
@@ -318,16 +317,16 @@ size_t music_ui_lyric_window_start(size_t line_count, size_t current_line)
     {
         current_line = line_count - 1U;
     }
-    if (line_count <= MUSIC_LYRIC_WINDOW_LINES)
+    if (line_count <= MUSIC_UI_LYRIC_LINES)
     {
         return 0U;
     }
-    const size_t half = MUSIC_LYRIC_WINDOW_LINES / 2U;
+    const size_t half = MUSIC_UI_LYRIC_LINES / 2U;
     if (current_line <= half)
     {
         return 0U;
     }
-    const size_t last_start = line_count - MUSIC_LYRIC_WINDOW_LINES;
+    const size_t last_start = line_count - MUSIC_UI_LYRIC_LINES;
     return current_line - half < last_start ? current_line - half :
            last_start;
 }

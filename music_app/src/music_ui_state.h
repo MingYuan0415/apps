@@ -10,6 +10,8 @@
 /** @brief Capacity for music_ui_queue_text() output. */
 #define MUSIC_UI_QUEUE_TEXT_BYTES 48U
 
+#define MUSIC_UI_LYRIC_LINES 7U
+
 /** @brief Capacity for music_ui_account_text() output. */
 #define MUSIC_UI_ACCOUNT_TEXT_BYTES 128U
 

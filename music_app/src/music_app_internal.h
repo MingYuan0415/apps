@@ -32,7 +32,6 @@
 #define MUSIC_UI_WELL_SIZE          44
 #define MUSIC_UI_TRANSPORT_SIZE     64
 #define MUSIC_UI_PLAY_SIZE          80
-#define MUSIC_UI_LYRIC_LINES        7U
 #define MUSIC_UI_MAX_PLAYLIST_REFS  36U
 
 typedef struct music_playlist_arguments
