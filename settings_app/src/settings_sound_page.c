@@ -15,6 +15,7 @@ typedef struct settings_sound_state
     lv_obj_t *mute_switch;
     lv_obj_t *down;
     lv_obj_t *up;
+    lv_timer_t *poll_timer;
     uint8_t committed_volume;
     bool dragging;
     bool restoring;
@@ -43,12 +44,19 @@ static void _sound_enable(lv_obj_t *control, bool enabled)
 
 /* The row mirrors the service: a level it cannot read means the board has no
  * audio path, so the control is greyed instead of pretending to work. */
-static void _sound_sync(settings_sound_state_t *state)
+static void _sound_sync(settings_sound_state_t *state, bool force)
 {
     uint8_t percent = 0U;
     bool muted = false;
     const bool available = audio_service_get_volume(&percent) == ESP_OK && percent <= 100U;
     const bool can_mute = available && audio_service_get_mute(&muted) == ESP_OK;
+    if (!force && available != lv_obj_has_state(state->slider, LV_STATE_DISABLED) &&
+            can_mute != lv_obj_has_state(state->mute_switch, LV_STATE_DISABLED) &&
+            muted == lv_obj_has_state(state->mute_switch, LV_STATE_CHECKED) &&
+            (!available || percent == state->committed_volume))
+    {
+        return;
+    }
     _sound_enable(state->slider, available);
     _sound_enable(state->down, available);
     _sound_enable(state->up, available);
@@ -70,10 +78,7 @@ static void _sound_sync(settings_sound_state_t *state)
                                APP_UI_STATUS_WARNING);
         return;
     }
-    if (!state->dragging)
-    {
-        state->committed_volume = percent;
-    }
+    state->committed_volume = percent;
     lv_slider_set_value(state->slider, (int32_t)percent, LV_ANIM_OFF);
     _sound_percent_text(state, percent);
 
@@ -87,7 +92,7 @@ static void _sound_mute_event(lv_event_t *event)
     settings_sound_state_t *state = lv_event_get_user_data(event);
     const bool mute = lv_obj_has_state(state->mute_switch, LV_STATE_CHECKED);
     const esp_err_t result = audio_service_set_mute(mute);
-    _sound_sync(state);
+    _sound_sync(state, true);
     if (result != ESP_OK)
     {
         app_ui_set_status_text(state->status_label, "切换静音失败", APP_UI_STATUS_ERROR);
@@ -97,7 +102,7 @@ static void _sound_mute_event(lv_event_t *event)
 static void _sound_commit(settings_sound_state_t *state, uint8_t percent)
 {
     const esp_err_t result = audio_service_set_volume_persisted(percent);
-    _sound_sync(state);
+    _sound_sync(state, true);
     if (result != ESP_OK)
     {
         app_ui_set_status_text(state->status_label, "保存失败", APP_UI_STATUS_ERROR);
@@ -113,12 +118,21 @@ static void _sound_commit(settings_sound_state_t *state, uint8_t percent)
 static void _sound_step_event(lv_event_t *event)
 {
     settings_sound_state_t *state = lv_event_get_user_data(event);
-    const int32_t value = lv_slider_get_value(state->slider);
+    uint8_t value = 0U;
+    if (audio_service_get_volume(&value) != ESP_OK || value > 100U)
+    {
+        _sound_sync(state, true);
+        return;
+    }
     const int32_t next = value + (lv_event_get_current_target(event) == state->up ? 5 : -5);
     const uint8_t percent = next > 100 ? 100 : next < 0 ? 0 : (uint8_t)next;
     if (value != percent)
     {
         _sound_commit(state, percent);
+    }
+    else
+    {
+        _sound_sync(state, false);
     }
 }
 
@@ -172,6 +186,15 @@ static void _sound_event(lv_event_t *event)
     }
 }
 
+static void _sound_poll(lv_timer_t *timer)
+{
+    settings_sound_state_t *state = lv_timer_get_user_data(timer);
+    if (!state->dragging && !app_manager_control_center_is_visible())
+    {
+        _sound_sync(state, false);
+    }
+}
+
 static void _sound_mount(const app_manager_page_context_t *context)
 {
     settings_sound_state_t *state = context->state;
@@ -200,17 +223,37 @@ static void _sound_mount(const app_manager_page_context_t *context)
     lv_obj_set_style_text_font(state->status_label, app_ui_font(APP_THEME_FONT_SMALL), 0);
     lv_obj_set_style_text_align(state->status_label, LV_TEXT_ALIGN_CENTER, 0);
 
-    _sound_sync(state);
+    state->poll_timer = app_ui_timer_create_passive(_sound_poll, 500U, state);
+    _sound_sync(state, true);
 }
 
 static void _sound_resume(const app_manager_page_context_t *context)
 {
-    _sound_sync(context->state);
+    settings_sound_state_t *state = context->state;
+    _sound_sync(state, true);
+    if (state->poll_timer != NULL)
+    {
+        lv_timer_resume(state->poll_timer);
+    }
+}
+
+static esp_err_t _sound_pause(const app_manager_page_context_t *context)
+{
+    settings_sound_state_t *state = context->state;
+    if (state->poll_timer != NULL)
+    {
+        lv_timer_pause(state->poll_timer);
+    }
+    return ESP_OK;
 }
 
 static void _sound_unmount(const app_manager_page_context_t *context)
 {
     settings_sound_state_t *state = context->state;
+    if (state->poll_timer != NULL)
+    {
+        lv_timer_delete(state->poll_timer);
+    }
     app_ui_page_destroy(&state->page);
     memset(state, 0, sizeof(*state));
 }
@@ -219,6 +262,7 @@ static const app_manager_page_ops_t s_settings_sound_ops =
 {
     .mount = _sound_mount,
     .resume = _sound_resume,
+    .pause = _sound_pause,
     .unmount = _sound_unmount,
 };
 

@@ -108,7 +108,7 @@ static void _settings_root_status(lv_obj_t *label, const char *text, app_ui_stat
 static void _settings_root_render(settings_root_state_t *state)
 {
     char text[32];
-    const unsigned brightness = (app_manager_screen_get_brightness() * 100U + 127U) / 255U;
+    const unsigned brightness = app_manager_screen_brightness_percent(app_manager_screen_get_brightness());
     (void)snprintf(text, sizeof(text), "%u%%", brightness);
     app_ui_label_set_text_if(state->display.value, text);
     settings_ui_meter_set(state->display.meter, (int32_t)brightness);

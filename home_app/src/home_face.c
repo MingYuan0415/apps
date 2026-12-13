@@ -96,7 +96,8 @@ static lv_obj_t *_home_optional_entry(lv_obj_t *parent, const char *app_id)
 
 static void _home_status(home_face_t *face, lv_obj_t *root)
 {
-    lv_obj_t *band = app_ui_button_row_create(root, APP_UI_PAGE_MARGIN);
+    const int32_t height = APP_MANAGER_CONTROL_CENTER_BAND_HEIGHT - APP_UI_PAGE_MARGIN - APP_UI_GAP_TIGHT;
+    lv_obj_t *band = app_ui_button_row_create(root, height);
     lv_obj_set_flex_align(band, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_t *grip = lv_obj_create(band);
     lv_obj_remove_style_all(grip);
@@ -136,8 +137,11 @@ static void _home_fit_dial(lv_event_t *event)
     lv_obj_align(face->ring, side ? LV_ALIGN_RIGHT_MID : LV_ALIGN_CENTER, 0, 0);
     lv_obj_set_style_text_font(face->time, app_ui_font(role), 0);
     const int32_t offset = lv_font_get_line_height(app_ui_font(role)) / 2 + APP_UI_GAP;
-    lv_obj_align(face->time, LV_ALIGN_CENTER, side ? -diameter / 2 : 0, -4);
-    lv_obj_align(face->quality, LV_ALIGN_CENTER, side ? -diameter / 2 : 0, side ? offset : -offset);
+    const int32_t quality_height = lv_font_get_line_height(app_ui_font(APP_THEME_FONT_SMALL));
+    const int32_t overflow = offset + (quality_height + 1) / 2 - height / 2;
+    const int32_t lift = side && overflow > 0 ? overflow : 0;
+    lv_obj_align(face->time, LV_ALIGN_CENTER, side ? -diameter / 2 : 0, -4 - lift);
+    lv_obj_align(face->quality, LV_ALIGN_CENTER, side ? -diameter / 2 : 0, side ? offset - lift : -offset);
     lv_obj_align(face->seconds, LV_ALIGN_CENTER, 0,
                  side ? 0 : offset);
 }

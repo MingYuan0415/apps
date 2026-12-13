@@ -52,16 +52,30 @@ static const int32_t k_standby_ms[SETTINGS_STANDBY_CHIP_COUNT] = {5000, 30000,
 static const char *const k_standby_text[SETTINGS_STANDBY_CHIP_COUNT] =
 {"5 秒", "30 秒", "从不"};
 
-static void _display_sync(settings_display_state_t *state)
+static void _display_percent(settings_display_state_t *state, uint8_t raw)
 {
-    const uint8_t brightness = app_manager_screen_get_brightness();
-    if (!state->dragging)
+    lv_label_set_text_fmt(state->percent_label, "%u%%", (unsigned)app_manager_screen_brightness_percent(raw));
+}
+
+static void _display_sync_brightness(settings_display_state_t *state)
+{
+    if (state->dragging || app_manager_control_center_is_visible())
+    {
+        return;
+    }
+    const uint8_t raw = app_manager_screen_get_brightness();
+    const uint8_t brightness = raw < APP_MANAGER_SCREEN_BRIGHTNESS_MIN ? APP_MANAGER_SCREEN_BRIGHTNESS_MIN : raw;
+    if (state->committed_brightness != brightness || lv_slider_get_value(state->slider) != brightness)
     {
         state->committed_brightness = brightness;
         lv_slider_set_value(state->slider, brightness, LV_ANIM_OFF);
-        lv_label_set_text_fmt(state->percent_label, "%u%%", (brightness * 100U + 127U) / 255U);
+        _display_percent(state, brightness);
     }
+}
 
+static void _display_sync(settings_display_state_t *state)
+{
+    _display_sync_brightness(state);
     /* While a change is being persisted the clicked value outranks the
      * getter, which still returns the previous one. */
     const int32_t screen = state->pending_screen_ms != SETTINGS_PM_PENDING_NONE ?
@@ -116,9 +130,7 @@ static void _display_event(lv_event_t *event)
         lv_slider_set_value(state->slider, state->committed_brightness,
                             LV_ANIM_OFF);
         state->restoring = false;
-        lv_label_set_text_fmt(state->percent_label, "%u%%",
-                              (unsigned)(((unsigned)state->committed_brightness *
-                                          100U + 127U) / 255U));
+        _display_percent(state, state->committed_brightness);
         app_ui_set_status_text(state->status_label,
                                result == ESP_OK ? "已取消" : "取消失败",
                                result == ESP_OK ? APP_UI_STATUS_NEUTRAL :
@@ -126,9 +138,7 @@ static void _display_event(lv_event_t *event)
         return;
     }
 
-    lv_label_set_text_fmt(state->percent_label, "%u%%",
-                          (unsigned)(((unsigned)brightness * 100U + 127U) /
-                                     255U));
+    _display_percent(state, brightness);
     if (code == LV_EVENT_VALUE_CHANGED)
     {
         state->dragging = true;
@@ -158,15 +168,17 @@ static void _display_forget_pending(settings_display_state_t *state)
 {
     state->pending_screen_ms = SETTINGS_PM_PENDING_NONE;
     state->pending_standby_ms = SETTINGS_PM_PENDING_NONE;
-    if (state->pending_timer != NULL)
-    {
-        lv_timer_pause(state->pending_timer);
-    }
 }
 
 static void _display_pending_timer(lv_timer_t *timer)
 {
     settings_display_state_t *state = lv_timer_get_user_data(timer);
+    if (state->pending_screen_ms == SETTINGS_PM_PENDING_NONE &&
+            state->pending_standby_ms == SETTINGS_PM_PENDING_NONE)
+    {
+        _display_sync_brightness(state);
+        return;
+    }
     if (state->pending_screen_ms != SETTINGS_PM_PENDING_NONE &&
             app_manager_pm_get_timeout_ms() == state->pending_screen_ms)
     {
@@ -185,7 +197,6 @@ static void _display_pending_timer(lv_timer_t *timer)
             app_ui_set_status_text(state->status_label, "已保存", APP_UI_STATUS_SUCCESS);
         }
         _display_sync(state);
-        lv_timer_pause(timer);
         return;
     }
     if (++state->pending_ticks > SETTINGS_PM_PENDING_TICKS)
@@ -238,10 +249,6 @@ static void _display_chip_event(lv_event_t *event)
     state->pending_ticks = 0U;
     app_ui_set_status_text(state->status_label, "正在保存",
                            APP_UI_STATUS_ACCENT);
-    if (state->pending_timer != NULL)
-    {
-        lv_timer_resume(state->pending_timer);
-    }
     _display_sync(state);
 }
 
@@ -279,7 +286,7 @@ static void _display_mount(const app_manager_page_context_t *context)
                                     APP_IMAGE_UI_BRIGHTNESS,
                                     LV_SYMBOL_IMAGE,
                                     APP_UI_COLOR_SUN,
-                                    10, 255,
+                                    APP_MANAGER_SCREEN_BRIGHTNESS_MIN, UINT8_MAX,
                                     (int32_t)app_manager_screen_get_brightness(),
                                     _display_event, state,
                                     &state->slider,
@@ -318,11 +325,20 @@ static void _display_resume(const app_manager_page_context_t *context)
     settings_display_state_t *state = context->state;
     _display_forget_pending(state);
     _display_sync(state);
+    if (state->pending_timer != NULL)
+    {
+        lv_timer_resume(state->pending_timer);
+    }
 }
 
 static esp_err_t _display_pause(const app_manager_page_context_t *context)
 {
-    _display_forget_pending(context->state);
+    settings_display_state_t *state = context->state;
+    _display_forget_pending(state);
+    if (state->pending_timer != NULL)
+    {
+        lv_timer_pause(state->pending_timer);
+    }
     return ESP_OK;
 }
 

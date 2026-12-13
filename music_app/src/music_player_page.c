@@ -300,7 +300,7 @@ static void _player_update(music_player_state_t *state)
     }
     music_player_status_t status;
     const bool unavailable = music_service_get_player_status(&status) != ESP_OK;
-    if (unavailable || status.title[0] == '\0')
+    if (unavailable || (status.title[0] == '\0' && status.state != MUSIC_PLAYBACK_BUFFERING))
     {
         _player_browse_update(state, unavailable);
         return;
@@ -311,9 +311,15 @@ static void _player_update(music_player_state_t *state)
     lv_obj_set_hidden(state->browse, true);
     lv_obj_set_hidden(state->play_view, false);
     app_ui_label_set_text_if(state->context_label, music_ui_playback_text(status.state));
-    app_ui_label_set_text_if(state->title_label, status.title);
-    app_ui_label_set_text_if(state->artist_label, status.artist[0] == '\0' ? "未知歌手" : status.artist);
-    if (status.state == MUSIC_PLAYBACK_ERROR)
+    const bool loading = status.title[0] == '\0';
+    app_ui_label_set_text_if(state->title_label, loading ? "正在加载歌曲" : status.title);
+    app_ui_label_set_text_if(state->artist_label, loading ? "" :
+                             status.artist[0] == '\0' ? "未知歌手" : status.artist);
+    if (loading)
+    {
+        _player_meta(state, "QQ 音乐", APP_UI_STATUS_NEUTRAL);
+    }
+    else if (status.state == MUSIC_PLAYBACK_ERROR)
     {
         _player_meta(state, music_ui_failure_text(status.failure), APP_UI_STATUS_ERROR);
     }
@@ -328,7 +334,11 @@ static void _player_update(music_player_state_t *state)
                      APP_UI_STATUS_NEUTRAL);
     }
     _player_update_cover(state, status.cover_url);
-    _player_update_lyrics(state, &status);
+    lv_obj_set_hidden(lv_obj_get_parent(state->lyric_current), loading);
+    if (!loading)
+    {
+        _player_update_lyrics(state, &status);
+    }
     _player_set_progress(state, &status);
     _player_update_transport(state, &status);
 }

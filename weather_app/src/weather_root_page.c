@@ -40,6 +40,9 @@ typedef struct weather_root_state
     lv_obj_t *wifi;
     const weather_service_snapshot_t *snapshot;
     event_bus_sub_handle_t subscription;
+    lv_timer_t *hour_timer;
+    time_t preview_time;
+    int64_t next_hour;
     bool previous_location;
 } weather_root_state_t;
 
@@ -322,25 +325,35 @@ static void _weather_root_warnings(weather_root_state_t *state, const weather_se
                            APP_UI_STATUS_WARNING : APP_UI_STATUS_NEUTRAL);
 }
 
+static time_t _weather_root_now(void)
+{
+    struct tm local;
+    return time_service_get_local(&local) == ESP_OK ? mktime(&local) : 0;
+}
+
 static void _weather_root_hours(weather_root_state_t *state, const weather_service_hourly_t *hourly)
 {
+    state->next_hour = 0;
     lv_obj_clean(state->hours);
     lv_obj_set_hidden(state->hourly, hourly == NULL);
     if (hourly == NULL)
     {
         return;
     }
-    struct tm local;
-    time_t now = time_service_get_local(&local) == ESP_OK ? mktime(&local) : 0;
+    state->preview_time = _weather_root_now();
     unsigned count = 0U;
     unsigned peak = 0U;
     for (uint8_t index = 0; !hourly->meta.expired && index < hourly->count &&
             count < WEATHER_PREVIEW_HOURS; ++index)
     {
         const weather_service_hour_t *hour = &hourly->items[index];
-        if (hour->forecast_at.epoch_seconds <= now)
+        if (hour->forecast_at.epoch_seconds <= state->preview_time)
         {
             continue;
+        }
+        if (count == 0U)
+        {
+            state->next_hour = hour->forecast_at.epoch_seconds;
         }
         lv_obj_t *column = weather_ui_container(state->hours, LV_SIZE_CONTENT, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_width(column, 0);
@@ -369,6 +382,25 @@ static void _weather_root_hours(weather_root_state_t *state, const weather_servi
         char text[40];
         snprintf(text, sizeof(text), "最高降水率 %u%%", peak);
         app_ui_set_status_text(state->hour_note, text, APP_UI_STATUS_NEUTRAL);
+    }
+}
+
+static void _weather_root_hour_tick(lv_timer_t *timer)
+{
+    weather_root_state_t *state = lv_timer_get_user_data(timer);
+    if (state->snapshot == NULL || state->previous_location)
+    {
+        return;
+    }
+    const weather_service_hourly_t *hourly = &state->snapshot->hourly;
+    if (!hourly->meta.available || hourly->meta.expired || !hourly->count)
+    {
+        return;
+    }
+    const time_t now = _weather_root_now();
+    if (now < state->preview_time || (state->next_hour && now >= state->next_hour))
+    {
+        _weather_root_hours(state, hourly);
     }
 }
 
@@ -480,6 +512,8 @@ static void _weather_root_mount(const app_manager_page_context_t *context)
                                           "Wi-Fi 设置", NULL, _weather_root_wifi, NULL);
     _weather_root_create_outlook(state, parent);
     app_ui_pull_refresh_attach(&state->pull, &state->page, _weather_root_request_refresh, state);
+    state->hour_timer = app_ui_timer_create_passive(_weather_root_hour_tick,
+        1000U, state);
 }
 
 static void _weather_root_resume(const app_manager_page_context_t *context)
@@ -499,11 +533,19 @@ static void _weather_root_resume(const app_manager_page_context_t *context)
         }
     }
     _weather_root_render(state);
+    if (state->hour_timer != NULL)
+    {
+        lv_timer_resume(state->hour_timer);
+    }
 }
 
 static esp_err_t _weather_root_pause(const app_manager_page_context_t *context)
 {
     weather_root_state_t *state = context->state;
+    if (state->hour_timer != NULL)
+    {
+        lv_timer_pause(state->hour_timer);
+    }
     esp_err_t result = weather_ui_unsubscribe(&state->subscription);
     app_ui_pull_refresh_pause(&state->pull);
     weather_ui_release_snapshot(&state->snapshot);
@@ -513,6 +555,11 @@ static esp_err_t _weather_root_pause(const app_manager_page_context_t *context)
 static void _weather_root_unmount(const app_manager_page_context_t *context)
 {
     weather_root_state_t *state = context->state;
+    if (state->hour_timer != NULL)
+    {
+        lv_timer_delete(state->hour_timer);
+        state->hour_timer = NULL;
+    }
     app_ui_pull_refresh_detach(&state->pull);
     weather_ui_release_snapshot(&state->snapshot);
     app_ui_page_destroy(&state->page);

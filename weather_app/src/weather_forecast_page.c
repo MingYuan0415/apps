@@ -300,8 +300,8 @@ static void _weather_forecast_day(lv_obj_t *tile, const weather_service_day_t *d
     lv_obj_t *bar = lv_bar_create(temperatures);
     lv_obj_set_size(bar, 0, 8);
     lv_obj_set_flex_grow(bar, 1);
-    lv_bar_set_mode(bar, LV_BAR_MODE_RANGE);
     lv_bar_set_range(bar, low - 1, high + 1);
+    lv_bar_set_mode(bar, LV_BAR_MODE_RANGE);
     lv_bar_set_value(bar, day->maximum_temperature_tenths_c, LV_ANIM_OFF);
     lv_bar_set_start_value(bar, day->minimum_temperature_tenths_c, LV_ANIM_OFF);
     lv_obj_set_style_bg_color(bar, lv_color_hex(APP_UI_COLOR_TRACK), LV_PART_MAIN);
