@@ -16,6 +16,7 @@ set(MT_APP_PRIVATE_REQUIRES
     freertos
     lvgl__lvgl
     mt_log
+    time_service
     weather_service
 )
 set(MT_APP_CAPABILITIES radio)

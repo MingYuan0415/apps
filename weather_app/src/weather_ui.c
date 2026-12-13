@@ -5,58 +5,68 @@
 #include <stdio.h>
 #include <time.h>
 
-weather_mood_t weather_ui_mood(uint16_t condition_code)
+lv_obj_t *weather_ui_action(lv_obj_t *parent, int flow, lv_event_cb_t callback, void *data)
 {
-    /* The condition code is the only colour-carrying signal on the page. Keep
-     * it to two data colours: warm for sun/heat, cool for night/rain/snow. */
-    if (condition_code == 100U || condition_code == 102U ||
-            condition_code == 103U || condition_code == 900U)
-    {
-        return WEATHER_MOOD_WARM;
-    }
-    if (condition_code == 150U || condition_code == 151U ||
-            condition_code == 152U || condition_code == 153U ||
-            (condition_code >= 300U && condition_code <= 318U) ||
-            condition_code == 350U || condition_code == 351U ||
-            (condition_code >= 400U && condition_code <= 406U) ||
-            condition_code == 901U)
-    {
-        return WEATHER_MOOD_COOL;
-    }
-    return WEATHER_MOOD_NEUTRAL;
+    lv_obj_t *button = lv_button_create(parent);
+    lv_obj_remove_style_all(button);
+    app_ui_click_only(button);
+    lv_obj_set_size(button, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_min_height(button, APP_UI_CHIP_HEIGHT, 0);
+    lv_obj_set_style_pad_all(button, APP_UI_GAP_TIGHT, 0);
+    lv_obj_set_style_pad_hor(button, APP_UI_GAP, 0);
+    lv_obj_set_style_pad_gap(button, APP_UI_GAP_TIGHT, 0);
+    lv_obj_set_style_radius(button, APP_UI_RADIUS_CARD, 0);
+    lv_obj_set_style_bg_opa(button, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(button, lv_color_hex(WEATHER_COLOR_SURFACE), 0);
+    lv_obj_set_style_bg_color(button, lv_color_hex(WEATHER_COLOR_SURFACE_HI), LV_STATE_PRESSED);
+    lv_obj_set_flex_flow(button, flow);
+    lv_obj_set_flex_align(button, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, data);
+    return button;
 }
 
-uint32_t weather_ui_mood_tint(weather_mood_t mood)
+lv_obj_t *weather_ui_caption(lv_obj_t *parent, const char *text, uint32_t color)
 {
-    if (mood == WEATHER_MOOD_WARM)
-    {
-        return APP_UI_COLOR_SUN_TINT;
-    }
-    if (mood == WEATHER_MOOD_COOL)
-    {
-        return APP_UI_COLOR_RAIN_TINT;
-    }
-    return WEATHER_COLOR_SURFACE;
+    lv_obj_t *label = weather_ui_text_label(parent, APP_THEME_FONT_SMALL);
+    lv_obj_set_style_text_color(label, lv_color_hex(color), 0);
+    lv_label_set_text(label, text);
+    return label;
 }
 
-uint32_t weather_ui_mood_accent(weather_mood_t mood)
+lv_obj_t *weather_ui_symbol(lv_obj_t *parent, const char *symbol, uint32_t color)
 {
-    if (mood == WEATHER_MOOD_WARM)
+    lv_obj_t *label = weather_ui_symbol_label(parent);
+    lv_obj_set_style_text_color(label, lv_color_hex(color), 0);
+    lv_label_set_text(label, symbol);
+    return label;
+}
+
+void weather_ui_week_range(const weather_service_daily_t *daily, int32_t *low, int32_t *high)
+{
+    *low = daily->items[0].minimum_temperature_tenths_c;
+    *high = daily->items[0].maximum_temperature_tenths_c;
+    for (uint8_t index = 1U; index < daily->count; ++index)
     {
-        return APP_UI_COLOR_SUN;
+        const weather_service_day_t *day = &daily->items[index];
+        if (day->minimum_temperature_tenths_c < *low)
+        {
+            *low = day->minimum_temperature_tenths_c;
+        }
+        if (day->maximum_temperature_tenths_c > *high)
+        {
+            *high = day->maximum_temperature_tenths_c;
+        }
     }
-    if (mood == WEATHER_MOOD_COOL)
-    {
-        return APP_UI_COLOR_RAIN;
-    }
-    return APP_UI_COLOR_MUTED;
 }
 
 lv_obj_t *weather_ui_text_label(lv_obj_t *parent,
                                 app_theme_font_id_t font_id)
 {
     lv_obj_t *label = lv_label_create(parent);
+    lv_obj_set_size(label, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_set_style_text_font(label, app_ui_font(font_id), 0);
+    lv_obj_set_style_text_color(label, lv_color_hex(WEATHER_COLOR_TEXT), 0);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
     return label;
 }
 
@@ -93,16 +103,12 @@ lv_obj_t *weather_ui_container(lv_obj_t *parent, int32_t height,
     return container;
 }
 
-bool weather_ui_set_image(lv_obj_t *image, uint16_t code, bool small)
-{
-    return app_weather_ui_set_image(image, code, small);
-}
-
 lv_obj_t *weather_ui_small_icon(lv_obj_t *parent, uint16_t code)
 {
     lv_obj_t *image = lv_image_create(parent);
+    app_ui_make_passive(image, false);
     lv_obj_set_size(image, 40, 40);
-    if (weather_ui_set_image(image, code, true))
+    if (app_weather_ui_set_image(image, code, true))
     {
         return image;
     }
@@ -142,34 +148,6 @@ void weather_ui_format_dataset_time(
         time = &meta->fetched_at;
     }
     weather_ui_format_time(time, "%m-%d %H:%M", output, output_size);
-}
-
-const char *weather_ui_state_text(weather_service_state_t state)
-{
-    switch (state)
-    {
-    case WEATHER_SERVICE_STATE_UNCONFIGURED:
-        return "服务未配置";
-    case WEATHER_SERVICE_STATE_WAITING_NETWORK:
-        return "等待网络";
-    case WEATHER_SERVICE_STATE_LOCATING:
-        return "正在定位";
-    case WEATHER_SERVICE_STATE_UPDATING:
-        return "正在更新";
-    case WEATHER_SERVICE_STATE_READY:
-        return "已更新";
-    case WEATHER_SERVICE_STATE_DEGRADED:
-        return "使用缓存数据";
-    case WEATHER_SERVICE_STATE_AUTH_ERROR:
-        return "服务认证失败，显示已有数据";
-    case WEATHER_SERVICE_STATE_RATE_LIMITED:
-        return "请求受限，显示已有数据";
-    case WEATHER_SERVICE_STATE_SUSPENDED:
-        return "服务已暂停";
-    case WEATHER_SERVICE_STATE_ERROR:
-    default:
-        return "天气暂不可用";
-    }
 }
 
 const char *weather_ui_state_short_text(weather_service_state_t state)
@@ -219,24 +197,6 @@ app_ui_status_t weather_ui_state_color(weather_service_state_t state)
         return APP_UI_STATUS_WARNING;
     }
     return APP_UI_STATUS_ERROR;
-}
-
-const char *weather_ui_dataset_state(
-    const weather_service_dataset_meta_t *meta)
-{
-    if (!meta->available)
-    {
-        return "不可用";
-    }
-    if (meta->expired)
-    {
-        return "已过期";
-    }
-    if (meta->stale)
-    {
-        return "缓存数据";
-    }
-    return "有效";
 }
 
 void weather_ui_release_snapshot(

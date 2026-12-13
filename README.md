@@ -186,11 +186,16 @@ drivers directly.
   networks; network selection and password entry happen on the phone side, and
   the device only shows the six-digit Numeric Comparison and confirms it
   locally.
-- `weather_app/`: shows the current weather, alerts, 24-hour and 7-day
-  forecasts, including an alert list and a detail page; cached or expired
-  datasets and truncated alert lists are labelled, and the root supports
-  pull-to-refresh. It consumes only `weather_service` snapshots and performs no
-  network, JSON or cache I/O.
+- `weather_app/`: tap the observation, the next four available hours or the
+  weekly range to open the corresponding forecast tab. The hourly preview
+  shows the highest precipitation probability among the displayed hours.
+  Swipe between tabs or tap their labels. The hourly chart covers up to 24
+  readings, and daily ranges share one temperature scale. The alert list
+  leads to the validity period and protective advice before the description.
+  Cached, expired and truncated data are labelled. Pull down or tap refresh;
+  when offline without a reading, open Wi-Fi settings from the page. The App
+  reads `weather_service` snapshots and the local clock from `time_service`;
+  it performs no network, JSON or cache I/O.
 - `music_app/`: QQ Music online player with eight routes: a startup gate
   used as the code root, the player interaction home, sidebar,
   playlist, queue, lyrics, login-method selection and QR login. The start page
