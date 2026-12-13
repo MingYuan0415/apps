@@ -4,8 +4,9 @@
 
 #define FLYBIRDS_STEP_LIMIT_MS   100U
 #define FLYBIRDS_SUBSTEP_MS      16U
-#define FLYBIRDS_GAP_MARGIN      16.0F
-#define FLYBIRDS_FIRST_PIPE_GAP  20.0F
+#define FLYBIRDS_GAP_MARGIN      24
+#define FLYBIRDS_FIRST_INSET     24
+#define FLYBIRDS_SPEED_PER_POINT 2.0F
 #define FLYBIRDS_RANDOM_SEED     0x1F3D5B79U
 
 static uint32_t _game_next_random(flybirds_game_t *game)
@@ -14,29 +15,21 @@ static uint32_t _game_next_random(flybirds_game_t *game)
     return game->random >> 16;
 }
 
-static float _game_gap_center(flybirds_game_t *game)
+static void _game_place_pipe(flybirds_game_t *game, size_t index, float left)
 {
-    const float low = (float)FLYBIRDS_PIPE_GAP * 0.5F + FLYBIRDS_GAP_MARGIN;
-    const float high = (float)flybirds_game_play_height(game) -
-                       (float)FLYBIRDS_PIPE_GAP * 0.5F - FLYBIRDS_GAP_MARGIN;
-    if (high <= low)
+    const size_t previous = (index + FLYBIRDS_PIPE_COUNT - 1U) % FLYBIRDS_PIPE_COUNT;
+    const int32_t center = (int32_t)game->pipes[previous].gap_center;
+    const int32_t margin = FLYBIRDS_PIPE_GAP / 2 + FLYBIRDS_GAP_MARGIN;
+    const int32_t bottom = flybirds_game_play_height(game) - margin;
+    const int32_t low = center - FLYBIRDS_MAX_GAP_SHIFT;
+    const int32_t high = center + FLYBIRDS_MAX_GAP_SHIFT;
+    const int32_t from = low < margin ? margin : low;
+    const int32_t to = high > bottom ? bottom : high;
+    game->pipes[index] = (flybirds_pipe_t)
     {
-        return low;
-    }
-    const uint32_t span = (uint32_t)(high - low);
-    if (span == 0U)
-    {
-        return low;
-    }
-    return low + (float)(_game_next_random(game) % span);
-}
-
-static void _game_place_pipe(flybirds_game_t *game, flybirds_pipe_t *pipe,
-                             float x)
-{
-    pipe->x = x;
-    pipe->gap_center = _game_gap_center(game);
-    pipe->scored = false;
+        .x = left,
+        .gap_center = (float)from + (float)(_game_next_random(game) % (uint32_t)(to - from + 1)),
+    };
 }
 
 static void _game_enter_over(flybirds_game_t *game)
@@ -78,13 +71,15 @@ static void _game_advance(flybirds_game_t *game, float dt)
     const float hit_bottom = game->bird_y +
                              (float)FLYBIRDS_BIRD_HEIGHT -
                              (float)FLYBIRDS_BIRD_HITBOX_INSET;
+    const float speed = FLYBIRDS_PIPE_SPEED + (float)game->score * FLYBIRDS_SPEED_PER_POINT;
+    const float travel = (speed < FLYBIRDS_MAX_PIPE_SPEED ? speed : FLYBIRDS_MAX_PIPE_SPEED) * dt;
     for (size_t index = 0U; index < FLYBIRDS_PIPE_COUNT; ++index)
     {
         flybirds_pipe_t *pipe = &game->pipes[index];
-        pipe->x -= FLYBIRDS_PIPE_SPEED * dt;
+        pipe->x -= travel;
         if (pipe->x + (float)FLYBIRDS_PIPE_WIDTH < 0.0F)
         {
-            _game_place_pipe(game, pipe,
+            _game_place_pipe(game, index,
                              pipe->x + (float)(FLYBIRDS_PIPE_SPACING *
                                                FLYBIRDS_PIPE_COUNT));
             continue;
@@ -135,6 +130,7 @@ void flybirds_game_init(flybirds_game_t *game, uint16_t width, uint16_t height)
         game->field_width = FLYBIRDS_DEFAULT_FIELD_WIDTH;
         game->field_height = FLYBIRDS_DEFAULT_FIELD_HEIGHT;
     }
+    game->random = FLYBIRDS_RANDOM_SEED;
     flybirds_game_reset(game);
 }
 
@@ -150,14 +146,16 @@ void flybirds_game_reset(flybirds_game_t *game)
     game->bird_velocity = 0.0F;
     game->elapsed_ms = 0U;
     game->score = 0U;
-    game->random = FLYBIRDS_RANDOM_SEED;
     game->scored_event = false;
     game->died_event = false;
-    for (size_t index = 0U; index < FLYBIRDS_PIPE_COUNT; ++index)
+    game->pipes[0] = (flybirds_pipe_t)
     {
-        game->pipes[index].x = 0.0F;
-        game->pipes[index].gap_center = 0.0F;
-        game->pipes[index].scored = false;
+        .x = (float)game->field_width - FLYBIRDS_PIPE_WIDTH - FLYBIRDS_FIRST_INSET,
+        .gap_center = (float)flybirds_game_play_height(game) * 0.5F,
+    };
+    for (size_t index = 1U; index < FLYBIRDS_PIPE_COUNT; ++index)
+    {
+        _game_place_pipe(game, index, game->pipes[index - 1U].x + FLYBIRDS_PIPE_SPACING);
     }
 }
 
@@ -167,14 +165,11 @@ void flybirds_game_start(flybirds_game_t *game)
     {
         return;
     }
-    flybirds_game_reset(game);
-    game->phase = FLYBIRDS_PHASE_PLAYING;
-    for (size_t index = 0U; index < FLYBIRDS_PIPE_COUNT; ++index)
+    if (game->phase != FLYBIRDS_PHASE_READY)
     {
-        _game_place_pipe(game, &game->pipes[index],
-                         (float)game->field_width + FLYBIRDS_FIRST_PIPE_GAP +
-                         (float)(FLYBIRDS_PIPE_SPACING * index));
+        flybirds_game_reset(game);
     }
+    game->phase = FLYBIRDS_PHASE_PLAYING;
 }
 
 void flybirds_game_flap(flybirds_game_t *game)

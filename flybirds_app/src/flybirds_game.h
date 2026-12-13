@@ -33,8 +33,10 @@
 #define FLYBIRDS_PIPE_GAP           126
 /** Horizontal distance between neighbouring pipe columns. */
 #define FLYBIRDS_PIPE_SPACING       168
-/** Constant pipe scroll speed in pixels per second. */
+/** Initial pipe scroll speed in pixels per second. */
 #define FLYBIRDS_PIPE_SPEED         80.0F
+#define FLYBIRDS_MAX_PIPE_SPEED     120.0F
+#define FLYBIRDS_MAX_GAP_SHIFT      64
 /** Downward acceleration in pixels per second squared. */
 #define FLYBIRDS_GRAVITY            860.0F
 /** Upward velocity applied by one flap, in pixels per second. */
@@ -106,7 +108,7 @@ static inline int32_t flybirds_game_play_height(const flybirds_game_t *game)
 void flybirds_game_init(flybirds_game_t *game, uint16_t width, uint16_t height);
 
 /**
- * @brief Return the field to the ready phase with no pipes in flight.
+ * @brief Prepare the next course with a stationary, centred opening.
  * @param game is the state to reset.
  */
 void flybirds_game_reset(flybirds_game_t *game);

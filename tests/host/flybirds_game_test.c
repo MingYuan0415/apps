@@ -24,10 +24,12 @@ static void _assert_ready(const flybirds_game_t *game)
     assert(game->bird_y >= 0.0F);
     assert(game->bird_y + (float)FLYBIRDS_BIRD_HEIGHT <=
            (float)flybirds_game_play_height(game));
+    assert(game->pipes[0].x + FLYBIRDS_PIPE_WIDTH <= game->field_width);
+    assert(game->pipes[0].gap_center == game->bird_y + FLYBIRDS_BIRD_HEIGHT / 2);
     for (size_t index = 0U; index < FLYBIRDS_PIPE_COUNT; ++index)
     {
         assert(!game->pipes[index].scored);
-        assert(game->pipes[index].x <= 0.0F);
+        assert(game->pipes[index].x > FLYBIRDS_BIRD_X + FLYBIRDS_BIRD_WIDTH);
     }
 }
 
@@ -96,12 +98,14 @@ static void test_pipes_spawn_ahead_and_move_left(void)
     flybirds_game_t game;
     _init_game(&game, FLYBIRDS_DEFAULT_FIELD_WIDTH,
                FLYBIRDS_DEFAULT_FIELD_HEIGHT);
+    const float preview = game.pipes[0].x;
     flybirds_game_start(&game);
     assert(game.phase == FLYBIRDS_PHASE_PLAYING);
+    assert(game.pipes[0].x == preview);
     for (size_t index = 0U; index < FLYBIRDS_PIPE_COUNT; ++index)
     {
         const flybirds_pipe_t *pipe = &game.pipes[index];
-        assert(pipe->x >= (float)game.field_width);
+        assert(pipe->x >= preview);
         assert(pipe->gap_center - (float)FLYBIRDS_PIPE_GAP * 0.5F >= 0.0F);
         assert(pipe->gap_center + (float)FLYBIRDS_PIPE_GAP * 0.5F <=
                (float)flybirds_game_play_height(&game));
@@ -114,6 +118,46 @@ static void test_pipes_spawn_ahead_and_move_left(void)
     const float first = game.pipes[0].x;
     flybirds_game_step(&game, 33U);
     assert(game.pipes[0].x < first);
+}
+
+static void test_course_progression(uint16_t width, uint16_t height)
+{
+    flybirds_game_t game;
+    _init_game(&game, width, height);
+    const float second_gap = game.pipes[1].gap_center;
+    flybirds_game_flap(&game);
+    float last_gap = game.pipes[0].gap_center;
+    for (unsigned frame = 0U; frame < 2400U && game.score < 30U; ++frame)
+    {
+        const flybirds_pipe_t *next = &game.pipes[game.score % FLYBIRDS_PIPE_COUNT];
+        assert(fabsf(next->gap_center - last_gap) <= FLYBIRDS_MAX_GAP_SHIFT);
+        assert(flybirds_pipe_gap_top(next) > 0.0F);
+        assert(flybirds_pipe_gap_bottom(next) < flybirds_game_play_height(&game));
+        if (game.bird_y + FLYBIRDS_BIRD_HEIGHT / 2 >= next->gap_center + 10.0F)
+        {
+            flybirds_game_flap(&game);
+        }
+        const float before = next->x;
+        const uint16_t score = game.score;
+        flybirds_game_step(&game, 33U);
+        assert(game.phase == FLYBIRDS_PHASE_PLAYING);
+        if (flybirds_game_take_scored(&game))
+        {
+            assert(game.score == score + 1U);
+            last_gap = next->gap_center;
+        }
+        else
+        {
+            const float speed = (before - next->x) / 0.033F;
+            const float expected = score < 20U ? FLYBIRDS_PIPE_SPEED + 2.0F * score :
+                                   FLYBIRDS_MAX_PIPE_SPEED;
+            assert(fabsf(speed - expected) < 0.01F);
+        }
+    }
+    assert(game.score == 30U);
+    flybirds_game_reset(&game);
+    _assert_ready(&game);
+    assert(game.pipes[1].gap_center != second_gap);
 }
 
 static void test_scoring_awards_each_pipe_once(void)
@@ -246,7 +290,7 @@ static void test_runtime_field_adapts(void)
     flybirds_game_start(&game);
     for (size_t index = 0U; index < FLYBIRDS_PIPE_COUNT; ++index)
     {
-        assert(game.pipes[index].x >= (float)game.field_width);
+        assert(game.pipes[index].x > FLYBIRDS_BIRD_X + FLYBIRDS_BIRD_WIDTH);
         assert(game.pipes[index].gap_center +
                (float)FLYBIRDS_PIPE_GAP * 0.5F <=
                (float)flybirds_game_play_height(&game));
@@ -275,6 +319,9 @@ int main(void)
     test_gravity_reaches_the_ground();
     test_ceiling_is_clamped();
     test_pipes_spawn_ahead_and_move_left();
+    test_course_progression(368U, 384U);
+    test_course_progression(320U, 416U);
+    test_course_progression(FLYBIRDS_MIN_FIELD_WIDTH, FLYBIRDS_MIN_FIELD_HEIGHT);
     test_scoring_awards_each_pipe_once();
     test_pipe_collision_ends_the_run();
     test_flap_rise_is_about_one_bird_height();

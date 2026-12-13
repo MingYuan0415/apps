@@ -107,4 +107,9 @@
 #define APP_IMAGE_MUSIC_REPEAT_ONE            0x57CEU
 #define APP_IMAGE_MUSIC_SEQUENTIAL            0x57CFU
 
+#define APP_IMAGE_FLYBIRDS_GLIDE              0x57E0U
+#define APP_IMAGE_FLYBIRDS_LIFT               0x57E1U
+#define APP_IMAGE_FLYBIRDS_MOON               0x57E2U
+#define APP_IMAGE_FLYBIRDS_RIDGE              0x57E3U
+
 #endif /* __APP_IMAGE_IDS_H__ */

@@ -228,9 +228,15 @@ drivers directly.
   queue snapshots and supports queue switch/remove; collected playlists come
   from the account catalog, and the whole collected section is hidden when
   `collected_ok` is false. Seeking, buffered ranges and downloads are absent.
-- `flybirds_app/`: single-page tap-to-rise avoidance game with four states:
-  ready, running, paused panel and result; `flybirds_game` is the pure logic
-  rules, `flybirds_synth` synthesizes 8 bars of chiptune music and four sound
+- `flybirds_app/`: tap the field or select "起飞" to start through the opening
+  shown at rest. `flybirds_game` centres the first gap, limits subsequent
+  height changes to 64 px and increases speed from 80 to 120 px/s over the
+  first 20 points. Restarts advance the course generator. The header shows the
+  best score before launch and the live score during flight. The result shows
+  a new record or the cause of the crash. Music and effects can be changed
+  before launch, during pause or after a run. The simulation uses elapsed
+  foreground time, excluding pauses and capped at 100 ms per update.
+  `flybirds_synth` synthesizes 8 bars of chiptune music and four sound
   effects on 16 kHz stereo, and `flybirds_audio` mixes on a single-writer task
   and then writes to `audio_service`; the audio task does not call LVGL, takes
   an exclusive PLAYBACK lease first, stays silent while externally occupied
@@ -240,8 +246,8 @@ drivers directly.
   The writer's completion signal precedes synth/PCM reuse; a failed close or
   lease release keeps the handle, and later open/close retries. The page's
   PAUSE pauses ticks only after audio close succeeds, and a failed navigation
-  can still continue the game; on reopen the invalidated render cache
-  immediately refreshes the HUD. With no music and no active sound effect,
+  can still continue the game. Restart resets the score immediately.
+  With no music and no active sound effect,
   phases advance in batches at sequencer boundaries and zero PCM is output;
   silence does not change the beat, the lease or the supply period; an invalid
   preference Blob size uses the defaults, and actual storage errors continue to
