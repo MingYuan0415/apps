@@ -32,17 +32,20 @@ static time_t _home_clock(home_face_t *face)
     struct tm local;
     if (time_service_get_local(&local) != ESP_OK)
     {
-        app_ui_label_set_text_if(face->time, "--:--:--");
+        app_ui_label_set_text_if(face->time, "--:--");
+        app_ui_label_set_text_if(face->seconds, "--");
+        lv_arc_set_angles(face->ring, 0, 0);
         app_ui_label_set_text_if(face->date, "日期未知");
-        home_face_set_day_minute(face, -1);
         app_ui_label_set_text_if(face->quality, "时间不可用");
         lv_obj_set_hidden(face->quality, false);
         return -1;
     }
     char text[48];
-    strftime(text, sizeof(text), "%H:%M:%S", &local);
+    strftime(text, sizeof(text), "%H:%M", &local);
     app_ui_label_set_text_if(face->time, text);
-    home_face_set_day_minute(face, local.tm_hour * 60 + local.tm_min);
+    strftime(text, sizeof(text), "%S", &local);
+    app_ui_label_set_text_if(face->seconds, text);
+    lv_arc_set_angles(face->ring, 0, local.tm_sec * 6);
     snprintf(text, sizeof(text), "%d月%d日  周%s", local.tm_mon + 1, local.tm_mday,
              weekdays[local.tm_wday >= 0 && local.tm_wday < 7 ? local.tm_wday : 0]);
     app_ui_label_set_text_if(face->date, text);
@@ -54,19 +57,32 @@ static time_t _home_clock(home_face_t *face)
 
 static void _home_power(home_face_t *face, const power_service_snapshot_t *power)
 {
+    static const char *const levels[] =
+    {
+        LV_SYMBOL_BATTERY_EMPTY, LV_SYMBOL_BATTERY_1, LV_SYMBOL_BATTERY_2,
+        LV_SYMBOL_BATTERY_3, LV_SYMBOL_BATTERY_FULL,
+    };
     char text[24] = "--";
+    const char *icon = "";
     if (power != NULL && power->valid)
     {
-        if (power->info.battery_percent >= 0)
+        const int percent = power->info.battery_percent;
+        if (percent >= 0)
         {
-            snprintf(text, sizeof(text), "%d%%", power->info.battery_percent);
+            snprintf(text, sizeof(text), "%d%%", percent);
+            icon = levels[percent >= 90 ? 4 : (percent + 10) / 25];
         }
         else if (power->info.battery_voltage_mv > 0)
         {
             snprintf(text, sizeof(text), "%.1fV", power->info.battery_voltage_mv / 1000.0);
         }
+        if (power->info.is_charging)
+        {
+            icon = LV_SYMBOL_CHARGE;
+        }
     }
-    lv_obj_set_hidden(face->charge, power == NULL || !power->valid || !power->info.is_charging);
+    app_ui_label_set_text_if(face->charge, icon);
+    lv_obj_set_hidden(face->charge, !icon[0]);
     app_ui_label_set_text_if(face->battery, text);
 }
 
@@ -107,7 +123,7 @@ static void _home_event(event_bus_msg_id_t id, uint32_t subtype, const void *pay
 static void _home_mount(const app_manager_page_context_t *context)
 {
     home_page_state_t *state = context->state;
-    home_face_create(&state->face, app_manager_builtin_has_app(APP_MANAGER_ID_WEATHER));
+    home_face_create(&state->face);
 }
 
 static void _home_subscribe(event_bus_sub_handle_t *handle, event_bus_msg_id_t id,

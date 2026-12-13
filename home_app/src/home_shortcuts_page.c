@@ -91,18 +91,26 @@ static void _home_picker_row(lv_obj_t *list, home_choice_t *choice)
     lv_obj_remove_style_all(row);
     app_ui_click_only(row);
     lv_obj_set_size(row, LV_PCT(100), APP_UI_ROW_HEIGHT);
-    lv_obj_set_style_pad_hor(row, APP_UI_CARD_PAD, 0);
+    lv_obj_set_style_pad_left(row, 4, 0);
+    lv_obj_set_style_pad_right(row, APP_UI_CARD_PAD, 0);
+    lv_obj_set_style_pad_column(row, APP_UI_GAP_TIGHT, 0);
     lv_obj_set_style_radius(row, APP_UI_RADIUS_CONTROL, 0);
+    lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(row, lv_color_hex(APP_UI_COLOR_RAIN_TINT), LV_STATE_CHECKED);
+    lv_obj_set_style_border_width(row, 1, LV_STATE_CHECKED);
+    lv_obj_set_style_border_color(row, lv_color_hex(APP_UI_COLOR_RAIN), LV_STATE_CHECKED);
     lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_PRESSED);
     lv_obj_set_style_bg_color(row, lv_color_hex(APP_UI_COLOR_SURFACE_HI), LV_STATE_PRESSED);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_add_event_cb(row, _home_picker_toggle, LV_EVENT_CLICKED, choice);
     choice->row = row;
+    app_ui_image(row, choice->app->icon_id, LV_SYMBOL_IMAGE, 52);
     lv_obj_t *name = lv_label_create(row);
     choice->name = name;
     lv_obj_set_width(name, 0);
     lv_obj_set_flex_grow(name, 1);
+    lv_label_set_long_mode(name, LV_LABEL_LONG_WRAP);
     app_ui_make_passive(name, false);
     lv_obj_set_style_text_font(name, app_ui_font(APP_THEME_FONT_BODY), 0);
     lv_obj_set_style_text_color(name, lv_color_hex(APP_UI_COLOR_TEXT), 0);
@@ -134,6 +142,8 @@ static void _home_picker_mount(const app_manager_page_context_t *context)
     if (state->count != 0U)
     {
         lv_obj_t *list = app_ui_group_create(state->page.content);
+        lv_obj_set_style_bg_opa(list, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_pad_row(list, 4, 0);
         for (size_t index = 0; index < state->count; ++index)
         {
             home_choice_t *choice = &state->choices[index];

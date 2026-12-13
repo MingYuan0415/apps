@@ -45,14 +45,15 @@ drivers directly.
   page content through the existing page Flex layout; the component owns its
   styles because app_theme removes textarea/keyboard from the default theme
   mask.
-- `home_app/`: the local clock shows seconds, date and battery. Beneath the
-  clock, a 24-hour ruler marks the current local minute. A compact summary
-  shows temperature, conditions and location. Tap the summary for Weather, or use
-  “逐小时预报” in the footer when hourly forecasts are available. Cached or
-  expired readings carry a timestamp when known. Active weather warnings open
-  the alert list without hiding the summary. Timers
-  remain in the control center. “常用” opens a
-  two-column panel with up to four registry Apps. “编辑常用” opens the
+- `home_app/`: a 60-tick ring tracks seconds around the local time. When the
+  weather summary or alert needs more room, the seconds dial moves beside the
+  time. The top row shows the date and battery. Tap the date for Calendar or
+  the dial for Clock when those Apps are installed. Tap the weather summary for
+  conditions and location details, “逐小时” for available hourly forecasts,
+  or an active warning for the alert list. Cached or expired readings carry a
+  timestamp when known. Timers remain in the control center. The fixed footer
+  opens the full directory (“全部应用”) or a panel of up to four favorite Apps
+  (“常用”), two per row. “编辑常用” opens the
   selection list; an empty panel offers “添加常用应用”. Selection order follows
   `launcher_order`, and the default skips Weather. The HOME key opens the
   complete directory from the face and returns to the face from either subpage.
@@ -272,7 +273,7 @@ A plain `lv_image` draws at its original size, center-crops inside the object
 box and does not scale unless the caller applies `lv_image_set_scale`, so
 **the icon's artwork must fall inside the window the consumer actually
 draws**: App icons are drawn in a 64-unit design box and exported at 72 px,
-the shared launcher tile used by the Home quick panel gives 72 px and the
+the Home quick panel gives 72 px, the shortcut picker gives 52 px and the
 task switcher gives 56 px; all artwork must
 fall inside `x,y = 13..50` centered in the design box.
 `tests/resources/test_icon_fit.py` records every drawing window by semantic ID

@@ -104,7 +104,9 @@ static void _home_hours(home_face_t *face, const weather_service_snapshot_t *sna
             _home_deadline(next, last, now);
         }
     }
-    lv_obj_set_hidden(face->forecast, last == 0 || (now > 0 && last <= now));
+    const bool available = last > 0 && (now <= 0 || last > now);
+    lv_obj_set_hidden(face->forecast, !available);
+    lv_obj_set_hidden(face->weather_arrow, available);
 }
 
 static void _home_alert(home_face_t *face, const weather_service_snapshot_t *snapshot,
