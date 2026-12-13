@@ -3,6 +3,8 @@
 
 #include "weather_app_internal.h"
 
+#include "apps_weather_location.h"
+
 #include <stdio.h>
 #include <string.h>
 
@@ -33,6 +35,7 @@ typedef struct weather_root_state
     lv_obj_t *calm_label;
     lv_obj_t *metric_values[WEATHER_ROOT_METRIC_COUNT];
     const weather_service_snapshot_t *snapshot;
+    bool previous_location;
     event_bus_sub_handle_t subscription;
     int32_t last_temperature_tenths;
     bool has_temperature;
@@ -475,28 +478,13 @@ static void _weather_root_render_status(weather_root_state_t *state)
 static void _weather_root_render(weather_root_state_t *state)
 {
     _weather_root_render_status(state);
-    if (state->snapshot != NULL && state->snapshot->location.available &&
-            state->snapshot->location.city[0] != '\0')
+    char title[APPS_WEATHER_PLACE_BYTES] = "天气";
+    if (state->snapshot != NULL && state->snapshot->location.available)
     {
-        char title[WEATHER_SERVICE_CITY_BYTES + WEATHER_SERVICE_DISTRICT_BYTES +
-                   4U];
-        if (state->snapshot->location.district[0] != '\0')
-        {
-            (void)snprintf(title, sizeof(title), "%s·%s",
-                           state->snapshot->location.city,
-                           state->snapshot->location.district);
-        }
-        else
-        {
-            (void)snprintf(title, sizeof(title), "%s",
-                           state->snapshot->location.city);
-        }
-        app_ui_label_set_text_if(state->city_label, title);
+        apps_weather_location_format(title, sizeof(title), &state->snapshot->location,
+                                     state->previous_location);
     }
-    else
-    {
-        app_ui_label_set_text_if(state->city_label, "天气");
-    }
+    app_ui_label_set_text_if(state->city_label, title);
 
     const weather_mood_t mood = _weather_root_mood(state->snapshot);
     lv_obj_set_style_bg_color(state->hero, lv_color_hex(
@@ -531,7 +519,7 @@ static void _weather_root_render(weather_root_state_t *state)
         lv_label_set_text(state->condition_label,
                           snapshot->current.condition_text[0] != '\0' ?
                           snapshot->current.condition_text : "天气未知");
-        const weather_service_day_t *today = _weather_root_today(snapshot);
+        const weather_service_day_t *today = state->previous_location ? NULL : _weather_root_today(snapshot);
         if (today != NULL)
         {
             (void)snprintf(text, sizeof(text),
@@ -553,7 +541,7 @@ static void _weather_root_render(weather_root_state_t *state)
     }
     _weather_root_render_metrics(state);
 
-    const bool alerts_available = state->snapshot != NULL &&
+    const bool alerts_available = !state->previous_location && state->snapshot != NULL &&
                                   state->snapshot->alerts.meta.available;
     const bool alerts_expired = alerts_available &&
                                 state->snapshot->alerts.meta.expired;
@@ -627,7 +615,8 @@ static void _weather_root_render(weather_root_state_t *state)
 static void _weather_root_refresh_snapshot(weather_root_state_t *state)
 {
     weather_ui_release_snapshot(&state->snapshot);
-    (void)weather_service_snapshot_acquire(&state->snapshot);
+    state->previous_location = false;
+    (void)weather_service_display_acquire(&state->snapshot, &state->previous_location);
     _weather_root_render(state);
 }
 

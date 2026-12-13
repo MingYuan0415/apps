@@ -5,6 +5,8 @@
 #include "app_weather_ui.h"
 #include "weather_service.h"
 
+#include "apps_weather_location.h"
+
 #include <stdio.h>
 #include <string.h>
 
@@ -24,14 +26,13 @@ static void _home_deadline(time_t *next, int64_t boundary, time_t now)
     }
 }
 
-static void _home_current(home_face_t *face, const weather_service_snapshot_t *snapshot)
+static void _home_current(home_face_t *face, const weather_service_snapshot_t *snapshot, bool previous)
 {
     const bool present = snapshot != NULL && (snapshot->available_mask & WEATHER_SERVICE_DATA_CURRENT);
-    char place[WEATHER_SERVICE_CITY_BYTES + WEATHER_SERVICE_DISTRICT_BYTES + 4] = "";
-    if (snapshot != NULL && snapshot->location.city[0] != '\0')
+    char place[APPS_WEATHER_PLACE_BYTES] = "";
+    if (snapshot != NULL && snapshot->location.available)
     {
-        snprintf(place, sizeof(place), "%s%s%s", snapshot->location.city,
-                 snapshot->location.district[0] ? "·" : "", snapshot->location.district);
+        apps_weather_location_format(place, sizeof(place), &snapshot->location, previous);
     }
     app_ui_label_set_text_if(face->city, place);
     lv_obj_set_hidden(face->city, !place[0]);
@@ -44,7 +45,7 @@ static void _home_current(home_face_t *face, const weather_service_snapshot_t *s
         condition = reading->condition_text[0] ? reading->condition_text : "天气";
         snprintf(value, sizeof(value), reading->temperature_tenths_c % 10 ? "%.1f°" : "%.0f°",
                  reading->temperature_tenths_c / 10.0);
-        if (reading->meta.expired || reading->meta.stale)
+        if (previous || reading->meta.expired || reading->meta.stale)
         {
             const weather_service_time_t *updated = reading->meta.updated_at.epoch_seconds > 0 ?
                                                     &reading->meta.updated_at : &reading->observed_at;
@@ -139,15 +140,16 @@ static void _home_alert(home_face_t *face, const weather_service_snapshot_t *sna
 time_t home_weather_refresh(home_face_t *face, time_t now)
 {
     const weather_service_snapshot_t *snapshot = NULL;
-    const bool acquired = weather_service_snapshot_acquire(&snapshot) == ESP_OK && snapshot != NULL;
+    bool previous = false;
+    const bool acquired = weather_service_display_acquire(&snapshot, &previous) == ESP_OK && snapshot != NULL;
     if (!acquired)
     {
         snapshot = NULL;
     }
     time_t next = 0;
-    _home_current(face, snapshot);
-    _home_hours(face, snapshot, now, &next);
-    _home_alert(face, snapshot, now, &next);
+    _home_current(face, snapshot, previous);
+    _home_hours(face, previous ? NULL : snapshot, now, &next);
+    _home_alert(face, previous ? NULL : snapshot, now, &next);
     if (acquired)
     {
         weather_service_snapshot_release(snapshot);

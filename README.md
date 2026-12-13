@@ -168,6 +168,14 @@ drivers directly.
   SSID/password policy, and submits through
   `connectivity_manager_request_connect()`; the phone-side Setup provisioning
   flow remains unchanged.
+- The Bluetooth pairing action and the setup binding page asynchronously
+  enable Bluetooth, wait for readiness, then open a single pairing window.
+  Leaving cancels the pending action or closes its window. Bluetooth stays
+  enabled. Viewing ordinary settings preserves the switch state. Compare the
+  six digits on both screens before confirming.
+- Home and Weather show city and district, then the available locality or
+  region, then “当前位置”. A previous phone reading is marked “上次” and
+  supplies no alerts or forecasts.
 - `setup_app/`: a `HIDDEN` app, entered from the "连接向导" (connection
   wizard) row on the settings root page; it opens a time-limited BLE binding
   window, shows a six-digit Numeric Comparison and confirms it locally, and

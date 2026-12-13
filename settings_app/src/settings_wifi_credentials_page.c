@@ -179,8 +179,6 @@ static const char *_credentials_failure_text(
         return "Wi-Fi 不可用";
     case CONNECTIVITY_MANAGER_FAILURE_STORAGE:
         return "保存网络失败";
-    case CONNECTIVITY_MANAGER_FAILURE_CONFLICT:
-        return "网络操作冲突";
     case CONNECTIVITY_MANAGER_FAILURE_NONE:
     case CONNECTIVITY_MANAGER_FAILURE_INTERNAL:
     default:

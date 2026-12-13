@@ -16,6 +16,8 @@ typedef struct settings_bluetooth_state
     lv_obj_t *detail_label;
     lv_obj_t *action_group;
     lv_obj_t *pair_command;
+    apps_pair_window_t window;
+    lv_obj_t *instruction;
     lv_obj_t *pair_panel;
     lv_obj_t *ring_row;
     lv_obj_t *ring;
@@ -82,6 +84,7 @@ static const char *_bluetooth_status_text(
 static void _bluetooth_render(settings_bluetooth_state_t *state,
                               const device_link_service_status_t *status)
 {
+    const char *progress = apps_pair_window_observe(&state->window, status);
     const bool toggle_locked = !status->available || status->transitioning;
     const bool target = status->transitioning ?
                         status->desired_enabled : status->enabled;
@@ -134,6 +137,7 @@ static void _bluetooth_render(settings_bluetooth_state_t *state,
                               status->confirmation_token != 0U;
     const bool pairing = status->active && status->enabled;
 
+    lv_label_set_text(state->instruction, confirmation ? "核对手机上的数字后确认" : "在手机上选择此设备");
     if (confirmation)
     {
         char passkey[8];
@@ -144,7 +148,7 @@ static void _bluetooth_render(settings_bluetooth_state_t *state,
         lv_obj_set_hidden(state->passkey_label, false);
         lv_obj_set_hidden(state->ring_row, true);
         lv_obj_set_hidden(state->confirm_row, false);
-        app_ui_set_status_text(state->detail_label, "等待手机确认",
+        app_ui_set_status_text(state->detail_label, "请核对两端数字",
                                APP_UI_STATUS_ACCENT);
     }
     else
@@ -201,7 +205,13 @@ static void _bluetooth_render(settings_bluetooth_state_t *state,
         lv_obj_set_hidden(state->danger_group, !status->bound);
     }
 
-    if (status->enabled && !status->transitioning)
+    if (progress != NULL && !confirmation)
+    {
+        app_ui_set_status_text(state->detail_label, progress,
+                               state->window.phase == APPS_PAIR_FAILED ? APP_UI_STATUS_ERROR : APP_UI_STATUS_ACCENT);
+    }
+    if (status->available && !status->bound && !status->transitioning &&
+            state->window.phase != APPS_PAIR_OPENING)
     {
         lv_obj_remove_state(state->pair_command, LV_STATE_DISABLED);
     }
@@ -263,6 +273,7 @@ static void _bluetooth_enable_event(lv_event_t *event)
     }
     /* The service records the target and converges on its worker; the status
        event drives the transition and the policy error. */
+    (void)apps_pair_window_cancel(&state->window);
     const esp_err_t result = device_link_service_set_enabled(enable, 0U);
 
     _bluetooth_refresh(state);
@@ -275,13 +286,8 @@ static void _bluetooth_enable_event(lv_event_t *event)
 static void _bluetooth_pair_event(lv_event_t *event)
 {
     settings_bluetooth_state_t *state = lv_event_get_user_data(event);
-    const esp_err_t result = device_link_service_open_window();
+    apps_pair_window_begin(&state->window);
     _bluetooth_refresh(state);
-    if (result != ESP_OK)
-    {
-        app_ui_set_status_text(state->detail_label, "无法开启配对窗口",
-                               APP_UI_STATUS_ERROR);
-    }
 }
 
 static void _bluetooth_apply_confirmation(settings_bluetooth_state_t *state,
@@ -400,7 +406,7 @@ static void _bluetooth_mount(const app_manager_page_context_t *context)
     state->action_group = app_ui_group_create(state->page.content);
     state->pair_command = app_ui_group_add_command(
                               state->action_group, LV_SYMBOL_BLUETOOTH,
-                              "配对手机", "开启绑定窗口，用手机发起",
+                              "配对手机", "开启蓝牙，用手机发起配对",
                               _bluetooth_pair_event, state);
 
     /* The passkey panel is the page's single focal block: instruction, code,
@@ -424,7 +430,7 @@ static void _bluetooth_mount(const app_manager_page_context_t *context)
     lv_obj_t *instruction = lv_label_create(state->pair_panel);
     lv_obj_set_style_text_color(instruction, lv_color_hex(APP_UI_COLOR_MUTED), 0);
     lv_obj_set_style_text_font(instruction, app_ui_font(APP_THEME_FONT_SMALL), 0);
-    lv_label_set_text(instruction, "在手机上输入配对码");
+    state->instruction = instruction;
 
     state->passkey_label = lv_label_create(state->pair_panel);
     lv_obj_set_width(state->passkey_label, LV_PCT(100));
@@ -493,6 +499,7 @@ static void _bluetooth_resume(const app_manager_page_context_t *context)
 static esp_err_t _bluetooth_pause(const app_manager_page_context_t *context)
 {
     settings_bluetooth_state_t *state = context->state;
+    const esp_err_t close_result = apps_pair_window_cancel(&state->window);
     if (state->refresh_timer != NULL)
     {
         lv_timer_pause(state->refresh_timer);
@@ -509,7 +516,7 @@ static esp_err_t _bluetooth_pause(const app_manager_page_context_t *context)
             return result;
         }
     }
-    return ESP_OK;
+    return close_result;
 }
 
 static void _bluetooth_unmount(const app_manager_page_context_t *context)
@@ -525,6 +532,8 @@ static void _bluetooth_unmount(const app_manager_page_context_t *context)
         lv_timer_delete(state->refresh_timer);
         state->refresh_timer = NULL;
     }
+    (void)apps_pair_window_cancel(&state->window);
+    state->instruction = NULL;
     app_ui_page_destroy(&state->page);
     state->enable_switch = NULL;
     state->status_pill = NULL;

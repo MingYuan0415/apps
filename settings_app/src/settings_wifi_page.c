@@ -374,7 +374,6 @@ static const char *_wifi_failure_text(
     case CONNECTIVITY_MANAGER_FAILURE_STORAGE:
         return "保存失败";
     case CONNECTIVITY_MANAGER_FAILURE_NONE:
-    case CONNECTIVITY_MANAGER_FAILURE_CONFLICT:
     case CONNECTIVITY_MANAGER_FAILURE_INTERNAL:
     default:
         return "连接失败";

@@ -56,7 +56,8 @@ typedef struct setup_provisioning_state
     event_bus_sub_handle_t subscription;
     uint64_t device_link_generation;
     device_link_confirmation_token_t confirmation_token;
-    bool window_held;
+    apps_pair_window_t window;
+    lv_timer_t *pair_timer;
 } setup_provisioning_state_t;
 
 _Static_assert(sizeof(setup_root_state_t) <= APP_MANAGER_PAGE_STATE_BYTES,
@@ -721,6 +722,7 @@ static void _setup_provisioning_render(
     const device_link_service_status_t *status)
 {
     lv_label_set_text(state->device_label, "MT");
+    const char *progress = apps_pair_window_observe(&state->window, status);
     if (status->state == DEVICE_LINK_SERVICE_STATE_ERROR)
     {
         _setup_provisioning_scrub(state);
@@ -733,10 +735,11 @@ static void _setup_provisioning_render(
                                  LV_PART_INDICATOR);
         return;
     }
-    if (!status->active)
+    if (!status->active || progress != NULL)
     {
         _setup_provisioning_scrub(state);
-        lv_label_set_text(state->status_label, "绑定窗口已关闭");
+        lv_label_set_text(state->status_label, progress != NULL ? progress :
+                          (status->bound ? "已绑定手机" : "绑定窗口已关闭"));
         lv_label_set_text(state->remaining_label, "");
         lv_arc_set_angles(state->window_ring, 0, 0);
         lv_obj_set_style_arc_opa(state->window_ring, LV_OPA_TRANSP,
@@ -927,15 +930,12 @@ static esp_err_t _setup_provisioning_release_foreground(
 {
     esp_err_t result = ESP_OK;
 
-    if (state->window_held)
+    if (state->pair_timer != NULL)
     {
-        result = device_link_service_close_window();
-        if (result == ESP_OK || result == ESP_ERR_INVALID_STATE)
-        {
-            state->window_held = false;
-            result = ESP_OK;
-        }
+        lv_timer_delete(state->pair_timer);
+        state->pair_timer = NULL;
     }
+    result = apps_pair_window_cancel(&state->window);
     if (state->subscription != EVENT_BUS_SUB_HANDLE_INVALID)
     {
         const esp_err_t unsubscribe_result =
@@ -955,26 +955,37 @@ static esp_err_t _setup_provisioning_release_foreground(
     return result;
 }
 
+static void _setup_pair_poll(lv_timer_t *timer)
+{
+    setup_provisioning_state_t *state = lv_timer_get_user_data(timer);
+    device_link_service_status_t status;
+    if (device_link_service_get_status(&status) == ESP_OK &&
+            status.generation > state->device_link_generation)
+    {
+        state->device_link_generation = status.generation;
+        _setup_provisioning_render(state, &status);
+    }
+}
+
 static esp_err_t _setup_provisioning_resume(
     setup_provisioning_state_t *state)
 {
     device_link_service_status_t status;
-    esp_err_t result = device_link_service_open_window();
-
+    esp_err_t result = event_bus_subscribe(
+                           DEVICE_LINK_SERVICE_MSG,
+                           DEVICE_LINK_SERVICE_MSG_SUB_TYPE_STATUS,
+                           _setup_provisioning_event, state,
+                           EVENT_BUS_DISPATCH_UI, &state->subscription);
     if (result != ESP_OK)
     {
         goto fail;
     }
-    state->window_held = true;
-    result = event_bus_subscribe(
-                 DEVICE_LINK_SERVICE_MSG,
-                 DEVICE_LINK_SERVICE_MSG_SUB_TYPE_STATUS,
-                 _setup_provisioning_event, state,
-                 EVENT_BUS_DISPATCH_UI, &state->subscription);
-    if (result != ESP_OK)
+    state->pair_timer = app_ui_timer_create_passive(_setup_pair_poll, 1000U, state);
+    if (state->pair_timer != NULL)
     {
-        goto fail;
+        lv_timer_resume(state->pair_timer);
     }
+    apps_pair_window_begin(&state->window);
     result = device_link_service_get_status(&status);
     if (result != ESP_OK)
     {
