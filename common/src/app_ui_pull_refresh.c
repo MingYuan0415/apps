@@ -12,6 +12,10 @@
 static void _pull_translate(app_ui_pull_refresh_t *refresh, int32_t value)
 {
     refresh->offset = value;
+    if (refresh->hint != NULL)
+    {
+        lv_obj_set_hidden(refresh->hint, value <= 0);
+    }
     if (refresh->header != NULL)
     {
         lv_obj_set_style_translate_y(refresh->header, value, 0);
@@ -214,6 +218,7 @@ void app_ui_pull_refresh_attach(app_ui_pull_refresh_t *refresh,
         lv_obj_set_floating(hint, true);
         lv_obj_align(hint, LV_ALIGN_TOP_MID, 0, 0);
         app_ui_make_passive(hint, false);
+        lv_obj_set_hidden(hint, true);
         /* Behind the header and content so it stays occluded until pulled. */
         lv_obj_move_to_index(hint, 0);
 

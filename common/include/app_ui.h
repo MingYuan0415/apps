@@ -153,11 +153,12 @@ typedef struct app_ui_pull_refresh
 /**
  * @brief Enable whole-page pull-to-refresh on one page.
  *
- * Adds an occluded hint strip and stores the foreground gesture configuration.
- * A later RESUME uses app_ui_pull_refresh_resume() to install handlers. The
- * header and content translate downward as the user drags over the content
- * scroll owner, revealing the hint. Release past the threshold (about
- * 25 px of 56) fires on_refresh; the page then stays open at the hint until
+ * Adds a hint strip that stays hidden while the page is at rest and stores the
+ * foreground gesture configuration. A later RESUME uses
+ * app_ui_pull_refresh_resume() to install handlers. The header and content
+ * translate downward as the user drags over the content scroll owner, revealing
+ * the hint. Release past the threshold (about 25 px of 56) fires on_refresh; the
+ * page then stays open at the hint until
  * app_ui_pull_refresh_set_refreshing(refresh, false). A drag that starts on a
  * clickable row is left to the row / normal scrolling.
  *

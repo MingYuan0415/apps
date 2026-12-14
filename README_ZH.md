@@ -85,8 +85,8 @@ Setup 页的 Wi-Fi 卡片、绑定/断开/忘记/取消/完成/稍后等行图�
 （屏幕顶部 40 px，左右各留 76 px 给页头控件）之下，因此页头内容不得占用该顶部区域。
 
 下拉刷新在 MOUNT 由 `app_ui_pull_refresh_attach()` 配置，在 RESUME 由
-`app_ui_pull_refresh_resume()` 启用：在页顶放置一条被页头/内容遮挡的提示条，
-在 `content`（以及可点击的 root）上向下拖动时整页（页头 + 内容）随位移下移并逐步露出提示条，
+`app_ui_pull_refresh_resume()` 启用：在页顶放置一条静止时隐藏的提示条，
+在 `content`（以及可点击的 root）上向下拖动时整页（页头 + 内容）随位移下移并露出提示条，
 达阈值（约 25 px / 56 px）松手触发页面刷新回调并保持「正在刷新…」，页面经
 `app_ui_pull_refresh_set_refreshing(false)`（或 8 s 兜底）回弹。天气根页复用
 `weather_service_request_refresh()`，设置 Wi-Fi 页复用扫描请求；拖动起点落在可点击行上时

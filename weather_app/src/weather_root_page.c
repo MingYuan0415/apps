@@ -5,6 +5,8 @@
 #include "apps_weather_alerts.h"
 #include "apps_weather_location.h"
 #include "time_service.h"
+#include "weather_background.h"
+#include "weather_theme.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -16,6 +18,9 @@ typedef struct weather_root_state
 {
     app_ui_page_t page;
     app_ui_pull_refresh_t pull;
+    weather_background_t background;
+    weather_sky_selection_t sky;
+    lv_obj_t *place_card;
     lv_obj_t *place;
     lv_obj_t *summary;
     lv_obj_t *arrow;
@@ -29,6 +34,7 @@ typedef struct weather_root_state
     lv_obj_t *alert_title;
     lv_obj_t *alert_count;
     lv_obj_t *notice;
+    lv_obj_t *notice_text;
     lv_obj_t *hourly;
     lv_obj_t *hour_note;
     lv_obj_t *hours;
@@ -47,6 +53,7 @@ typedef struct weather_root_state
     int64_t next_hour;
     int64_t next_alert;
     bool previous_location;
+    bool sky_valid;
 } weather_root_state_t;
 
 _Static_assert(sizeof(weather_root_state_t) <= APP_MANAGER_PAGE_STATE_BYTES,
@@ -118,7 +125,6 @@ static lv_obj_t *_weather_root_link(lv_obj_t *parent, const char *title)
 static void _weather_root_create_summary(weather_root_state_t *state, lv_obj_t *parent)
 {
     state->summary = weather_ui_action(parent, LV_FLEX_FLOW_COLUMN, _weather_root_forecast, NULL);
-    lv_obj_set_style_bg_color(state->summary, lv_color_hex(WEATHER_COLOR_BACKGROUND), 0);
     lv_obj_set_style_pad_all(state->summary, 0, 0);
     lv_obj_set_style_pad_row(state->summary, 4, 0);
     lv_obj_t *row = _weather_root_row(state->summary);
@@ -144,6 +150,30 @@ static void _weather_root_create_summary(weather_root_state_t *state, lv_obj_t *
     state->range = weather_ui_caption(state->summary, "", WEATHER_COLOR_MUTED);
     lv_obj_set_width(state->range, LV_PCT(100));
     lv_obj_set_style_text_align(state->range, LV_TEXT_ALIGN_CENTER, 0);
+}
+
+static void _weather_root_style_card_pressed(lv_obj_t *card,
+        const weather_palette_t *palette)
+{
+    if (card == NULL || palette == NULL)
+    {
+        return;
+    }
+    lv_obj_set_style_bg_color(card, lv_color_hex(palette->panel_pressed),
+                              LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(card, LV_OPA_COVER, LV_STATE_PRESSED);
+}
+
+static void _weather_root_style_card(lv_obj_t *card, const weather_palette_t *palette)
+{
+    if (card == NULL || palette == NULL)
+    {
+        return;
+    }
+    lv_obj_set_style_radius(card, APP_UI_RADIUS_CARD, 0);
+    lv_obj_set_style_bg_color(card, lv_color_hex(palette->scrim), 0);
+    lv_obj_set_style_bg_opa(card, WEATHER_SKY_CARD_OPA, 0);
+    _weather_root_style_card_pressed(card, palette);
 }
 
 static lv_obj_t *_weather_root_metric(lv_obj_t *row, const char *name)
@@ -182,9 +212,14 @@ static void _weather_root_create_outlook(weather_root_state_t *state, lv_obj_t *
     state->humidity = _weather_root_metric(state->metrics, "湿度");
     state->rain = _weather_root_metric(state->metrics, "降水");
     state->wind = _weather_root_metric(state->metrics, "风速");
-    state->notice = weather_ui_caption(parent, "", WEATHER_COLOR_MUTED);
-    lv_obj_set_width(state->notice, LV_PCT(100));
-    lv_obj_set_style_text_align(state->notice, LV_TEXT_ALIGN_CENTER, 0);
+    state->notice = weather_ui_container(parent, LV_SIZE_CONTENT, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(state->notice, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_ver(state->notice, APP_UI_GAP_TIGHT, 0);
+    lv_obj_set_style_pad_hor(state->notice, APP_UI_GAP, 0);
+    state->notice_text = weather_ui_caption(state->notice, "", WEATHER_COLOR_MUTED);
+    lv_obj_set_width(state->notice_text, LV_PCT(100));
+    lv_obj_set_style_text_align(state->notice_text, LV_TEXT_ALIGN_CENTER, 0);
 }
 
 static void _weather_root_status(weather_root_state_t *state, const weather_service_current_t *current)
@@ -251,9 +286,54 @@ static void _weather_root_status(weather_root_state_t *state, const weather_serv
     lv_label_set_text(state->empty, hint);
 }
 
+static void _weather_root_sky_update(weather_root_state_t *state, const weather_service_current_t *current)
+{
+    struct tm local = {0};
+    const bool local_time_valid = time_service_get_local(&local) == ESP_OK;
+    const int local_hour = local_time_valid ? local.tm_hour : 0;
+    weather_sky_selection_t selection;
+    weather_theme_resolve(current != NULL ? current->condition_code : 0U,
+                          current != NULL, state->previous_location,
+                          current != NULL && (current->meta.stale || current->meta.expired),
+                          local_hour, local_time_valid, &selection);
+    if (state->sky_valid && memcmp(&selection, &state->sky, sizeof(selection)) == 0)
+    {
+        return;
+    }
+    state->sky = selection;
+    state->sky_valid = true;
+    const weather_palette_t *palette = weather_theme_palette(selection.family, selection.phase);
+    weather_background_apply(&state->background, &selection);
+
+    lv_obj_set_style_bg_color(state->page.header, lv_color_hex(palette->scrim), 0);
+    lv_obj_set_style_bg_opa(state->page.header, WEATHER_SKY_HEADER_OPA, 0);
+    lv_obj_set_style_bg_color(state->summary, lv_color_hex(palette->scrim), 0);
+    lv_obj_set_style_bg_opa(state->summary, WEATHER_SKY_SUMMARY_OPA, 0);
+    lv_obj_set_style_bg_color(state->summary, lv_color_hex(palette->panel_pressed),
+                              LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(state->summary, WEATHER_SKY_SUMMARY_PRESSED_OPA,
+                            LV_STATE_PRESSED);
+    _weather_root_style_card_pressed(state->alert, palette);
+    _weather_root_style_card(state->hourly, palette);
+    _weather_root_style_card(state->daily, palette);
+    _weather_root_style_card(state->metrics, palette);
+    _weather_root_style_card(state->wifi, palette);
+    _weather_root_style_card(state->notice, palette);
+    _weather_root_style_card(state->place_card, palette);
+
+    lv_obj_set_style_text_color(state->temperature, lv_color_hex(palette->hero_ink), 0);
+    lv_obj_set_style_text_color(state->condition, lv_color_hex(palette->hero_ink), 0);
+    lv_obj_set_style_text_color(state->range, lv_color_hex(palette->sky_soft_ink), 0);
+    lv_obj_set_style_text_color(state->arrow, lv_color_hex(palette->sky_soft_ink), 0);
+    lv_obj_set_style_text_color(state->fallback, lv_color_hex(palette->sky_soft_ink), 0);
+    lv_obj_set_style_text_color(state->place, lv_color_hex(palette->sky_soft_ink), 0);
+    lv_obj_set_style_text_color(state->empty, lv_color_hex(palette->sky_soft_ink), 0);
+}
+
 static void _weather_root_current(weather_root_state_t *state, const weather_service_current_t *current,
                                   const weather_service_daily_t *daily)
 {
+    _weather_root_sky_update(state, current);
     _weather_root_status(state, current);
     const bool interactive = current != NULL && !state->previous_location;
     lv_obj_set_clickable(state->summary, interactive);
@@ -303,6 +383,7 @@ static void _weather_root_current(weather_root_state_t *state, const weather_ser
 
 static void _weather_root_warnings(weather_root_state_t *state, const weather_service_alerts_t *alerts)
 {
+    const weather_palette_t *palette = weather_theme_palette(state->sky.family, state->sky.phase);
     state->next_alert = 0;
     const bool present = alerts != NULL && alerts->count > 0U;
     lv_obj_set_hidden(state->alert, !present);
@@ -315,7 +396,8 @@ static void _weather_root_warnings(weather_root_state_t *state, const weather_se
         state->next_alert = summary.next_change;
         lv_obj_set_hidden(state->alert_icon, !active);
         lv_obj_set_style_bg_color(state->alert, lv_color_hex(active ? APP_UI_COLOR_WARNING_TINT :
-                WEATHER_COLOR_SURFACE), 0);
+                palette->scrim), 0);
+        lv_obj_set_style_bg_opa(state->alert, active ? LV_OPA_COVER : WEATHER_SKY_CARD_OPA, 0);
         lv_obj_set_style_text_color(state->alert_count, lv_color_hex(active ? WEATHER_COLOR_WARNING :
                 WEATHER_COLOR_MUTED), 0);
         lv_label_set_text(state->alert_title, active ? summary.title : "预警记录");
@@ -330,7 +412,7 @@ static void _weather_root_warnings(weather_root_state_t *state, const weather_se
         message = alerts->meta.expired ? "预警数据已过期" :
                   alerts->meta.stale ? "预警数据来自缓存" : "当前无气象预警";
     }
-    app_ui_set_status_text(state->notice, message, alerts != NULL &&
+    app_ui_set_status_text(state->notice_text, message, alerts != NULL &&
                            (alerts->meta.expired || alerts->meta.stale) ?
                            APP_UI_STATUS_WARNING : APP_UI_STATUS_NEUTRAL);
 }
@@ -397,7 +479,14 @@ static void _weather_root_hours(weather_root_state_t *state, const weather_servi
 static void _weather_root_preview_tick(lv_timer_t *timer)
 {
     weather_root_state_t *state = lv_timer_get_user_data(timer);
-    if (state->snapshot == NULL || state->previous_location)
+    if (state->snapshot == NULL)
+    {
+        return;
+    }
+    const weather_service_current_t *current = state->snapshot->current.meta.available ?
+        &state->snapshot->current : NULL;
+    _weather_root_sky_update(state, current);
+    if (state->previous_location)
     {
         return;
     }
@@ -435,7 +524,7 @@ static void _weather_root_render(weather_root_state_t *state)
     const int32_t width = lv_obj_get_content_width(state->page.title);
     const bool long_place = width > 0 && size.x > width;
     app_ui_page_set_title(&state->page, long_place ? "天气" : place);
-    lv_obj_set_hidden(state->place, !long_place);
+    lv_obj_set_hidden(state->place_card, !long_place);
     lv_label_set_text(state->place, long_place ? place : "");
     const weather_service_current_t *current = snapshot != NULL && snapshot->current.meta.available ?
         &snapshot->current : NULL;
@@ -517,8 +606,16 @@ static void _weather_root_mount(const app_manager_page_context_t *context)
     lv_obj_t *parent = state->page.content;
     lv_obj_set_style_pad_row(parent, APP_UI_GAP_TIGHT, 0);
     lv_obj_set_style_pad_top(parent, 0, 0);
-    state->place = weather_ui_caption(parent, "", WEATHER_COLOR_MUTED);
+    state->place_card = weather_ui_container(parent, LV_SIZE_CONTENT,
+        LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(state->place_card, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_ver(state->place_card, APP_UI_GAP_TIGHT, 0);
+    lv_obj_set_style_pad_hor(state->place_card, APP_UI_GAP, 0);
+    state->place = weather_ui_caption(state->place_card, "",
+                                      WEATHER_COLOR_MUTED);
     lv_obj_set_width(state->place, LV_PCT(100));
+    lv_obj_set_hidden(state->place_card, true);
     _weather_root_create_summary(state, parent);
     state->empty = weather_ui_caption(parent, "", WEATHER_COLOR_MUTED);
     lv_obj_set_width(state->empty, LV_PCT(100));
@@ -527,6 +624,15 @@ static void _weather_root_mount(const app_manager_page_context_t *context)
                                           "Wi-Fi 设置", NULL, _weather_root_wifi, NULL);
     _weather_root_create_outlook(state, parent);
     app_ui_pull_refresh_attach(&state->pull, &state->page, _weather_root_request_refresh, state);
+    weather_background_create(&state->background, state->page.root);
+    if (state->background.root != NULL)
+    {
+        lv_obj_move_to_index(state->background.root, 0);
+    }
+    lv_obj_set_style_bg_opa(state->page.root, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_bg_opa(state->page.content, LV_OPA_TRANSP, 0);
+    state->sky_valid = false;
+    _weather_root_sky_update(state, NULL);
     state->preview_timer = app_ui_timer_create_passive(_weather_root_preview_tick, 1000U, state);
 }
 
@@ -576,6 +682,7 @@ static void _weather_root_unmount(const app_manager_page_context_t *context)
     }
     app_ui_pull_refresh_detach(&state->pull);
     weather_ui_release_snapshot(&state->snapshot);
+    weather_background_destroy(&state->background);
     app_ui_page_destroy(&state->page);
     *state = (weather_root_state_t)
     {

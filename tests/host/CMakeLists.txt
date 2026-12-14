@@ -286,6 +286,21 @@ target_link_options(weather_icon_test PRIVATE
 
 add_apps_host_test(weather_icon_test weather_icon_test)
 
+add_executable(weather_theme_test
+    weather_theme_test.c
+    ../../weather_app/src/weather_theme.c
+)
+
+target_include_directories(weather_theme_test PRIVATE
+    ../../weather_app/src
+    ../../../app_manager/app_theme/include
+)
+
+configure_apps_host_target(weather_theme_test)
+target_link_libraries(weather_theme_test PRIVATE m)
+
+add_apps_host_test(weather_theme_test weather_theme_test)
+
 add_executable(weather_alerts_test weather_alerts_test.c)
 target_include_directories(weather_alerts_test PRIVATE
     include

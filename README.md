@@ -311,10 +311,10 @@ both corners for page controls), so page-header content must not occupy that
 top region.
 
 Pull-to-refresh is configured by `app_ui_pull_refresh_attach()` in MOUNT and
-enabled by `app_ui_pull_refresh_resume()` in RESUME: a hint bar covered by the
-page header/content is placed at the page top; dragging down on `content`
-(and on a clickable root) moves the whole page (header + content)
-down with the displacement and progressively reveals the hint bar; releasing
+enabled by `app_ui_pull_refresh_resume()` in RESUME: a hint bar that stays
+hidden while the page is at rest is placed at the page top; dragging down on
+`content` (and on a clickable root) moves the whole page (header + content)
+down with the displacement and reveals the hint bar; releasing
 past the threshold (about 25 px / 56 px) fires the page refresh callback and
 keeps "正在刷新…" (refreshing) until the page springs back via
 `app_ui_pull_refresh_set_refreshing(false)` (or the 8 s fallback). The weather

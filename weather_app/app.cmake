@@ -4,6 +4,8 @@ set(MT_APP_HIDDEN FALSE)
 set(MT_APP_SOURCES
     src/weather_app.c
     src/weather_ui.c
+    src/weather_theme.c
+    src/weather_background.c
     src/weather_root_page.c
     src/weather_forecast_page.c
     src/weather_alert_pages.c
