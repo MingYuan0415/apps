@@ -8,7 +8,11 @@
 #include "app_weather_ui.h"
 
 #define HOME_DIAL_FULL 216
-#define HOME_DIAL_COMPACT 192
+/* Font steps for the centred dial: 64 px at 216+, 56 px down to 180, and
+ * 36 px down to 144. Below 144 even the 36 px line cannot clear the ticks, so
+ * the seconds dial moves beside the time. */
+#define HOME_DIAL_HUGE 180
+#define HOME_DIAL_MIN 144
 #define HOME_SECONDS_DIAL 92
 
 static lv_obj_t *_home_label(lv_obj_t *parent, const char *text,
@@ -129,10 +133,12 @@ static void _home_fit_dial(lv_event_t *event)
     lv_obj_t *stage = lv_event_get_target_obj(event);
     const int32_t width = lv_obj_get_width(stage);
     const int32_t height = lv_obj_get_height(stage);
-    const bool side = height < HOME_DIAL_COMPACT;
+    const bool side = height < HOME_DIAL_MIN;
     const int32_t diameter = side ? HOME_SECONDS_DIAL : (width < height ? width : height);
     const app_theme_font_id_t role = side || diameter >= HOME_DIAL_FULL ?
-                                     APP_THEME_FONT_TITLE : APP_THEME_FONT_HUGE;
+                                     APP_THEME_FONT_TITLE :
+                                     (diameter >= HOME_DIAL_HUGE ? APP_THEME_FONT_HUGE :
+                                      APP_THEME_FONT_BIGL);
     lv_obj_set_size(face->ring, diameter, diameter);
     lv_obj_align(face->ring, side ? LV_ALIGN_RIGHT_MID : LV_ALIGN_CENTER, 0, 0);
     lv_obj_set_style_text_font(face->time, app_ui_font(role), 0);
@@ -152,6 +158,7 @@ static void _home_dial(home_face_t *face, lv_obj_t *root)
     lv_obj_set_size(stage, LV_PCT(100), 0);
     lv_obj_set_flex_grow(stage, 1);
     face->ring = app_ui_ring_create(stage, HOME_DIAL_FULL, 5, APP_UI_COLOR_TRACK);
+    face->ring_angle = -1;
     lv_obj_set_style_arc_color(face->ring, lv_color_hex(APP_UI_COLOR_SUN), LV_PART_INDICATOR);
     lv_obj_set_style_pad_all(face->ring, 0, 0);
     lv_obj_t *ticks = lv_scale_create(face->ring);

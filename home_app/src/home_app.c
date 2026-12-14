@@ -26,6 +26,88 @@ typedef struct home_page_state
 _Static_assert(sizeof(home_page_state_t) <= APP_MANAGER_PAGE_STATE_BYTES,
                "Home face exceeds the page arena slot");
 
+#define HOME_RING_ANIM_MS 250
+/* A forward jump beyond ten seconds means a clock correction, not a tick. */
+#define HOME_RING_MAX_STEP 60
+
+static void _home_ring_apply(void *var, int32_t value)
+{
+    home_face_t *face = var;
+    face->ring_angle = value % 360;
+    lv_arc_set_angles(face->ring, 0, (lv_value_precise_t)face->ring_angle);
+}
+
+static void _home_ring_drain_apply(void *var, int32_t value)
+{
+    home_face_t *face = var;
+    lv_arc_set_angles(face->ring, 0, (lv_value_precise_t)value);
+}
+
+static void _home_ring_snap(home_face_t *face, int32_t angle)
+{
+    (void)lv_anim_delete(face, NULL);
+    face->ring_angle = angle;
+    lv_arc_set_angles(face->ring, 0, (lv_value_precise_t)angle);
+}
+
+static void _home_ring_clear(home_face_t *face)
+{
+    (void)lv_anim_delete(face, NULL);
+    face->ring_angle = -1;
+    lv_arc_set_angles(face->ring, 0, 0);
+}
+
+static void _home_ring_drain(home_face_t *face)
+{
+    (void)lv_anim_delete(face, NULL);
+    const int32_t from = face->ring_angle;
+    /* The logical second is already zero, so a same-second refresh leaves the
+     * drain alone instead of snapping it away. */
+    face->ring_angle = 0;
+    lv_anim_t animation;
+    lv_anim_init(&animation);
+    lv_anim_set_var(&animation, face);
+    lv_anim_set_values(&animation, from, 0);
+    lv_anim_set_duration(&animation, HOME_RING_ANIM_MS);
+    lv_anim_set_path_cb(&animation, lv_anim_path_linear);
+    lv_anim_set_exec_cb(&animation, _home_ring_drain_apply);
+    (void)lv_anim_start(&animation);
+}
+
+static void _home_ring_advance(home_face_t *face, int second)
+{
+    const int32_t target = second * 6;
+    if (face->ring_angle < 0)
+    {
+        _home_ring_snap(face, target);
+        return;
+    }
+    const int32_t step = (target - face->ring_angle + 360) % 360;
+    if (step == 0)
+    {
+        return;
+    }
+    if (step > HOME_RING_MAX_STEP)
+    {
+        _home_ring_snap(face, target);
+        return;
+    }
+    if (target == 0)
+    {
+        _home_ring_drain(face);
+        return;
+    }
+    (void)lv_anim_delete(face, NULL);
+    lv_anim_t animation;
+    lv_anim_init(&animation);
+    lv_anim_set_var(&animation, face);
+    lv_anim_set_values(&animation, face->ring_angle, face->ring_angle + step);
+    lv_anim_set_duration(&animation, HOME_RING_ANIM_MS);
+    lv_anim_set_path_cb(&animation, lv_anim_path_linear);
+    lv_anim_set_exec_cb(&animation, _home_ring_apply);
+    (void)lv_anim_start(&animation);
+}
+
 static time_t _home_clock(home_face_t *face)
 {
     static const char *const weekdays[] = {"日", "一", "二", "三", "四", "五", "六"};
@@ -34,7 +116,7 @@ static time_t _home_clock(home_face_t *face)
     {
         app_ui_label_set_text_if(face->time, "--:--");
         app_ui_label_set_text_if(face->seconds, "--");
-        lv_arc_set_angles(face->ring, 0, 0);
+        _home_ring_clear(face);
         app_ui_label_set_text_if(face->date, "日期未知");
         app_ui_label_set_text_if(face->quality, "时间不可用");
         lv_obj_set_hidden(face->quality, false);
@@ -45,7 +127,7 @@ static time_t _home_clock(home_face_t *face)
     app_ui_label_set_text_if(face->time, text);
     strftime(text, sizeof(text), "%S", &local);
     app_ui_label_set_text_if(face->seconds, text);
-    lv_arc_set_angles(face->ring, 0, local.tm_sec * 6);
+    _home_ring_advance(face, local.tm_sec);
     snprintf(text, sizeof(text), "%d月%d日  周%s", local.tm_mon + 1, local.tm_mday,
              weekdays[local.tm_wday >= 0 && local.tm_wday < 7 ? local.tm_wday : 0]);
     app_ui_label_set_text_if(face->date, text);
@@ -162,6 +244,8 @@ static void _home_resume(const app_manager_page_context_t *context)
 static esp_err_t _home_pause(const app_manager_page_context_t *context)
 {
     home_page_state_t *state = context->state;
+    (void)lv_anim_delete(&state->face, NULL);
+    state->face.ring_angle = -1;
     if (state->tick != NULL)
     {
         lv_timer_delete(state->tick);
@@ -191,6 +275,7 @@ static esp_err_t _home_pause(const app_manager_page_context_t *context)
 static void _home_unmount(const app_manager_page_context_t *context)
 {
     home_page_state_t *state = context->state;
+    (void)lv_anim_delete(&state->face, NULL);
     app_ui_page_destroy(&state->face.page);
     memset(&state->face, 0, sizeof(state->face));
 }

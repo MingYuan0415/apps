@@ -18,6 +18,7 @@ typedef struct home_face
     lv_obj_t *time;
     lv_obj_t *seconds;
     lv_obj_t *ring;
+    int32_t ring_angle; /**< Second-ring end angle in degrees; -1 before sync, 0 once a minute drain starts. */
     lv_obj_t *quality;
     lv_obj_t *weather;
     lv_obj_t *city;
