@@ -171,7 +171,22 @@ drivers directly.
   SSID/password entry uses `app_ui_ime`, validates the connectivity-manager
   SSID/password policy, and submits through
   `connectivity_manager_request_connect()`; the phone-side Setup provisioning
-  flow remains unchanged.
+  flow remains unchanged. The active IPv4 link, nearby networks and other
+  saved networks are grouped without repeating an SSID/security pair. Saved
+  rows offer direct connection, password replacement for personal networks
+  and confirmed removal. Clearing every entry has a separate confirmation.
+  Both Wi-Fi pages distinguish unsaved link credentials from a failed default
+  network or switch update. The network list keeps the unsaved-link warning
+  until the matching credentials are saved or the link is lost.
+  The page distinguishes retry and shutdown countdowns. A failed scan labels
+  retained results as the previous scan. Switch, connection or removal, and
+  scan requests have UI wait limits of 15, 30 and 40 seconds respectively.
+  The credential page subscribes while foregrounded, matches terminal events
+  by operation ID and polls every 500 ms as a fallback. It rejects a new
+  connection if the result subscription is unavailable.
+  A replacement target immediately clears the old password. If the cancellation
+  queue is full, the page retries on the timer and waits for admission or the
+  old operation's terminal before allowing a new connection.
 - The Bluetooth pairing action and the setup binding page asynchronously
   enable Bluetooth, wait for readiness, then open a single pairing window.
   Leaving cancels the pending action or closes its window. Bluetooth stays
@@ -187,6 +202,9 @@ drivers directly.
   networks; network selection and password entry happen on the phone side, and
   the device only shows the six-digit Numeric Comparison and confirms it
   locally.
+  External operation terminals refresh the current network snapshot. Only
+  the matching operation ID completes a local request; a late completion
+  cannot replace newer link facts.
 - `weather_app/`: tap the observation, the next four available hours or the
   weekly range to open the corresponding forecast tab. The hourly preview
   shows the highest precipitation probability among the displayed hours.

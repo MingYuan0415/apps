@@ -1,43 +1,29 @@
 #ifndef __SETTINGS_WIFI_SETTLE_H__
 #define __SETTINGS_WIFI_SETTLE_H__
 
-#include <stdbool.h>
+#include "connectivity_manager.h"
 
-/** @brief Outcome of one asynchronous Wi-Fi switch request. */
-typedef enum settings_wifi_settle_result
+/** @brief Indices for the two disjoint network sections. */
+typedef struct settings_wifi_list
 {
-    SETTINGS_WIFI_SETTLE_NONE = 0, /**< No request is pending. */
-    SETTINGS_WIFI_SETTLE_WAIT,     /**< Keep waiting for its terminal. */
-    SETTINGS_WIFI_SETTLE_APPLIED,  /**< Terminal reported success. */
-    SETTINGS_WIFI_SETTLE_FAILED,   /**< Terminal reported a failure. */
-    SETTINGS_WIFI_SETTLE_TIMEOUT,  /**< The UI deadline expired. */
-} settings_wifi_settle_result_t;
+    uint8_t nearby;
+    uint8_t remaining;
+    uint8_t saved_index[CONNECTIVITY_MANAGER_MAX_SCAN_RECORDS];
+    uint8_t connected_index;
+} settings_wifi_list_t;
 
-/**
- * @brief Decide how the pending switch request settles this refresh.
- *
- * The terminal is authoritative: a successful terminal means the switch was
- * applied even when the manager ends at IDLE (no saved network) rather than
- * IP_READY. The UI deadline only covers a terminal that never arrives.
- *
- * @param pending is true while a request is waiting for its terminal.
- * @param terminal_matches is true when the snapshot carries that request's
- *        terminal.
- * @param terminal_ok is true when the terminal result is ESP_OK.
- * @param deadline_reached is true once the UI deadline has elapsed.
- */
-settings_wifi_settle_result_t settings_wifi_settle_result(
-    bool pending, bool terminal_matches, bool terminal_ok,
-    bool deadline_reached);
+/** @brief Return the shared settings summary for a manager snapshot. */
+const char *settings_wifi_summary(const connectivity_manager_status_snapshot_t *status);
 
-/**
- * @brief Whether the page should explain an automatic radio power-off.
- *
- * @param radio_idle_timeout is the manager's no-profile timeout flag.
- * @param wifi_enabled is the current policy bit.
- * @param pending is true while a switch request is in flight.
- */
-bool settings_wifi_idle_timeout_notice(bool radio_idle_timeout,
-                                       bool wifi_enabled, bool pending);
+/** @brief Return a recoverable connection failure description. */
+const char *settings_wifi_failure(connectivity_manager_failure_t failure);
+const char *settings_wifi_link_warning(const connectivity_manager_status_snapshot_t *status,
+                                       bool connection_terminal);
 
-#endif /* __SETTINGS_WIFI_SETTLE_H__ */
+/** @brief Match by SSID and security without trusting old scan saved flags. */
+settings_wifi_list_t settings_wifi_merge(const connectivity_manager_scan_snapshot_t *scan,
+        const connectivity_manager_profile_snapshot_t *profiles,
+        const char *connected,
+        connectivity_manager_security_t security);
+
+#endif

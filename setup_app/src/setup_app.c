@@ -347,6 +347,13 @@ static void _setup_root_render(setup_root_state_t *state)
         {
             _setup_set_status(state, "操作已取消", status->ssid);
         }
+        else if (state->completed_operation == SETUP_WIFI_OPERATION_RECONNECT &&
+                 status->state == CONNECTIVITY_MANAGER_STATE_IP_READY &&
+                 status->failure == CONNECTIVITY_MANAGER_FAILURE_STORAGE)
+        {
+            _setup_set_status(state, status->profile_persisted ? "已连接，但设置未保存" :
+                              "已连接，但未保存", status->connected_ssid);
+        }
         else if (state->completed_result != ESP_OK)
         {
             _setup_set_status(state, "网络操作失败",
@@ -360,7 +367,8 @@ static void _setup_root_render(setup_root_state_t *state)
                 _setup_set_status(state, "已断开连接", status->ssid);
                 break;
             case SETUP_WIFI_OPERATION_RECONNECT:
-                _setup_set_status(state, "已连接", status->ssid);
+                _setup_set_status(state, status->profile_persisted ? "已连接" : "已连接，但未保存",
+                                  status->connected_ssid);
                 break;
             case SETUP_WIFI_OPERATION_FORGET:
                 _setup_set_status(state, "已忘记网络", "");
@@ -392,17 +400,16 @@ static void _setup_root_render(setup_root_state_t *state)
                               _setup_failure_detail(status->failure));
             break;
         case CONNECTIVITY_MANAGER_STATE_CONNECTING:
-            _setup_set_status(state, "正在连接", status->ssid);
+            _setup_set_status(state, "正在连接", status->attempt_ssid);
             break;
         case CONNECTIVITY_MANAGER_STATE_WAITING_IP:
-            _setup_set_status(state, "正在获取地址", status->ssid);
+            _setup_set_status(state, "正在获取地址", status->attempt_ssid);
             break;
         case CONNECTIVITY_MANAGER_STATE_IP_READY:
             _setup_set_status(state,
                               status->profile_persisted ? "已连接" :
                               "已连接，但未保存",
-                              status->profile_persisted ? status->ssid :
-                              _setup_failure_detail(status->failure));
+                              status->connected_ssid);
             break;
         case CONNECTIVITY_MANAGER_STATE_RETRY_WAIT:
             _setup_set_status(state, "正在重试连接", status->ssid);
@@ -503,9 +510,13 @@ static void _setup_wifi_status(
     void *user_data)
 {
     setup_root_state_t *state = user_data;
-    state->connectivity = *snapshot;
-    state->connectivity_valid = true;
-    if (scope == SETUP_WIFI_STATUS_OPERATION && snapshot->operation_complete)
+    const bool current = !state->connectivity_valid || snapshot->generation >= state->connectivity.generation;
+    if (current)
+    {
+        state->connectivity = *snapshot;
+        state->connectivity_valid = true;
+    }
+    if (current && scope == SETUP_WIFI_STATUS_OPERATION && snapshot->operation_complete)
     {
         state->completed_operation = operation_kind;
         state->completed_result = snapshot->last_error;

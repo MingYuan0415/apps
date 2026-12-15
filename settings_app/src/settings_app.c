@@ -2,6 +2,7 @@
 #include "mt_log.h"
 
 #include "settings_app_internal.h"
+#include "settings_wifi_settle.h"
 #include "audio_service.h"
 #include "file_service.h"
 #include "settings_factory_reset_page.h"
@@ -132,35 +133,27 @@ static void _settings_root_render(settings_root_state_t *state)
         settings_ui_meter_set(state->sound.meter, volume);
     }
 
-    const char *wifi = "未连接";
     app_ui_status_t wifi_status = APP_UI_STATUS_NEUTRAL;
-    connectivity_manager_status_snapshot_t wifi_snapshot;
+    connectivity_manager_status_snapshot_t wifi_snapshot = {0};
     if (connectivity_manager_get_status(&wifi_snapshot) != ESP_OK || !wifi_snapshot.available)
     {
-        wifi = "不可用";
         wifi_status = APP_UI_STATUS_ERROR;
     }
-    else if (wifi_snapshot.manual_hold || !wifi_snapshot.wifi_enabled)
+    else if (wifi_snapshot.state == CONNECTIVITY_MANAGER_STATE_IP_READY &&
+             wifi_snapshot.ipv4_address != 0U)
     {
-        wifi = "已关闭";
-    }
-    else if (wifi_snapshot.state == CONNECTIVITY_MANAGER_STATE_IP_READY)
-    {
-        wifi = "已连接";
         wifi_status = APP_UI_STATUS_SUCCESS;
     }
     else if (wifi_snapshot.state == CONNECTIVITY_MANAGER_STATE_CONNECTING ||
              wifi_snapshot.state == CONNECTIVITY_MANAGER_STATE_WAITING_IP)
     {
-        wifi = "连接中";
         wifi_status = APP_UI_STATUS_ACCENT;
     }
     else if (wifi_snapshot.failure != CONNECTIVITY_MANAGER_FAILURE_NONE)
     {
-        wifi = "连接失败";
         wifi_status = APP_UI_STATUS_WARNING;
     }
-    _settings_root_status(state->wifi, wifi, wifi_status);
+    _settings_root_status(state->wifi, settings_wifi_summary(&wifi_snapshot), wifi_status);
 
     const char *bt = "不可用";
     app_ui_status_t bt_status = APP_UI_STATUS_ERROR;

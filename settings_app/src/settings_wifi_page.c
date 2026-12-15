@@ -1,143 +1,453 @@
 #define DBG_TAG "settings_wifi"
-
-/* The worker applies toggle requests asynchronously; the switches hold the
- * user's intent until the snapshot catches up, and a wall-clock deadline
- * (not refresh ticks) bounds the wait. */
-#define SETTINGS_WIFI_PENDING_MS 3000U
 #include "mt_log.h"
 
 #include "settings_app_internal.h"
-#include "settings_wifi_settle.h"
 #include "settings_wifi_credentials.h"
+#include "settings_wifi_settle.h"
+
+#define WIFI_POWER_WAIT_MS 15000U
+#define WIFI_SCAN_WAIT_MS 40000U
+#define WIFI_NOTICE_MS 4000U
+
+typedef enum
+{
+    WIFI_ACTION_NONE,
+    WIFI_ACTION_POWER_ON,
+    WIFI_ACTION_POWER_OFF,
+    WIFI_ACTION_CONNECT,
+    WIFI_ACTION_FORGET,
+    WIFI_ACTION_CLEAR,
+} settings_wifi_action_t;
 
 typedef struct settings_wifi_state
 {
     app_ui_page_t page;
     lv_obj_t *online_switch;
     lv_obj_t *status_value;
-    lv_obj_t *ssid_value;
-    lv_obj_t *ip_value;
-    lv_obj_t *attempt_value;
-    lv_obj_t *attempt_row;
-    lv_obj_t *attempt_network;
-    lv_obj_t *attempt_network_row;
-    lv_obj_t *forget_group;
-    lv_obj_t *forget_action;
-    lv_obj_t *forget_status;
+    lv_obj_t *attempt_name;
+    lv_obj_t *attempt_progress;
+    lv_obj_t *notice;
+    lv_obj_t *current;
+    lv_obj_t *nearby;
     lv_obj_t *scan_hint;
     lv_obj_t *scan_list;
     lv_obj_t *saved_list;
-    lv_obj_t *confirm_sheet;
-    lv_timer_t *refresh_timer;
+    lv_obj_t *forget_group;
+    lv_obj_t *sheet;
+    lv_timer_t *timer;
+    event_bus_sub_handle_t subscription;
     connectivity_manager_scan_snapshot_t scan;
     connectivity_manager_profile_snapshot_t profiles;
-    uint64_t rendered_scan_generation;
-    uint64_t rendered_profile_generation;
-    size_t confirm_removal;
-    bool confirm_removal_valid;
-    bool online_pending;
-    connectivity_manager_operation_id_t online_operation;
-    uint32_t online_started;
-    uint32_t online_deadline;
+    connectivity_manager_profile_info_t selected;
+    uint64_t selected_generation;
+    connectivity_manager_operation_id_t operation;
+    connectivity_manager_operation_id_t scan_operation;
+    uint32_t operation_started;
+    uint32_t scan_started;
+    uint32_t notice_started;
+    uint64_t expired_scan_generation;
+    settings_wifi_action_t action;
+    settings_wifi_list_t list;
+    char connected[CONNECTIVITY_MANAGER_SSID_MAX_BYTES + 1U];
+    connectivity_manager_security_t connected_security;
+    uint32_t ip;
+    bool online;
+    bool mounted;
+    bool scan_failed;
+    bool scan_canceled;
+    bool scan_running;
+    bool initialized;
+    bool has_notice;
 } settings_wifi_state_t;
 
 _Static_assert(sizeof(settings_wifi_state_t) <= APP_MANAGER_PAGE_STATE_BYTES,
                "Wi-Fi page state exceeds the lifecycle arena slot");
 
-/* Single retained Wi-Fi page instance; the pull state lives outside the page
- * arena to keep the slot under APP_MANAGER_PAGE_STATE_BYTES. */
 static app_ui_pull_refresh_t s_wifi_page_pull;
 
-static const char *_wifi_state_text(
-    const connectivity_manager_status_snapshot_t *status)
+static void _wifi_refresh(settings_wifi_state_t *state);
+static void _wifi_scan(settings_wifi_state_t *state);
+
+static void _wifi_display_notice(settings_wifi_state_t *state, const char *text, app_ui_status_t style)
 {
-    if (!status->available)
+    lv_obj_set_hidden(state->notice, text == NULL);
+    if (text != NULL)
     {
-        return "不可用";
-    }
-    if (status->manual_hold || !status->wifi_enabled)
-    {
-        return "已关闭";
-    }
-    switch (status->state)
-    {
-    case CONNECTIVITY_MANAGER_STATE_IP_READY:
-        return "已连接";
-    case CONNECTIVITY_MANAGER_STATE_CONNECTING:
-    case CONNECTIVITY_MANAGER_STATE_WAITING_IP:
-        return "连接中";
-    case CONNECTIVITY_MANAGER_STATE_SCANNING:
-        return "扫描已保存网络";
-    case CONNECTIVITY_MANAGER_STATE_RETRY_WAIT:
-        return "重试中";
-    default:
-        return "未连接";
+        app_ui_set_status_text(state->notice, text, style);
     }
 }
 
-/* Report which saved network the running sweep is on and how far it will go, so
- * a fallback is visible instead of looking like one slow attempt against the
- * selected profile. The network and the counter get their own rows: an SSID alone
- * can reach 32 bytes, which would overflow one row together with the counter. */
-static void _wifi_render_attempt(
-    settings_wifi_state_t *state,
-    const connectivity_manager_status_snapshot_t *status)
+static void _wifi_notice(settings_wifi_state_t *state, const char *text, app_ui_status_t style)
 {
-    /* The row marks that a sweep is running at all, which also covers the first
-     * candidate: the network row alone cannot say whether one attempt is in
-     * flight or several are being walked. */
-    const bool sweeping = status->attempt_total > 0U &&
-                          status->attempt_ordinal > 0U &&
-                          status->attempt_ordinal <= status->attempt_total &&
-                          status->attempt_index < state->profiles.count;
+    state->has_notice = text != NULL;
+    state->notice_started = lv_tick_get();
+    _wifi_display_notice(state, text, style);
+}
 
-    lv_obj_set_hidden(state->attempt_row, !sweeping);
-    lv_obj_set_hidden(state->attempt_network_row, !sweeping);
-    lv_obj_set_hidden(lv_obj_get_parent(state->ssid_value),
-                      sweeping || !status->wifi_enabled || status->manual_hold ||
-                      !status->available || status->ssid[0] == '\0');
-    if (!sweeping)
+static void _wifi_open_credentials(settings_wifi_state_t *state, const char *ssid,
+                                   connectivity_manager_security_t security)
+{
+    app_manager_nav_request_t request =
+    {
+        .operation = APP_MANAGER_NAV_OP_OPEN_PAGE,
+        .app_id = APP_MANAGER_ID_SETTINGS,
+        .page_id = SETTINGS_PAGE_WIFI_CREDENTIALS,
+        .transition = {.effect = APP_MANAGER_TRANSITION_DEFAULT},
+    };
+    if (ssid != NULL)
+    {
+        settings_wifi_credentials_target_t target;
+        if (!settings_wifi_credentials_target_from_scan(ssid, (uint8_t)security, &target))
+        {
+            _wifi_notice(state, "不支持该网络的加密方式", APP_UI_STATUS_WARNING);
+            return;
+        }
+        request.has_arguments = true;
+        request.arguments.version = APP_MANAGER_TYPED_BLOB_VERSION;
+        request.arguments.type = SETTINGS_WIFI_CREDENTIALS_ARG_TYPE;
+        request.arguments.size = sizeof(target);
+        memcpy(request.arguments.payload, &target, sizeof(target));
+    }
+    if (app_manager_navigate_async(&request, NULL, NULL) != ESP_OK)
+    {
+        _wifi_notice(state, "无法打开输入页面", APP_UI_STATUS_ERROR);
+    }
+}
+
+static void _wifi_manual(lv_event_t *event)
+{
+    settings_wifi_state_t *state = lv_event_get_user_data(event);
+    if (state->online)
+    {
+        _wifi_open_credentials(state, NULL, CONNECTIVITY_MANAGER_SECURITY_PERSONAL);
+    }
+}
+
+static void _wifi_track(settings_wifi_state_t *state, settings_wifi_action_t action,
+                        esp_err_t result, connectivity_manager_operation_id_t operation)
+{
+    if (result != ESP_OK)
+    {
+        _wifi_notice(state, "请求提交失败，请重试", APP_UI_STATUS_ERROR);
+        return;
+    }
+    state->action = action;
+    state->operation = operation;
+    state->operation_started = lv_tick_get();
+    const char *text = action == WIFI_ACTION_CONNECT ? "正在连接…" :
+                       action == WIFI_ACTION_FORGET || action == WIFI_ACTION_CLEAR ?
+                       "正在删除…" : NULL;
+    _wifi_notice(state, text, APP_UI_STATUS_ACCENT);
+}
+
+static void _wifi_settle(settings_wifi_state_t *state,
+                         const connectivity_manager_status_snapshot_t *status)
+{
+    if (!status->operation_complete || state->operation == 0U ||
+            state->operation != status->operation_id)
     {
         return;
     }
-    const connectivity_manager_profile_info_t *info =
-        &state->profiles.profiles[status->attempt_index];
-    char counter[16];
-
-    (void)snprintf(counter, sizeof(counter), "%u/%u",
-                   (unsigned)status->attempt_ordinal,
-                   (unsigned)status->attempt_total);
-    lv_label_set_text(state->attempt_network, info->ssid);
-    lv_label_set_text(state->attempt_value, counter);
+    const settings_wifi_action_t action = state->action;
+    state->action = WIFI_ACTION_NONE;
+    state->operation = 0U;
+    const bool deletion = action == WIFI_ACTION_FORGET || action == WIFI_ACTION_CLEAR;
+    const char *warning = action == WIFI_ACTION_CONNECT ? settings_wifi_link_warning(status, true) : NULL;
+    if (status->operation_canceled)
+    {
+        _wifi_notice(state, "操作已取消", APP_UI_STATUS_NEUTRAL);
+    }
+    else if (deletion && status->last_error == ESP_ERR_INVALID_STATE &&
+             status->failure == CONNECTIVITY_MANAGER_FAILURE_NONE)
+    {
+        _wifi_notice(state, "网络列表已变化，请重新选择", APP_UI_STATUS_WARNING);
+    }
+    else if (warning != NULL)
+    {
+        _wifi_notice(state, warning, APP_UI_STATUS_WARNING);
+    }
+    else if (action == WIFI_ACTION_POWER_OFF && status->failure == CONNECTIVITY_MANAGER_FAILURE_STORAGE &&
+             !status->wifi_enabled)
+    {
+        _wifi_notice(state, "Wi-Fi 已关闭，但设置未保存", APP_UI_STATUS_WARNING);
+    }
+    else if (status->last_error != ESP_OK)
+    {
+        _wifi_notice(state, deletion ? "删除失败，请重试" :
+                     settings_wifi_failure(status->failure), APP_UI_STATUS_ERROR);
+    }
+    else
+    {
+        _wifi_notice(state, deletion ? "已删除" : NULL, APP_UI_STATUS_SUCCESS);
+        if (action == WIFI_ACTION_POWER_ON && !status->saved_profile &&
+                status->wifi_enabled)
+        {
+            _wifi_scan(state);
+        }
+    }
 }
 
-static void _wifi_render_status(
-    settings_wifi_state_t *state,
-    const connectivity_manager_status_snapshot_t *status)
+static void _wifi_power(lv_event_t *event)
 {
-    const bool online = status->available && status->wifi_enabled && !status->manual_hold;
-    const bool connected = online && status->state == CONNECTIVITY_MANAGER_STATE_IP_READY;
-    app_ui_set_status_text(state->status_value, _wifi_state_text(status),
-                           !status->available ? APP_UI_STATUS_ERROR :
-                           connected ? APP_UI_STATUS_SUCCESS :
-                           online ? APP_UI_STATUS_ACCENT : APP_UI_STATUS_NEUTRAL);
-    app_ui_label_set_text_if(state->ssid_value, status->ssid);
-    lv_obj_set_hidden(lv_obj_get_parent(state->ip_value), !connected);
-    if (connected)
+    settings_wifi_state_t *state = lv_event_get_user_data(event);
+    const bool on = lv_obj_has_state(state->online_switch, LV_STATE_CHECKED);
+    connectivity_manager_operation_id_t operation = 0U;
+    const esp_err_t result = on ? connectivity_manager_request_wifi_power_on(&operation) :
+                             connectivity_manager_request_wifi_disable(&operation);
+    _wifi_track(state, on ? WIFI_ACTION_POWER_ON : WIFI_ACTION_POWER_OFF, result, operation);
+    _wifi_refresh(state);
+}
+
+static void _wifi_dismiss(settings_wifi_state_t *state)
+{
+    app_ui_sheet_dismiss(state->sheet);
+    state->sheet = NULL;
+}
+
+static void _wifi_cancel(lv_event_t *event)
+{
+    _wifi_dismiss(lv_event_get_user_data(event));
+}
+
+static bool _wifi_selection_valid(settings_wifi_state_t *state, bool all)
+{
+    connectivity_manager_profile_snapshot_t profiles;
+    if (connectivity_manager_get_profiles(&profiles) == ESP_OK &&
+            profiles.generation == state->selected_generation)
     {
-        const uint32_t ip = status->ipv4_address;
-        lv_label_set_text_fmt(state->ip_value, "%u.%u.%u.%u",
-                              (unsigned)(ip & 0xFFU),
-                              (unsigned)((ip >> 8) & 0xFFU),
-                              (unsigned)((ip >> 16) & 0xFFU),
-                              (unsigned)((ip >> 24) & 0xFFU));
+        if (all)
+        {
+            return profiles.count > 0U;
+        }
+        for (uint8_t index = 0U; index < profiles.count; ++index)
+        {
+            const connectivity_manager_profile_info_t *profile = &profiles.profiles[index];
+            if (profile->security == state->selected.security &&
+                    strcmp(profile->ssid, state->selected.ssid) == 0)
+            {
+                return true;
+            }
+        }
     }
-    _wifi_render_attempt(state, status);
-    if (!state->online_pending &&
-            lv_obj_has_state(state->online_switch, LV_STATE_CHECKED) !=
-            online)
+    _wifi_notice(state, "网络列表已变化，请重新选择", APP_UI_STATUS_WARNING);
+    return false;
+}
+
+static void _wifi_connect(lv_event_t *event)
+{
+    settings_wifi_state_t *state = lv_event_get_user_data(event);
+    _wifi_dismiss(state);
+    if (!state->online || !_wifi_selection_valid(state, false))
     {
-        if (online)
+        return;
+    }
+    connectivity_manager_operation_id_t operation = 0U;
+    const esp_err_t result = connectivity_manager_request_connect_network(
+                                 state->selected.ssid, state->selected.ssid_length, &operation);
+    _wifi_track(state, WIFI_ACTION_CONNECT, result, operation);
+}
+
+static void _wifi_edit(lv_event_t *event)
+{
+    settings_wifi_state_t *state = lv_event_get_user_data(event);
+    _wifi_dismiss(state);
+    if (state->online && _wifi_selection_valid(state, false))
+    {
+        _wifi_open_credentials(state, state->selected.ssid, state->selected.security);
+    }
+}
+
+static void _wifi_delete_one(lv_event_t *event)
+{
+    settings_wifi_state_t *state = lv_event_get_user_data(event);
+    _wifi_dismiss(state);
+    if (!_wifi_selection_valid(state, false))
+    {
+        return;
+    }
+    connectivity_manager_operation_id_t operation = 0U;
+    const esp_err_t result = connectivity_manager_request_forget_network_if_current(
+                                 state->selected.ssid, state->selected.ssid_length,
+                                 state->selected_generation, &operation);
+    _wifi_track(state, WIFI_ACTION_FORGET, result, operation);
+}
+
+static void _wifi_delete_all(lv_event_t *event)
+{
+    settings_wifi_state_t *state = lv_event_get_user_data(event);
+    _wifi_dismiss(state);
+    if (!_wifi_selection_valid(state, true))
+    {
+        return;
+    }
+    connectivity_manager_operation_id_t operation = 0U;
+    const esp_err_t result = connectivity_manager_request_forget_if_current(
+                                 state->selected_generation, &operation);
+    _wifi_track(state, WIFI_ACTION_CLEAR, result, operation);
+}
+
+static void _wifi_confirm(settings_wifi_state_t *state, const char *title, const char *message,
+                          lv_event_cb_t callback)
+{
+    state->sheet = app_ui_sheet_open(state->page.root, title, message);
+    if (state->sheet != NULL)
+    {
+        app_ui_sheet_add_action(state->sheet, "删除", true, callback, state);
+        app_ui_sheet_add_action(state->sheet, "取消", false, _wifi_cancel, state);
+    }
+}
+
+static void _wifi_forget(lv_event_t *event)
+{
+    settings_wifi_state_t *state = lv_event_get_user_data(event);
+    _wifi_dismiss(state);
+    char message[112];
+    const bool current = strcmp(state->connected, state->selected.ssid) == 0 &&
+                         state->selected.security == state->connected_security;
+    (void)snprintf(message, sizeof(message), current ?
+                   "断开并删除网络“%s”？" : "删除已保存的网络“%s”？", state->selected.ssid);
+    _wifi_confirm(state, "忘记此网络", message, _wifi_delete_one);
+}
+
+static void _wifi_clear(lv_event_t *event)
+{
+    settings_wifi_state_t *state = lv_event_get_user_data(event);
+    state->selected_generation = state->profiles.generation;
+    char message[96];
+    (void)snprintf(message, sizeof(message), "删除全部 %u 个已保存网络并关闭 Wi-Fi？",
+                   (unsigned)state->profiles.count);
+    _wifi_confirm(state, "清除所有已保存网络", message, _wifi_delete_all);
+}
+
+static void _wifi_row(lv_event_t *event)
+{
+    settings_wifi_state_t *state = lv_event_get_user_data(event);
+    const size_t key = (size_t)(uintptr_t)lv_obj_get_user_data(lv_event_get_current_target(event));
+    if (key >= CONNECTIVITY_MANAGER_MAX_PROFILES)
+    {
+        const size_t index = key - CONNECTIVITY_MANAGER_MAX_PROFILES;
+        if (state->online && index < state->scan.record_count)
+        {
+            const connectivity_manager_scan_record_t *record = &state->scan.records[index];
+            _wifi_open_credentials(state, record->ssid, record->security);
+        }
+        return;
+    }
+    if (key >= state->profiles.count)
+    {
+        return;
+    }
+    state->selected = state->profiles.profiles[key];
+    state->selected_generation = state->profiles.generation;
+    state->sheet = app_ui_sheet_open(state->page.root, "管理网络", state->selected.ssid);
+    if (state->sheet == NULL)
+    {
+        return;
+    }
+    if (state->online && state->list.connected_index != key)
+    {
+        app_ui_sheet_add_action(state->sheet, "连接", false, _wifi_connect, state);
+    }
+    if (state->online && state->selected.security == CONNECTIVITY_MANAGER_SECURITY_PERSONAL)
+    {
+        app_ui_sheet_add_action(state->sheet, "修改密码", false, _wifi_edit, state);
+    }
+    app_ui_sheet_add_action(state->sheet, "忘记此网络", true, _wifi_forget, state);
+    app_ui_sheet_add_action(state->sheet, "取消", false, _wifi_cancel, state);
+}
+
+static void _wifi_add_row(settings_wifi_state_t *state, lv_obj_t *group,
+                          const char *ssid, const char *detail, size_t key, app_ui_status_t style)
+{
+    lv_obj_t *row = settings_ui_add_network_row(group, ssid, detail, style, _wifi_row, state);
+    if (row != NULL)
+    {
+        lv_obj_set_user_data(row, (void *)(uintptr_t)key);
+    }
+}
+
+static const char *_wifi_security(connectivity_manager_security_t security)
+{
+    return security == CONNECTIVITY_MANAGER_SECURITY_OPEN ? "开放" :
+           security == CONNECTIVITY_MANAGER_SECURITY_PERSONAL ? "加密" : "不支持";
+}
+
+static void _wifi_render_lists(settings_wifi_state_t *state)
+{
+    lv_obj_clean(state->current);
+    lv_obj_clean(state->scan_list);
+    lv_obj_clean(state->saved_list);
+    const connectivity_manager_scan_snapshot_t empty = {0};
+    state->list = settings_wifi_merge(state->online ? &state->scan : &empty, &state->profiles,
+                                      state->connected, state->connected_security);
+    const bool linked = state->connected[0] != '\0';
+    lv_obj_set_hidden(state->current, !linked);
+    if (linked)
+    {
+        const uint32_t ip = state->ip;
+        char detail[64];
+        (void)snprintf(detail, sizeof(detail), "IP 地址  %u.%u.%u.%u",
+                       (unsigned)(ip & 255U), (unsigned)((ip >> 8) & 255U),
+                       (unsigned)((ip >> 16) & 255U), (unsigned)(ip >> 24));
+        if (state->list.connected_index != UINT8_MAX)
+        {
+            _wifi_add_row(state, app_ui_group_create(state->current), state->connected, detail,
+                          state->list.connected_index, APP_UI_STATUS_SUCCESS);
+        }
+        else
+        {
+            settings_ui_add_detail(app_ui_group_create(state->current), "网络", state->connected);
+            app_ui_add_body_label(state->current, detail);
+        }
+    }
+    lv_obj_set_hidden(state->nearby, !state->online);
+    lv_obj_t *group = state->list.nearby ? app_ui_group_create(state->scan_list) : NULL;
+    for (uint8_t index = 0U; index < state->scan.record_count; ++index)
+    {
+        if ((state->list.nearby & (1U << index)) == 0U)
+        {
+            continue;
+        }
+        const connectivity_manager_scan_record_t *record = &state->scan.records[index];
+        const uint8_t profile = state->list.saved_index[index];
+        const bool saved = profile != UINT8_MAX;
+        char detail[64];
+        (void)snprintf(detail, sizeof(detail), "%s%s · %s", saved ? "已保存 · " : "",
+                       _wifi_security(record->security),
+                       record->rssi >= -60 ? "信号强" : record->rssi >= -75 ? "信号良好" : "信号较弱");
+        _wifi_add_row(state, group, record->ssid, detail,
+                      saved ? profile : CONNECTIVITY_MANAGER_MAX_PROFILES + index,
+                      saved ? APP_UI_STATUS_ACCENT : APP_UI_STATUS_NEUTRAL);
+    }
+    if (state->list.remaining || state->profiles.count == 0U)
+    {
+        app_ui_add_section(state->saved_list, state->online ? "其他已保存网络" : "已保存网络");
+    }
+    if (state->profiles.count == 0U)
+    {
+        app_ui_add_body_label(state->saved_list, "尚未保存任何网络");
+    }
+    group = state->list.remaining ? app_ui_group_create(state->saved_list) : NULL;
+    for (uint8_t index = 0U; index < state->profiles.count; ++index)
+    {
+        if (state->list.remaining & (1U << index))
+        {
+            const connectivity_manager_profile_info_t *info = &state->profiles.profiles[index];
+            _wifi_add_row(state, group, info->ssid, _wifi_security(info->security), index,
+                          APP_UI_STATUS_NEUTRAL);
+        }
+    }
+    lv_obj_set_hidden(state->forget_group, state->profiles.count == 0U);
+}
+
+static void _wifi_render_status(settings_wifi_state_t *state,
+                                const connectivity_manager_status_snapshot_t *status)
+{
+    const bool powering = state->action == WIFI_ACTION_POWER_ON ||
+                          state->action == WIFI_ACTION_POWER_OFF;
+    if (!powering)
+    {
+        if (state->online)
         {
             lv_obj_add_state(state->online_switch, LV_STATE_CHECKED);
         }
@@ -146,360 +456,221 @@ static void _wifi_render_status(
             lv_obj_remove_state(state->online_switch, LV_STATE_CHECKED);
         }
     }
-}
-
-static void _wifi_open_credentials(settings_wifi_state_t *state,
-                                   const char *ssid,
-                                   connectivity_manager_security_t security)
-{
-    settings_wifi_credentials_target_t target;
-    if (!settings_wifi_credentials_target_from_scan(ssid, (uint8_t)security,
-            &target))
+    lv_obj_t *row = lv_obj_get_parent(state->online_switch);
+    if (status->available && !powering)
     {
-        return;
-    }
-    app_manager_nav_request_t request =
-    {
-        .operation = APP_MANAGER_NAV_OP_OPEN_PAGE,
-        .app_id = APP_MANAGER_ID_SETTINGS,
-        .page_id = SETTINGS_PAGE_WIFI_CREDENTIALS,
-        .has_arguments = true,
-        .arguments =
-        {
-            .version = APP_MANAGER_TYPED_BLOB_VERSION,
-            .type = SETTINGS_WIFI_CREDENTIALS_ARG_TYPE,
-            .size = sizeof(target),
-        },
-        .transition = {.effect = APP_MANAGER_TRANSITION_DEFAULT},
-    };
-    memcpy(request.arguments.payload, &target, sizeof(target));
-    if (app_manager_navigate_async(&request, NULL, NULL) != ESP_OK)
-    {
-        app_ui_set_status_text(state->scan_hint, "无法打开输入页面",
-                               APP_UI_STATUS_ERROR);
-    }
-}
-
-static void _wifi_manual_event(lv_event_t *event)
-{
-    settings_wifi_state_t *state = lv_event_get_user_data(event);
-    if (lv_event_get_code(event) != LV_EVENT_CLICKED || state == NULL)
-    {
-        return;
-    }
-    const app_manager_nav_request_t request =
-    {
-        .operation = APP_MANAGER_NAV_OP_OPEN_PAGE,
-        .app_id = APP_MANAGER_ID_SETTINGS,
-        .page_id = SETTINGS_PAGE_WIFI_CREDENTIALS,
-        .has_arguments = false,
-        .transition = {.effect = APP_MANAGER_TRANSITION_DEFAULT},
-    };
-    if (app_manager_navigate_async(&request, NULL, NULL) != ESP_OK)
-    {
-        app_ui_set_status_text(state->scan_hint, "无法打开输入页面",
-                               APP_UI_STATUS_ERROR);
-    }
-}
-
-static void _wifi_row_event(lv_event_t *event)
-{
-    settings_wifi_state_t *state = lv_event_get_user_data(event);
-    if (lv_event_get_code(event) != LV_EVENT_CLICKED || state == NULL)
-    {
-        return;
-    }
-    const size_t index = (size_t)(uintptr_t)lv_obj_get_user_data(
-                             lv_event_get_target(event));
-    if (index >= state->scan.record_count)
-    {
-        return;
-    }
-    const connectivity_manager_scan_record_t *record = &state->scan.records[index];
-    if (!record->saved)
-    {
-        if (record->security == CONNECTIVITY_MANAGER_SECURITY_OPEN ||
-                record->security == CONNECTIVITY_MANAGER_SECURITY_PERSONAL)
-        {
-            _wifi_open_credentials(state, record->ssid, record->security);
-        }
-        else
-        {
-            app_ui_set_status_text(state->scan_hint, "该网络加密方式不支持",
-                                   APP_UI_STATUS_WARNING);
-        }
-        return;
-    }
-    /* Scan rows address one network; the selected profile must be the clicked
-     * one, not whichever entry happened to be active. */
-    connectivity_manager_operation_id_t op = 0U;
-    if (connectivity_manager_request_connect_network(
-                record->ssid, strlen(record->ssid), &op) == ESP_OK)
-    {
-        app_ui_set_status_text(state->scan_hint, "正在连接已保存网络",
-                               APP_UI_STATUS_ACCENT);
+        lv_obj_remove_state(row, LV_STATE_DISABLED);
+        lv_obj_remove_state(state->online_switch, LV_STATE_DISABLED);
     }
     else
     {
-        app_ui_set_status_text(state->scan_hint, "连接请求提交失败",
-                               APP_UI_STATUS_ERROR);
+        lv_obj_add_state(row, LV_STATE_DISABLED);
+        lv_obj_add_state(state->online_switch, LV_STATE_DISABLED);
     }
+    const char *summary = settings_wifi_summary(status);
+    char countdown[48];
+    if (status->recovery_waiting)
+    {
+        (void)snprintf(countdown, sizeof(countdown), status->recovery_closing ?
+                       "%u 秒后自动关闭" : "%u 秒后重试",
+                       (unsigned)((status->retry_delay_ms + 999U) / 1000U));
+        summary = countdown;
+    }
+    app_ui_set_status_text(state->status_value, summary,
+                           !status->available ? APP_UI_STATUS_ERROR :
+                           state->ip ? APP_UI_STATUS_SUCCESS :
+                           state->online ? APP_UI_STATUS_ACCENT : APP_UI_STATUS_NEUTRAL);
+    const bool sweeping = status->attempt_total && status->attempt_ordinal &&
+                          status->attempt_index < state->profiles.count;
+    const bool connecting = status->state == CONNECTIVITY_MANAGER_STATE_CONNECTING ||
+                            status->state == CONNECTIVITY_MANAGER_STATE_WAITING_IP;
+    lv_obj_set_hidden(lv_obj_get_parent(state->attempt_name), !sweeping && !connecting);
+    lv_obj_set_hidden(lv_obj_get_parent(state->attempt_progress), !sweeping);
+    app_ui_label_set_text_if(state->attempt_name, sweeping || connecting ? status->attempt_ssid : "");
+    if (sweeping)
+    {
+        char counter[16];
+        (void)snprintf(counter, sizeof(counter), "%u/%u", (unsigned)status->attempt_ordinal,
+                       (unsigned)status->attempt_total);
+        app_ui_label_set_text_if(state->attempt_progress, counter);
+    }
+    if (state->action != WIFI_ACTION_NONE || state->has_notice)
+    {
+        return;
+    }
+    const char *notice = NULL;
+    if (status->radio_idle_timeout && !status->wifi_enabled)
+    {
+        notice = status->failure == CONNECTIVITY_MANAGER_FAILURE_STORAGE ?
+                 "Wi-Fi 已关闭，但设置未保存" : "长时间未连接，Wi-Fi 已自动关闭";
+    }
+    else if (state->ip)
+    {
+        notice = settings_wifi_link_warning(status, false);
+    }
+    else if (state->online && !state->ip && status->failure != CONNECTIVITY_MANAGER_FAILURE_NONE &&
+             (status->state == CONNECTIVITY_MANAGER_STATE_IDLE ||
+              status->failure == CONNECTIVITY_MANAGER_FAILURE_AUTHENTICATION))
+    {
+        notice = settings_wifi_failure(status->failure);
+    }
+    _wifi_display_notice(state, notice, APP_UI_STATUS_WARNING);
 }
 
-static void _wifi_forget_confirm(lv_event_t *event);
-static void _wifi_forget_cancel(lv_event_t *event);
-
-/* Row user data packs the profile index so one handler serves every entry. */
-static void _wifi_saved_row_event(lv_event_t *event)
+static void _wifi_scan_result(settings_wifi_state_t *state,
+                              const connectivity_manager_scan_snapshot_t *scan)
 {
-    settings_wifi_state_t *state = lv_event_get_user_data(event);
-    if (lv_event_get_code(event) != LV_EVENT_CLICKED || state == NULL)
+    if (state->scan_operation == 0U)
     {
         return;
     }
-    const size_t index = (size_t)(uintptr_t)lv_obj_get_user_data(
-                             lv_event_get_target(event));
-    if (index >= state->profiles.count)
+    const bool done = !scan->running && scan->operation_id == state->scan_operation;
+    if (!done && lv_tick_get() - state->scan_started < WIFI_SCAN_WAIT_MS)
     {
         return;
     }
-    const connectivity_manager_profile_info_t *info =
-        &state->profiles.profiles[index];
-    char message[96];
-
-    if (info->active)
+    if (!done)
     {
-        (void)snprintf(message, sizeof(message),
-                       "断开并删除保存的网络“%s”？", info->ssid);
+        state->expired_scan_generation = scan->generation;
+        (void)connectivity_manager_cancel(state->scan_operation);
+        _wifi_notice(state, "扫描超时，请重试", APP_UI_STATUS_WARNING);
     }
-    else
-    {
-        (void)snprintf(message, sizeof(message),
-                       "删除保存的网络“%s”？", info->ssid);
-    }
-    state->confirm_sheet = app_ui_sheet_open(state->page.root, "删除网络",
-        message);
-    if (state->confirm_sheet == NULL)
-    {
-        return;
-    }
-    state->confirm_removal = index;
-    state->confirm_removal_valid = true;
-    (void)app_ui_sheet_add_action(state->confirm_sheet, "删除", true,
-                                  _wifi_forget_confirm, state);
-    (void)app_ui_sheet_add_action(state->confirm_sheet, "取消", false,
-                                  _wifi_forget_cancel, state);
-}
-
-static void _wifi_render_saved(settings_wifi_state_t *state)
-{
-    lv_obj_clean(state->saved_list);
-    lv_obj_set_hidden(state->forget_group, state->profiles.count == 0U);
-    if (state->profiles.count == 0U)
-    {
-        (void)app_ui_add_body_label(state->saved_list, "尚未保存任何网络");
-        return;
-    }
-    lv_obj_t *group = app_ui_group_create(state->saved_list);
-    for (size_t index = 0U; index < state->profiles.count; ++index)
-    {
-        const connectivity_manager_profile_info_t *info =
-            &state->profiles.profiles[index];
-        char detail[40];
-        const char *sec = info->security == CONNECTIVITY_MANAGER_SECURITY_OPEN ?
-                          "开放" :
-                          (info->security ==
-                           CONNECTIVITY_MANAGER_SECURITY_PERSONAL ?
-                           "加密" : "不支持");
-        (void)snprintf(detail, sizeof(detail), "%s%s", sec,
-                       info->active ? " · 当前" : "");
-        lv_obj_t *row = settings_ui_add_network_row(
-                            group, info->ssid, detail,
-                            info->active ? APP_UI_STATUS_ACCENT :
-                            APP_UI_STATUS_NEUTRAL,
-                            _wifi_saved_row_event, state);
-        if (row != NULL)
-        {
-            lv_obj_set_user_data(row, (void *)(uintptr_t)index);
-        }
-    }
-}
-
-static void _wifi_render_scan(settings_wifi_state_t *state)
-{
-    lv_obj_clean(state->scan_list);
+    state->scan_operation = 0U;
     app_ui_pull_refresh_set_refreshing(&s_wifi_page_pull, false);
-    if (state->scan.record_count == 0U)
+}
+
+static void _wifi_sync_action(settings_wifi_state_t *state,
+                              const connectivity_manager_status_snapshot_t *status)
+{
+    _wifi_settle(state, status);
+    const settings_wifi_action_t action = state->action;
+    if (action == WIFI_ACTION_NONE)
     {
         return;
     }
-    lv_obj_t *group = app_ui_group_create(state->scan_list);
-    for (size_t index = 0U; index < state->scan.record_count; ++index)
+    const bool powering = action == WIFI_ACTION_POWER_ON || action == WIFI_ACTION_POWER_OFF;
+    const uint32_t timeout = powering ? WIFI_POWER_WAIT_MS : SETTINGS_WIFI_CREDENTIALS_CONNECT_TIMEOUT_MS;
+    if (lv_tick_get() - state->operation_started < timeout)
     {
-        const connectivity_manager_scan_record_t *record =
-            &state->scan.records[index];
-        char detail[40];
-        const char *sec = record->security ==
-                          CONNECTIVITY_MANAGER_SECURITY_OPEN ? "开放" :
-                          (record->security ==
-                           CONNECTIVITY_MANAGER_SECURITY_PERSONAL ? "加密" : "不支持");
-        (void)snprintf(detail, sizeof(detail), "%s%s · %d dBm", sec,
-                       record->saved ? " · 已保存" : "", (int)record->rssi);
-        lv_obj_t *row = settings_ui_add_network_row(
-                            group, record->ssid, detail,
-                            record->saved ? APP_UI_STATUS_ACCENT :
-                            APP_UI_STATUS_NEUTRAL,
-                            _wifi_row_event, state);
-        if (row != NULL)
-        {
-            lv_obj_set_user_data(row, (void *)(uintptr_t)index);
-        }
+        return;
     }
+    state->action = WIFI_ACTION_NONE;
+    state->operation = 0U;
+    _wifi_notice(state, "操作超时，请检查当前状态", APP_UI_STATUS_WARNING);
 }
 
-static const char *_wifi_failure_text(
-    connectivity_manager_failure_t failure)
+static void _wifi_refresh_snapshot(settings_wifi_state_t *state,
+                                   const connectivity_manager_status_snapshot_t *event)
 {
-    switch (failure)
+    connectivity_manager_status_snapshot_t status = {0};
+    (void)connectivity_manager_get_status(&status);
+    const bool online = status.available && status.wifi_enabled && !status.manual_hold;
+    const uint32_t ip = online && status.state == CONNECTIVITY_MANAGER_STATE_IP_READY ?
+                        status.ipv4_address : 0U;
+    const char *connected = ip != 0U ? status.connected_ssid : "";
+    bool changed = !state->initialized || state->online != online || ip != state->ip ||
+                   strcmp(connected, state->connected) != 0 ||
+                   state->connected_security != status.connected_security;
+    if (state->action == WIFI_ACTION_NONE && state->has_notice &&
+            (lv_tick_get() - state->notice_started >= WIFI_NOTICE_MS ||
+             (changed && (ip != 0U || status.radio_idle_timeout))))
     {
-    case CONNECTIVITY_MANAGER_FAILURE_AUTHENTICATION:
-        return "密码错误";
-    case CONNECTIVITY_MANAGER_FAILURE_AP_NOT_FOUND:
-        return "未找到网络";
-    case CONNECTIVITY_MANAGER_FAILURE_ASSOCIATION_TIMEOUT:
-    case CONNECTIVITY_MANAGER_FAILURE_DHCP_TIMEOUT:
-        return "连接超时";
-    case CONNECTIVITY_MANAGER_FAILURE_LINK_LOST:
-        return "连接中断";
-    case CONNECTIVITY_MANAGER_FAILURE_RADIO_UNAVAILABLE:
-        return "Wi-Fi 不可用";
-    case CONNECTIVITY_MANAGER_FAILURE_STORAGE:
-        return "保存失败";
-    case CONNECTIVITY_MANAGER_FAILURE_NONE:
-    case CONNECTIVITY_MANAGER_FAILURE_INTERNAL:
-    default:
-        return "连接失败";
+        _wifi_notice(state, NULL, APP_UI_STATUS_NEUTRAL);
     }
-}
-
-static void _wifi_settle_pending(settings_wifi_state_t *state,
-                                 const connectivity_manager_status_snapshot_t
-                                 *status)
-{
-    const bool terminal_matches = state->online_pending &&
-                                  state->online_operation != 0U &&
-                                  status->operation_id ==
-                                  state->online_operation &&
-                                  status->operation_complete;
-    const bool deadline_reached =
-        (int32_t)(lv_tick_get() - state->online_deadline) >= 0;
-    const settings_wifi_settle_result_t result = settings_wifi_settle_result(
-            state->online_pending, terminal_matches,
-            status->last_error == ESP_OK, deadline_reached);
-
-    switch (result)
+    if (event != NULL)
     {
-    case SETTINGS_WIFI_SETTLE_APPLIED:
-        state->online_pending = false;
-        break;
-    case SETTINGS_WIFI_SETTLE_FAILED:
-        state->online_pending = false;
+        _wifi_settle(state, event);
+    }
+    _wifi_sync_action(state, &status);
+    state->connected_security = status.connected_security;
+    state->ip = ip;
+    state->online = online;
+    (void)snprintf(state->connected, sizeof(state->connected), "%s", connected);
+    connectivity_manager_profile_snapshot_t profiles;
+    if (connectivity_manager_get_profiles(&profiles) == ESP_OK &&
+            profiles.generation != state->profiles.generation)
+    {
+        state->profiles = profiles;
+        changed = true;
+    }
+    connectivity_manager_scan_snapshot_t scan = {0};
+    const bool have_scan = connectivity_manager_get_scan_snapshot(&scan) == ESP_OK;
+    _wifi_scan_result(state, &scan);
+    if (have_scan)
+    {
+        state->scan_running = scan.running && scan.generation != state->expired_scan_generation;
+        state->scan_canceled = scan.operation_canceled;
+        state->scan_failed = (scan.running && !state->scan_running) ||
+                             (scan.last_error != ESP_OK && !scan.operation_canceled &&
+                              (scan.operation_id != 0U || scan.last_error != ESP_ERR_INVALID_STATE));
+        if (!scan.running && scan.last_error == ESP_OK && scan.generation != state->scan.generation)
         {
-            char detail[64];
-            const bool radio_off =
-                !status->wifi_enabled &&
-                status->failure != CONNECTIVITY_MANAGER_FAILURE_RADIO_UNAVAILABLE;
-            (void)snprintf(detail, sizeof(detail), "%s%s",
-                           _wifi_failure_text(status->failure),
-                           radio_off ? "，Wi-Fi 已关闭" : "");
-            lv_obj_set_hidden(state->forget_status, false);
-            app_ui_set_status_text(state->forget_status, detail,
-                                   APP_UI_STATUS_ERROR);
+            state->scan = scan;
+            changed = true;
         }
-        break;
-    case SETTINGS_WIFI_SETTLE_TIMEOUT:
-        state->online_pending = false;
-        lv_obj_set_hidden(state->forget_status, false);
-        app_ui_set_status_text(state->forget_status,
-                               "Wi-Fi 开关设置未生效",
-                               APP_UI_STATUS_ERROR);
-        break;
-    case SETTINGS_WIFI_SETTLE_WAIT:
-    case SETTINGS_WIFI_SETTLE_NONE:
-    default:
-        break;
     }
+    if (changed)
+    {
+        _wifi_render_lists(state);
+        state->initialized = true;
+    }
+    _wifi_render_status(state, &status);
+    const bool busy = state->scan_running || state->scan_operation != 0U;
+    const bool cached = state->scan.record_count != 0U;
+    char hint[64];
+    (void)snprintf(hint, sizeof(hint), "发现 %u 个%s网络", (unsigned)state->scan.record_count,
+                   state->scan.truncated ? "以上" : "");
+    app_ui_set_status_text(state->scan_hint, busy ? "正在扫描附近网络…" :
+                           state->scan_canceled ? (cached ? "扫描已取消，显示上次结果" : "扫描已取消") :
+                           state->scan_failed ? (cached ? "扫描失败，显示上次结果" : "扫描失败，请重试") :
+                           state->scan.record_count ? hint : "未发现网络，可重新扫描",
+                           busy ? APP_UI_STATUS_ACCENT : state->scan_failed ?
+                           APP_UI_STATUS_WARNING : APP_UI_STATUS_NEUTRAL);
 }
 
 static void _wifi_refresh(settings_wifi_state_t *state)
 {
-    /* The saved-network list is read before the status is rendered: the status
-     * render names the network the current sweep is on, which it looks up in
-     * this list. */
-    connectivity_manager_profile_snapshot_t profiles;
-    if (connectivity_manager_get_profiles(&profiles) == ESP_OK &&
-            profiles.generation != state->rendered_profile_generation)
-    {
-        state->rendered_profile_generation = profiles.generation;
-        state->profiles = profiles;
-        _wifi_render_saved(state);
-    }
+    _wifi_refresh_snapshot(state, NULL);
+}
+
+static void _wifi_scan(settings_wifi_state_t *state)
+{
     connectivity_manager_status_snapshot_t status;
-    if (connectivity_manager_get_status(&status) == ESP_OK)
+    if (connectivity_manager_get_status(&status) != ESP_OK || !status.wifi_enabled ||
+            status.manual_hold || !status.available)
     {
-        _wifi_settle_pending(state, &status);
-        _wifi_render_status(state, &status);
-        if (settings_wifi_idle_timeout_notice(status.radio_idle_timeout,
-                                              status.wifi_enabled,
-                                              state->online_pending))
-        {
-            lv_obj_set_hidden(state->forget_status, false);
-            app_ui_set_status_text(state->forget_status,
-                                   "长时间未连接，Wi-Fi 已自动关闭",
-                                   APP_UI_STATUS_WARNING);
-        }
+        app_ui_pull_refresh_set_refreshing(&s_wifi_page_pull, false);
+        return;
+    }
+    if (state->scan_operation != 0U || state->scan_running)
+    {
+        app_ui_pull_refresh_set_refreshing(&s_wifi_page_pull, false);
+        return;
+    }
+    if (connectivity_manager_request_scan(&state->scan_operation) != ESP_OK)
+    {
+        _wifi_notice(state, "扫描请求提交失败", APP_UI_STATUS_ERROR);
+        app_ui_pull_refresh_set_refreshing(&s_wifi_page_pull, false);
     }
     else
     {
-        lv_obj_set_hidden(lv_obj_get_parent(state->ssid_value), true);
-        lv_obj_set_hidden(lv_obj_get_parent(state->ip_value), true);
-        lv_obj_set_hidden(state->attempt_network_row, true);
-        lv_obj_set_hidden(state->attempt_row, true);
-        app_ui_set_status_text(state->status_value, "不可用",
-                               APP_UI_STATUS_ERROR);
+        state->scan_started = lv_tick_get();
+        if (state->action == WIFI_ACTION_NONE)
+        {
+            _wifi_notice(state, NULL, APP_UI_STATUS_NEUTRAL);
+        }
+        app_ui_set_status_text(state->scan_hint, "正在扫描附近网络…", APP_UI_STATUS_ACCENT);
     }
-    connectivity_manager_scan_snapshot_t scan;
-    if (connectivity_manager_get_scan_snapshot(&scan) == ESP_OK)
-    {
-        if (scan.running)
-        {
-            app_ui_set_status_text(state->scan_hint, "正在扫描附近网络…",
-                                   APP_UI_STATUS_ACCENT);
-        }
-        else if (scan.record_count == 0U)
-        {
-            app_ui_set_status_text(state->scan_hint,
-                                   lv_obj_has_state(state->online_switch, LV_STATE_CHECKED) ?
-                                   "未发现网络，可重新扫描" : "打开 Wi-Fi 后可扫描网络",
-                                   APP_UI_STATUS_NEUTRAL);
-        }
-        else
-        {
-            char hint[48];
-            (void)snprintf(hint, sizeof(hint), "%s发现 %u 个%s网络",
-                           lv_obj_has_state(state->online_switch, LV_STATE_CHECKED) ? "" : "上次",
-                           (unsigned)scan.record_count,
-                           scan.truncated ? "以上" : "");
-            app_ui_set_status_text(state->scan_hint, hint,
-                                   APP_UI_STATUS_NEUTRAL);
-        }
-        if (scan.generation != state->rendered_scan_generation)
-        {
-            state->rendered_scan_generation = scan.generation;
-            state->scan = scan;
-            _wifi_render_scan(state);
-        }
-    }
+}
+
+static void _wifi_rescan(lv_event_t *event)
+{
+    _wifi_scan(lv_event_get_user_data(event));
+}
+
+static void _wifi_pull_refresh(void *user_data)
+{
+    _wifi_scan(user_data);
 }
 
 static void _wifi_timer(lv_timer_t *timer)
@@ -507,239 +678,72 @@ static void _wifi_timer(lv_timer_t *timer)
     _wifi_refresh(lv_timer_get_user_data(timer));
 }
 
-static void _wifi_online_event(lv_event_t *event)
+static void _wifi_event(event_bus_msg_id_t message_id, uint32_t subtype,
+                        const void *payload, size_t size, void *user_data)
 {
-    settings_wifi_state_t *state = lv_event_get_user_data(event);
-    connectivity_manager_operation_id_t op = 0U;
-    const bool on = lv_obj_has_state(state->online_switch, LV_STATE_CHECKED);
-    esp_err_t result;
-    if (on)
+    settings_wifi_state_t *state = user_data;
+    if (!state->mounted || message_id != CONNECTIVITY_MANAGER_MSG || payload == NULL)
     {
-        result = connectivity_manager_request_wifi_power_on(&op);
-        connectivity_manager_status_snapshot_t status;
-        /* With no saved network the switch only powers the radio; scan right
-         * away so the user can pick a network without pressing refresh. */
-        if (result == ESP_OK &&
-                connectivity_manager_get_status(&status) == ESP_OK &&
-                !status.saved_profile)
-        {
-            connectivity_manager_operation_id_t scan_op = 0U;
-            (void)connectivity_manager_request_scan(&scan_op);
-        }
+        return;
     }
-    else
+    if (subtype == CONNECTIVITY_MANAGER_MSG_SUB_TYPE_STATUS_SNAPSHOT &&
+            size == sizeof(connectivity_manager_status_snapshot_t))
     {
-        result = connectivity_manager_request_wifi_disable(&op);
+        _wifi_refresh_snapshot(state, payload);
+        return;
     }
-    if (result == ESP_OK)
+    else if (subtype == CONNECTIVITY_MANAGER_MSG_SUB_TYPE_SCAN_SNAPSHOT &&
+             size == sizeof(connectivity_manager_scan_snapshot_t))
     {
-        state->online_pending = true;
-        state->online_operation = op;
-        state->online_started = lv_tick_get();
-        state->online_deadline = state->online_started +
-                                 SETTINGS_WIFI_PENDING_MS;
-        lv_obj_set_hidden(state->forget_status, true);
-    }
-    else
-    {
-        lv_obj_set_hidden(state->forget_status, false);
-        app_ui_set_status_text(state->forget_status, "请求提交失败",
-                               APP_UI_STATUS_ERROR);
+        _wifi_scan_result(state, payload);
     }
     _wifi_refresh(state);
 }
 
-
-static void _wifi_forget_confirm(lv_event_t *event);
-static void _wifi_forget_cancel(lv_event_t *event);
-
-static void _wifi_forget_event(lv_event_t *event)
+static lv_obj_t *_wifi_column(lv_obj_t *parent)
 {
-    settings_wifi_state_t *state = lv_event_get_user_data(event);
-    connectivity_manager_status_snapshot_t status;
-    if (connectivity_manager_get_status(&status) != ESP_OK ||
-            !status.saved_profile)
-    {
-        lv_obj_set_hidden(state->forget_status, false);
-        app_ui_set_status_text(state->forget_status, "当前没有已保存的网络",
-                               APP_UI_STATUS_NEUTRAL);
-        return;
-    }
-    char message[96];
-    if (status.ssid[0] != '\0')
-    {
-        (void)snprintf(message, sizeof(message),
-                       "清除保存的网络“%s”并断开连接？", status.ssid);
-    }
-    else
-    {
-        (void)snprintf(message, sizeof(message), "清除保存的网络并断开连接？");
-    }
-    state->confirm_sheet = app_ui_sheet_open(state->page.root, "忘记网络",
-        message);
-    if (state->confirm_sheet == NULL)
-    {
-        return;
-    }
-    state->confirm_removal_valid = false;
-    (void)app_ui_sheet_add_action(state->confirm_sheet, "忘记", true,
-                                  _wifi_forget_confirm, state);
-    (void)app_ui_sheet_add_action(state->confirm_sheet, "取消", false,
-                                  _wifi_forget_cancel, state);
-}
-
-static void _wifi_forget_cancel(lv_event_t *event)
-{
-    if (lv_event_get_code(event) != LV_EVENT_CLICKED)
-    {
-        return;
-    }
-    settings_wifi_state_t *state = lv_event_get_user_data(event);
-    if (state == NULL)
-    {
-        return;
-    }
-    app_ui_sheet_dismiss(state->confirm_sheet);
-    state->confirm_sheet = NULL;
-    state->confirm_removal_valid = false;
-}
-
-static void _wifi_forget_confirm(lv_event_t *event)
-{
-    if (lv_event_get_code(event) != LV_EVENT_CLICKED)
-    {
-        return;
-    }
-    settings_wifi_state_t *state = lv_event_get_user_data(event);
-    if (state == NULL)
-    {
-        return;
-    }
-    connectivity_manager_operation_id_t op = 0U;
-    esp_err_t result;
-
-    if (state->confirm_removal_valid &&
-            state->confirm_removal < state->profiles.count)
-    {
-        const connectivity_manager_profile_info_t *info =
-            &state->profiles.profiles[state->confirm_removal];
-
-        result = connectivity_manager_request_forget_network(
-                     info->ssid, strlen(info->ssid), &op);
-    }
-    else
-    {
-        result = connectivity_manager_request_forget(&op);
-    }
-    state->confirm_removal_valid = false;
-    lv_obj_set_hidden(state->forget_status, false);
-    app_ui_set_status_text(state->forget_status,
-                           result == ESP_OK ? "已提交删除" : "操作失败",
-                           result == ESP_OK ? APP_UI_STATUS_SUCCESS :
-                           APP_UI_STATUS_ERROR);
-    app_ui_sheet_dismiss(state->confirm_sheet);
-    state->confirm_sheet = NULL;
-    _wifi_refresh(state);
-}
-
-static void _wifi_request_rescan(settings_wifi_state_t *state)
-{
-    connectivity_manager_status_snapshot_t status;
-    /* Scanning powers the radio, so refuse it while the switch is off instead
-     * of leaving the page claiming "Wi-Fi off" with a live scan underneath. */
-    if (connectivity_manager_get_status(&status) == ESP_OK &&
-            !status.wifi_enabled)
-    {
-        app_ui_set_status_text(state->scan_hint, "请先打开 Wi-Fi 开关",
-                               APP_UI_STATUS_NEUTRAL);
-        app_ui_pull_refresh_set_refreshing(&s_wifi_page_pull, false);
-        return;
-    }
-    connectivity_manager_operation_id_t op = 0U;
-    if (connectivity_manager_request_scan(&op) == ESP_OK)
-    {
-        app_ui_set_status_text(state->scan_hint, "正在扫描附近网络…",
-                               APP_UI_STATUS_ACCENT);
-    }
-    else
-    {
-        app_ui_set_status_text(state->scan_hint, "扫描请求提交失败",
-                               APP_UI_STATUS_ERROR);
-        app_ui_pull_refresh_set_refreshing(&s_wifi_page_pull, false);
-    }
-}
-
-static void _wifi_rescan_event(lv_event_t *event)
-{
-    _wifi_request_rescan(lv_event_get_user_data(event));
-}
-
-static void _wifi_pull_refresh(void *user_data)
-{
-    _wifi_request_rescan(user_data);
+    lv_obj_t *column = lv_obj_create(parent);
+    lv_obj_remove_style_all(column);
+    lv_obj_set_width(column, LV_PCT(100));
+    lv_obj_set_height(column, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(column, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(column, APP_UI_GAP_TIGHT, 0);
+    app_ui_make_passive(column, false);
+    return column;
 }
 
 static void _wifi_mount(const app_manager_page_context_t *context)
 {
     settings_wifi_state_t *state = context->state;
     memset(state, 0, sizeof(*state));
-    state->rendered_scan_generation = UINT64_MAX;
-    state->rendered_profile_generation = UINT64_MAX;
     app_ui_page_create(&state->page, "Wi-Fi", true);
-
-    lv_obj_t *info_group = app_ui_group_create(state->page.content);
-    (void)app_ui_group_add_switch(info_group, "Wi-Fi 开关", NULL,
-                                  _wifi_online_event, state,
-                                  &state->online_switch);
-
-    (void)app_ui_group_add_value(info_group, "状态", "读取中",
-                                 &state->status_value);
-    state->attempt_network = settings_ui_add_detail(info_group, "正在尝试", "");
-    state->attempt_network_row = lv_obj_get_parent(state->attempt_network);
-    lv_obj_set_hidden(state->attempt_network_row, true);
-    state->attempt_row = app_ui_group_add_value(info_group, "尝试进度", "--",
-        &state->attempt_value);
-    lv_obj_set_hidden(state->attempt_row, true);
-    state->ssid_value = settings_ui_add_detail(info_group, "网络", "");
-    state->ip_value = settings_ui_add_detail(info_group, "IP 地址", "");
-    state->forget_status = app_ui_add_body_label(state->page.content, " ");
-    lv_obj_set_hidden(state->forget_status, true);
-
-    app_ui_add_section(state->page.content, "可用网络");
-    state->scan_hint = app_ui_add_body_label(state->page.content, "读取中");
+    lv_obj_t *content = state->page.content;
+    lv_obj_t *info = app_ui_group_create(content);
+    app_ui_group_add_switch(info, "Wi-Fi 开关", NULL, _wifi_power, state, &state->online_switch);
+    app_ui_group_add_value(info, "状态", "读取中", &state->status_value);
+    state->attempt_name = settings_ui_add_detail(info, "正在尝试", "");
+    state->attempt_progress = settings_ui_add_detail(info, "尝试进度", "");
+    state->notice = app_ui_add_body_label(content, "");
+    lv_obj_set_hidden(state->notice, true);
+    state->current = _wifi_column(content);
+    state->nearby = _wifi_column(content);
+    app_ui_add_section(state->nearby, "附近网络");
+    state->scan_hint = app_ui_add_body_label(state->nearby, "读取中");
     lv_obj_set_style_text_font(state->scan_hint, app_ui_font(APP_THEME_FONT_SMALL), 0);
-    lv_obj_t *tools = app_ui_button_row_create(state->page.content, APP_UI_ROW_HEIGHT);
+    lv_obj_t *tools = app_ui_button_row_create(state->nearby, APP_UI_ROW_HEIGHT);
     lv_obj_set_style_pad_column(tools, APP_UI_GAP_TIGHT, 0);
-    lv_obj_t *scan = app_ui_button_create(tools, "重新扫描", _wifi_rescan_event, state);
-    lv_obj_t *add = app_ui_button_create(tools, "手动添加网络", _wifi_manual_event, state);
+    lv_obj_t *scan = app_ui_button_create(tools, "重新扫描", _wifi_rescan, state);
+    lv_obj_t *add = app_ui_button_create(tools, "手动添加网络", _wifi_manual, state);
     lv_obj_set_flex_grow(scan, 2);
     lv_obj_set_flex_grow(add, 3);
-    state->scan_list = lv_obj_create(state->page.content);
-    lv_obj_remove_style_all(state->scan_list);
-    lv_obj_set_width(state->scan_list, LV_PCT(100));
-    lv_obj_set_height(state->scan_list, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(state->scan_list, LV_FLEX_FLOW_COLUMN);
-    app_ui_make_passive(state->scan_list, false);
-
-    app_ui_add_section(state->page.content, "已保存网络");
-    state->saved_list = lv_obj_create(state->page.content);
-    lv_obj_remove_style_all(state->saved_list);
-    lv_obj_set_width(state->saved_list, LV_PCT(100));
-    lv_obj_set_height(state->saved_list, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(state->saved_list, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(state->saved_list, 8, 0);
-    app_ui_make_passive(state->saved_list, false);
-
-    state->forget_group = app_ui_group_create(state->page.content);
-    state->forget_action = app_ui_group_add_danger(
-                               state->forget_group, LV_SYMBOL_TRASH, "忘记网络",
-                               "清除已保存的凭据", _wifi_forget_event,
-                               state);
-
-    state->refresh_timer = app_ui_timer_create_passive(_wifi_timer, 1000U,
-        state);
-    app_ui_pull_refresh_attach(&s_wifi_page_pull, &state->page,
-                               _wifi_pull_refresh, state);
+    state->scan_list = _wifi_column(state->nearby);
+    state->saved_list = _wifi_column(content);
+    state->forget_group = app_ui_group_create(content);
+    app_ui_group_add_danger(state->forget_group, LV_SYMBOL_TRASH, "清除全部网络",
+                            NULL, _wifi_clear, state);
+    state->timer = app_ui_timer_create_passive(_wifi_timer, 1000U, state);
+    app_ui_pull_refresh_attach(&s_wifi_page_pull, &state->page, _wifi_pull_refresh, state);
+    state->mounted = true;
     _wifi_refresh(state);
 }
 
@@ -747,9 +751,19 @@ static void _wifi_resume(const app_manager_page_context_t *context)
 {
     settings_wifi_state_t *state = context->state;
     app_ui_pull_refresh_resume(&s_wifi_page_pull);
-    if (state->refresh_timer != NULL)
+    if (state->timer != NULL)
     {
-        lv_timer_resume(state->refresh_timer);
+        lv_timer_resume(state->timer);
+    }
+    if (state->subscription == EVENT_BUS_SUB_HANDLE_INVALID)
+    {
+        const esp_err_t result = event_bus_subscribe(CONNECTIVITY_MANAGER_MSG,
+            EVENT_BUS_SUB_TYPE_ANY, _wifi_event, state,
+            EVENT_BUS_DISPATCH_UI, &state->subscription);
+        if (result != ESP_OK)
+        {
+            LOG_W("Wi-Fi snapshot subscription failed: %d", (int)result);
+        }
     }
     _wifi_refresh(state);
 }
@@ -758,9 +772,18 @@ static esp_err_t _wifi_pause(const app_manager_page_context_t *context)
 {
     settings_wifi_state_t *state = context->state;
     app_ui_pull_refresh_pause(&s_wifi_page_pull);
-    if (state->refresh_timer != NULL)
+    if (state->timer != NULL)
     {
-        lv_timer_pause(state->refresh_timer);
+        lv_timer_pause(state->timer);
+    }
+    if (state->subscription != EVENT_BUS_SUB_HANDLE_INVALID)
+    {
+        const esp_err_t result = event_bus_unsubscribe(state->subscription);
+        if (result != ESP_OK && result != ESP_ERR_NOT_FOUND)
+        {
+            return result;
+        }
+        state->subscription = EVENT_BUS_SUB_HANDLE_INVALID;
     }
     return ESP_OK;
 }
@@ -768,29 +791,13 @@ static esp_err_t _wifi_pause(const app_manager_page_context_t *context)
 static void _wifi_unmount(const app_manager_page_context_t *context)
 {
     settings_wifi_state_t *state = context->state;
-    if (state->refresh_timer != NULL)
+    if (state->timer != NULL)
     {
-        lv_timer_delete(state->refresh_timer);
-        state->refresh_timer = NULL;
+        lv_timer_delete(state->timer);
     }
     app_ui_pull_refresh_detach(&s_wifi_page_pull);
     app_ui_page_destroy(&state->page);
-    state->online_switch = NULL;
-    state->status_value = NULL;
-    state->ssid_value = NULL;
-    state->ip_value = NULL;
-    state->attempt_value = NULL;
-    state->attempt_row = NULL;
-    state->attempt_network = NULL;
-    state->attempt_network_row = NULL;
-    state->forget_group = NULL;
-    state->forget_action = NULL;
-    state->forget_status = NULL;
-    state->scan_hint = NULL;
-    state->scan_list = NULL;
-    state->saved_list = NULL;
-    state->confirm_sheet = NULL;
-    state->confirm_removal_valid = false;
+    memset(state, 0, sizeof(*state));
 }
 
 static const app_manager_page_ops_t s_settings_wifi_ops =

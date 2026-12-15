@@ -32,6 +32,12 @@ static bool _setup_wifi_adapter_status_bools_valid(const void *payload)
            bytes[offsetof(connectivity_manager_status_snapshot_t,
                           radio_idle_timeout)] <= 1U &&
            bytes[offsetof(connectivity_manager_status_snapshot_t,
+                          recovery_waiting)] <= 1U &&
+           bytes[offsetof(connectivity_manager_status_snapshot_t,
+                          recovery_closing)] <= 1U &&
+           bytes[offsetof(connectivity_manager_status_snapshot_t,
+                          operation_canceled)] <= 1U &&
+           bytes[offsetof(connectivity_manager_status_snapshot_t,
                           operation_complete)] <= 1U;
 }
 
@@ -44,22 +50,22 @@ static bool _setup_wifi_adapter_status_valid(
            snapshot->state <= CONNECTIVITY_MANAGER_STATE_SUSPENDED &&
            snapshot->failure >= CONNECTIVITY_MANAGER_FAILURE_NONE &&
            snapshot->failure <= CONNECTIVITY_MANAGER_FAILURE_INTERNAL &&
-           memchr(snapshot->ssid, '\0', sizeof(snapshot->ssid)) != NULL;
+           memchr(snapshot->ssid, '\0', sizeof(snapshot->ssid)) != NULL &&
+           memchr(snapshot->attempt_ssid, '\0', sizeof(snapshot->attempt_ssid)) != NULL &&
+           memchr(snapshot->connected_ssid, '\0', sizeof(snapshot->connected_ssid)) != NULL;
 }
 
 static void _setup_wifi_adapter_accept_status(
     setup_wifi_adapter_t *adapter,
     const connectivity_manager_status_snapshot_t *snapshot)
 {
-    if (snapshot->generation <= adapter->last_status_generation)
-    {
-        return;
-    }
-    adapter->last_status_generation = snapshot->generation;
     const bool exact_operation = adapter->operation_id != 0U &&
                                  snapshot->operation_id == adapter->operation_id;
-    if (snapshot->operation_complete && snapshot->operation_id != 0U &&
-            !exact_operation)
+    if (snapshot->generation > adapter->last_status_generation)
+    {
+        adapter->last_status_generation = snapshot->generation;
+    }
+    else if (!exact_operation || !snapshot->operation_complete)
     {
         return;
     }
@@ -90,6 +96,17 @@ static void _setup_wifi_adapter_status_event(
     }
     connectivity_manager_status_snapshot_t snapshot;
     memcpy(&snapshot, payload, sizeof(snapshot));
+    if (snapshot.operation_complete && snapshot.operation_id != adapter->operation_id)
+    {
+        if (connectivity_manager_get_status(&snapshot) != ESP_OK ||
+                !_setup_wifi_adapter_status_bools_valid(&snapshot))
+        {
+            return;
+        }
+        snapshot.operation_id = 0U;
+        snapshot.operation_complete = false;
+        snapshot.operation_canceled = false;
+    }
     if (_setup_wifi_adapter_status_valid(&snapshot))
     {
         _setup_wifi_adapter_accept_status(adapter, &snapshot);

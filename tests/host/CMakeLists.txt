@@ -241,6 +241,9 @@ add_executable(settings_wifi_settle_test
 )
 
 target_include_directories(settings_wifi_settle_test PRIVATE
+    include
+    ../../../middleware/components/event_bus/include
+    ../../../middleware/components/connectivity_manager/include
     ../../settings_app/src
 )
 

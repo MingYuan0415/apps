@@ -189,12 +189,49 @@ static void _test_old_operation_terminal_is_filtered(void)
     assert(s_canceled_operation == 10U);
 }
 
+static void _test_external_status_and_late_terminal(void)
+{
+    test_observer_t observer = {0};
+    setup_wifi_adapter_t adapter;
+    _open(&adapter, &observer);
+    assert(setup_wifi_adapter_reconnect_saved(&adapter) == ESP_OK);
+    connectivity_manager_status_snapshot_t local = s_status;
+    connectivity_manager_status_snapshot_t old = s_status;
+    old.operation_complete = true;
+    old.operation_id = 99U;
+    old.generation = 3U;
+    old.state = CONNECTIVITY_MANAGER_STATE_IP_READY;
+    old.ipv4_address = 15U;
+    memcpy(old.connected_ssid, "Home", sizeof("Home"));
+    s_status = old;
+    _emit(&old);
+    assert(observer.callbacks == 2U && observer.scope == SETUP_WIFI_STATUS_GLOBAL);
+    assert(observer.status.ipv4_address == 15U);
+    assert(setup_wifi_adapter_has_operation(&adapter));
+    local.generation = 2U;
+    local.operation_id = adapter.operation_id;
+    local.operation_complete = true;
+    local.operation_canceled = true;
+    local.last_error = ESP_ERR_NOT_FINISHED;
+    _emit(&local);
+    assert(observer.callbacks == 3U && observer.scope == SETUP_WIFI_STATUS_OPERATION);
+    assert(observer.status.last_error == ESP_ERR_NOT_FINISHED);
+    assert(!setup_wifi_adapter_has_operation(&adapter));
+    assert(adapter.last_status_generation == 3U);
+    _emit(&local);
+    assert(observer.callbacks == 3U);
+    assert(setup_wifi_adapter_close(&adapter) == ESP_OK);
+    assert(s_canceled_operation == 0U);
+}
+
 int main(void)
 {
     _reset();
     _test_saved_network_operations();
     _reset();
     _test_old_operation_terminal_is_filtered();
+    _reset();
+    _test_external_status_and_late_terminal();
     puts("setup Wi-Fi adapter tests passed");
     return 0;
 }
