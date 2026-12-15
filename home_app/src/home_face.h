@@ -39,6 +39,16 @@ typedef struct home_face
 void home_face_create(home_face_t *face);
 
 /**
+ * @brief Add the two-page Home indicator over the full-screen page root.
+ * @param root Full-screen page root.
+ * @param active_index Zero for the face, one for the favorites panel.
+ * @param parent_pad_bottom Bottom padding of `root` to compensate so the dots
+ * anchor to the screen edge rather than the padded content box.
+ */
+void home_page_indicator_create(lv_obj_t *root, uint8_t active_index,
+                                int32_t parent_pad_bottom);
+
+/**
  * @brief Refresh the conditions and warnings from a short-lived snapshot.
  * @param face Mounted watch face.
  * @param now Local clock as Unix time, or -1 if unavailable.

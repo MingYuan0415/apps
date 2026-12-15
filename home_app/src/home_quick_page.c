@@ -3,6 +3,7 @@
 
 #include "home_shortcuts_page.h"
 #include "home_shortcuts.h"
+#include "home_face.h"
 #include "app_ui.h"
 #include "app_ui_theme.h"
 
@@ -26,6 +27,22 @@ static void _home_quick_launch(lv_event_t *event)
     app_ui_request_run(lv_event_get_user_data(event));
 }
 
+static void _home_quick_cancel(lv_event_t *event)
+{
+    lv_indev_t *indev = lv_event_get_indev(event);
+    if (indev != NULL)
+    {
+        /* Swiping over a tile must not also launch that tile. */
+        lv_indev_wait_release(indev);
+    }
+}
+
+static void _home_quick_back(lv_event_t *event)
+{
+    _home_quick_cancel(event);
+    app_ui_request_back();
+}
+
 static void _home_quick_build(home_quick_state_t *state)
 {
     const app_manager_app_desc_t *catalog[HOME_SHORTCUT_CATALOG_MAX];
@@ -41,12 +58,14 @@ static void _home_quick_build(home_quick_state_t *state)
         if (index % 2U == 0U)
         {
             row = app_ui_button_row_create(content, 0);
+            lv_obj_set_gesture_bubble(row, true);
             lv_obj_set_flex_grow(row, 1);
         }
         const app_manager_app_desc_t *app = apps[index];
         lv_obj_t *tile = app_ui_add_icon_tile(row, app->icon_id, LV_SYMBOL_IMAGE,
                                               app->display_name != NULL ? app->display_name : app->name,
                                               _home_quick_launch, (void *)app->id);
+        lv_obj_set_gesture_bubble(tile, true);
         lv_obj_set_size(tile, 0, LV_PCT(100));
         lv_obj_set_flex_grow(tile, 1);
     }
@@ -56,8 +75,10 @@ static void _home_quick_build(home_quick_state_t *state)
         lv_obj_set_flex_grow(empty, 1);
     }
     lv_obj_t *footer = app_ui_button_row_create(content, APP_UI_ROW_HEIGHT);
+    lv_obj_set_gesture_bubble(footer, true);
     lv_obj_t *edit = app_ui_button_create(footer, count == 0U ? "添加常用应用" : "编辑常用",
                                           _home_quick_edit, NULL);
+    lv_obj_set_gesture_bubble(edit, true);
     lv_obj_set_style_bg_color(edit, lv_color_hex(APP_UI_COLOR_SURFACE), 0);
     lv_obj_set_style_text_color(edit, lv_color_hex(APP_UI_COLOR_RAIN), 0);
     state->generation = home_shortcuts_generation();
@@ -69,7 +90,14 @@ static void _home_quick_mount(const app_manager_page_context_t *context)
     app_ui_page_create(&state->page, "常用应用", true);
     lv_obj_set_scroll_dir(state->page.content, LV_DIR_NONE);
     app_ui_make_passive(state->page.content, false);
+    lv_obj_set_gesture_bubble(state->page.content, true);
+    lv_obj_set_clickable(state->page.root, true);
+    lv_obj_add_event_cb(state->page.root, _home_quick_cancel,
+                        LV_EVENT_GESTURE, NULL);
+    lv_obj_add_event_cb(state->page.root, _home_quick_back,
+                        LV_EVENT_GESTURE_RIGHT, NULL);
     _home_quick_build(state);
+    home_page_indicator_create(state->page.root, 1U, 0);
 }
 
 static void _home_quick_resume(const app_manager_page_context_t *context)

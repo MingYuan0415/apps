@@ -47,17 +47,19 @@ drivers directly.
   mask.
 - `home_app/`: a 60-tick ring sweeps to the current second around the local
   time and drains at each minute boundary. When the weather summary or alert
-  needs more room, the seconds dial moves beside the time. The top row shows
-  the date and battery. Tap the date for Calendar or the dial for Clock when
-  those Apps are installed. Tap the weather summary for conditions and
-  location details, “逐小时” for available hourly forecasts, or an active
-  warning for the alert list. Cached or expired readings carry a timestamp
-  when known. Timers remain in the control center. The fixed footer opens the
-  full directory (“全部应用”) or a panel of up to four favorite Apps
-  (“常用”), two per row. “编辑常用” opens the selection list; an empty panel
-  offers “添加常用应用”. Selection order follows `launcher_order`, and the
-  default skips Weather. The HOME key opens the complete directory from the
-  face and returns to the face from either subpage.
+  needs more room, the seconds dial moves beside the time. The top row sits
+  below the control-center pull band with wider side insets and shows the
+  date and battery. Tap the date for Calendar or the dial for Clock when those
+  Apps are installed. Tap the weather summary for conditions and location
+  details, “逐小时” for available hourly forecasts, or an active warning for
+  the alert list. Cached or expired readings carry a timestamp when known.
+  Timers remain in the control center. There is no fixed footer: swipe left on
+  the face for a panel of up to four favorite Apps, two per row, and swipe
+  right on that panel to return; two page dots mark the current page.
+  “编辑常用” opens the selection list; an empty panel offers “添加常用应用”.
+  Selection order follows `launcher_order`, and the default skips Weather.
+  The HOME key opens the complete directory from the face and returns to the
+  face from either subpage.
 - `menu_app/`: registry-driven application index ordered by `launcher_order`.
   Every visible App uses the same two-line navigation row with its icon, name,
   launcher summary and a chevron; adding an App extends the scrollable list

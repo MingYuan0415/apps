@@ -14,6 +14,9 @@
 #define HOME_DIAL_HUGE 180
 #define HOME_DIAL_MIN 144
 #define HOME_SECONDS_DIAL 92
+#define HOME_PAGE_COUNT 2U
+#define HOME_PAGE_DOT 6
+#define HOME_PAGE_DOT_INSET 6
 
 static lv_obj_t *_home_label(lv_obj_t *parent, const char *text,
                              app_theme_font_id_t role, uint32_t color)
@@ -41,9 +44,19 @@ static void _home_launch(lv_event_t *event)
     app_ui_request_run(lv_event_get_user_data(event));
 }
 
-static void _home_quick(lv_event_t *event)
+static void _home_gesture_cancel(lv_event_t *event)
 {
-    (void)event;
+    lv_indev_t *indev = lv_event_get_indev(event);
+    if (indev != NULL)
+    {
+        /* A recognized drag must not also become a click on the face. */
+        lv_indev_wait_release(indev);
+    }
+}
+
+static void _home_swipe_next(lv_event_t *event)
+{
+    _home_gesture_cancel(event);
     app_ui_request_open_page(APP_MANAGER_ID_HOME, HOME_QUICK_PAGE_ID);
 }
 
@@ -100,21 +113,12 @@ static lv_obj_t *_home_optional_entry(lv_obj_t *parent, const char *app_id)
 
 static void _home_status(home_face_t *face, lv_obj_t *root)
 {
-    const int32_t height = APP_MANAGER_CONTROL_CENTER_BAND_HEIGHT - APP_UI_PAGE_MARGIN - APP_UI_GAP_TIGHT;
-    lv_obj_t *band = app_ui_button_row_create(root, height);
-    lv_obj_set_flex_align(band, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_t *grip = lv_obj_create(band);
-    lv_obj_remove_style_all(grip);
-    app_ui_make_passive(grip, false);
-    lv_obj_set_size(grip, 40, 4);
-    lv_obj_set_style_radius(grip, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_opa(grip, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(grip, lv_color_hex(APP_UI_COLOR_FAINT), 0);
-
     lv_obj_t *row = app_ui_button_row_create(root, APP_UI_CHIP_HEIGHT);
+    lv_obj_set_gesture_bubble(row, true);
     lv_obj_set_style_pad_hor(row, APP_UI_GAP_TIGHT, 0);
     lv_obj_set_style_pad_column(row, 4, 0);
     lv_obj_t *date = _home_optional_entry(row, APP_MANAGER_ID_CALENDAR);
+    lv_obj_set_gesture_bubble(date, true);
     lv_obj_set_size(date, LV_SIZE_CONTENT, LV_PCT(100));
     lv_obj_set_flex_flow(date, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(date, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -155,6 +159,7 @@ static void _home_fit_dial(lv_event_t *event)
 static void _home_dial(home_face_t *face, lv_obj_t *root)
 {
     lv_obj_t *stage = _home_optional_entry(root, APP_MANAGER_ID_CLOCK);
+    lv_obj_set_gesture_bubble(stage, true);
     lv_obj_set_size(stage, LV_PCT(100), 0);
     lv_obj_set_flex_grow(stage, 1);
     face->ring = app_ui_ring_create(stage, HOME_DIAL_FULL, 5, APP_UI_COLOR_TRACK);
@@ -189,8 +194,10 @@ static void _home_dial(home_face_t *face, lv_obj_t *root)
 static void _home_conditions(home_face_t *face, lv_obj_t *root)
 {
     lv_obj_t *row = app_ui_button_row_create(root, LV_SIZE_CONTENT);
+    lv_obj_set_gesture_bubble(row, true);
     lv_obj_set_style_pad_column(row, APP_UI_GAP_TIGHT, 0);
     face->weather = _home_button(row, _home_weather, "root");
+    lv_obj_set_gesture_bubble(face->weather, true);
     lv_obj_set_width(face->weather, 0);
     lv_obj_set_flex_grow(face->weather, 1);
     lv_obj_set_style_min_height(face->weather, APP_UI_CHIP_HEIGHT, 0);
@@ -212,6 +219,7 @@ static void _home_conditions(home_face_t *face, lv_obj_t *root)
     face->city = _home_summary(face->weather, APP_UI_COLOR_MUTED);
     face->stamp = _home_label(face->weather, "", APP_THEME_FONT_SMALL, APP_UI_COLOR_MUTED);
     face->forecast = _home_button(row, _home_open_hourly, NULL);
+    lv_obj_set_gesture_bubble(face->forecast, true);
     lv_obj_set_size(face->forecast, LV_SIZE_CONTENT, APP_UI_ROW_HEIGHT);
     lv_obj_set_flex_flow(face->forecast, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(face->forecast, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
@@ -222,6 +230,7 @@ static void _home_conditions(home_face_t *face, lv_obj_t *root)
     lv_obj_set_hidden(face->forecast, true);
 
     face->alert = _home_button(root, _home_weather, "alerts");
+    lv_obj_set_gesture_bubble(face->alert, true);
     lv_obj_set_height(face->alert, APP_UI_CHIP_HEIGHT);
     lv_obj_set_style_bg_color(face->alert, lv_color_hex(APP_UI_COLOR_SUN_TINT), 0);
     lv_obj_set_style_bg_opa(face->alert, LV_OPA_COVER, 0);
@@ -236,24 +245,56 @@ static void _home_conditions(home_face_t *face, lv_obj_t *root)
     lv_obj_set_hidden(face->alert, true);
 }
 
+void home_page_indicator_create(lv_obj_t *root, uint8_t active_index,
+                                int32_t parent_pad_bottom)
+{
+    if (root == NULL)
+    {
+        return;
+    }
+    lv_obj_t *dots = lv_obj_create(root);
+    if (dots == NULL)
+    {
+        return;
+    }
+    lv_obj_remove_style_all(dots);
+    app_ui_make_passive(dots, false);
+    lv_obj_set_ignore_layout(dots, true);
+    lv_obj_set_size(dots, LV_SIZE_CONTENT, HOME_PAGE_DOT);
+    lv_obj_set_flex_flow(dots, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(dots, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(dots, APP_UI_GAP_TIGHT, 0);
+    lv_obj_align(dots, LV_ALIGN_BOTTOM_MID, 0,
+                 parent_pad_bottom - HOME_PAGE_DOT_INSET);
+    for (uint8_t index = 0U; index < HOME_PAGE_COUNT; ++index)
+    {
+        lv_obj_t *dot = lv_obj_create(dots);
+        lv_obj_remove_style_all(dot);
+        app_ui_make_passive(dot, false);
+        lv_obj_set_size(dot, HOME_PAGE_DOT, HOME_PAGE_DOT);
+        lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(dot, lv_color_hex(index == active_index ?
+                APP_UI_COLOR_TEXT : APP_UI_COLOR_FAINT), 0);
+    }
+}
+
 void home_face_create(home_face_t *face)
 {
     app_ui_page_create_home(&face->page);
     lv_obj_t *root = face->page.content;
     lv_obj_set_scroll_dir(root, LV_DIR_NONE);
-    lv_obj_set_style_pad_top(root, APP_UI_PAGE_MARGIN, 0);
+    lv_obj_set_style_pad_top(root, APP_MANAGER_CONTROL_CENTER_BAND_HEIGHT, 0);
     lv_obj_set_style_pad_row(root, APP_UI_GAP_TIGHT, 0);
     lv_obj_set_flex_align(root, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_clickable(root, true);
+    lv_obj_add_event_cb(root, _home_gesture_cancel, LV_EVENT_GESTURE, NULL);
+    lv_obj_add_event_cb(root, _home_swipe_next, LV_EVENT_GESTURE_LEFT, NULL);
     _home_status(face, root);
     _home_dial(face, root);
     if (app_manager_builtin_has_app(APP_MANAGER_ID_WEATHER))
     {
         _home_conditions(face, root);
     }
-    lv_obj_t *dock = app_ui_button_row_create(root, APP_UI_CHIP_HEIGHT);
-    lv_obj_t *menu = app_ui_button_create(dock, "全部应用", _home_launch, APP_MANAGER_ID_MENU);
-    lv_obj_set_style_bg_color(menu, lv_color_hex(APP_UI_COLOR_SURFACE), 0);
-    lv_obj_t *quick = app_ui_button_create(dock, "常用", _home_quick, NULL);
-    lv_obj_set_style_bg_color(quick, lv_color_hex(APP_UI_COLOR_RAIN_TINT), 0);
-    lv_obj_set_style_text_color(quick, lv_color_hex(APP_UI_COLOR_RAIN), 0);
+    home_page_indicator_create(face->page.root, 0U, APP_UI_PAGE_MARGIN);
 }
