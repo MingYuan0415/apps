@@ -14,6 +14,10 @@ static void _pull_translate(app_ui_pull_refresh_t *refresh, int32_t value)
     refresh->offset = value;
     if (refresh->hint != NULL)
     {
+        if (refresh->header == NULL)
+        {
+            lv_obj_set_style_translate_y(refresh->hint, value - APP_UI_PULL_HEIGHT, 0);
+        }
         lv_obj_set_hidden(refresh->hint, value <= 0);
     }
     if (refresh->header != NULL)
@@ -201,7 +205,10 @@ void app_ui_pull_refresh_attach(app_ui_pull_refresh_t *refresh,
     }
     memset(refresh, 0, sizeof(*refresh));
     refresh->root = page->root;
-    refresh->header = page->header;
+    if (page->header != NULL && lv_obj_get_parent(page->header) != page->content)
+    {
+        refresh->header = page->header;
+    }
     refresh->content = page->content;
     refresh->on_refresh = on_refresh;
     refresh->user_data = user_data;

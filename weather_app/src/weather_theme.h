@@ -8,9 +8,9 @@
 extern "C" {
 #endif
 
-#define WEATHER_SKY_HEADER_OPA          144
+#define WEATHER_SKY_MOTIF_SHADE        104U
+#define WEATHER_SKY_CELESTIAL_SHADE    152U
 #define WEATHER_SKY_CARD_OPA            196
-#define WEATHER_SKY_SUMMARY_OPA         104
 #define WEATHER_SKY_SUMMARY_PRESSED_OPA 224
 #define WEATHER_SKY_HORIZON_OPA          42
 #define WEATHER_SKY_HORIZON_TINT         64U

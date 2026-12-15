@@ -174,9 +174,12 @@ static bool _weather_background_paint(const weather_sky_selection_t *selection,
     const weather_palette_t *palette =
         weather_theme_palette(selection->family, selection->phase);
     paint->muted = selection->quality == WEATHER_SKY_QUALITY_MUTED;
-    paint->celestial = palette->celestial;
-    paint->motif = palette->motif;
-    paint->motif_hi = palette->motif_hi;
+    paint->celestial = _weather_background_mix(palette->celestial, palette->scrim,
+        WEATHER_SKY_CELESTIAL_SHADE);
+    paint->motif = _weather_background_mix(palette->motif, palette->scrim,
+                                           WEATHER_SKY_MOTIF_SHADE);
+    paint->motif_hi = _weather_background_mix(palette->motif_hi, palette->scrim,
+        WEATHER_SKY_MOTIF_SHADE);
     if (paint->muted)
     {
         paint->celestial = _weather_background_mix(paint->celestial,

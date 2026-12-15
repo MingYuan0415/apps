@@ -306,27 +306,10 @@ static void _check_palettes(void)
                                      s_theme_names[index], s_theme_colors[index],
                                      card, 4.5);
                 }
-                _expect_contrast(family_name, phase_name, "place_card",
-                                 "hero_ink", palette->hero_ink, card, 4.5);
-                _expect_contrast(family_name, phase_name, "place_card",
-                                 "sky_soft_ink", palette->sky_soft_ink,
-                                 card, 4.5);
-            }
-
-            const unsigned header_samples = 10U;
-            for (unsigned sample = 0U; sample < header_samples; ++sample)
-            {
-                const uint32_t header = _blend(samples[sample], palette->scrim,
-                                               WEATHER_SKY_HEADER_OPA);
-                for (size_t index = 0U;
-                        index < sizeof(s_theme_colors) /
-                        sizeof(s_theme_colors[0]); ++index)
+                if (sample < 10U)
                 {
-                    const double floor = index == 2U ? 4.0 : 4.5;
-                    _expect_contrast(family_name, phase_name, "header",
-                                     s_theme_names[index],
-                                     s_theme_colors[index],
-                                     header, floor);
+                    _expect_contrast(family_name, phase_name, "pull_hint",
+                                     "INK", APP_THEME_COLOR_INK, samples[sample], 4.5);
                 }
             }
             for (size_t index = 0U;
@@ -354,19 +337,19 @@ static void _check_palettes(void)
                                  notice_card, 4.5);
             }
 
-            const uint32_t motif_layers[2] =
+            const uint32_t motif_layers[] =
             {
-                palette->motif, palette->motif_hi,
+                _tint(palette->motif, palette->scrim, WEATHER_SKY_MOTIF_SHADE),
+                _tint(palette->motif_hi, palette->scrim, WEATHER_SKY_MOTIF_SHADE),
+                _tint(palette->celestial, palette->scrim, WEATHER_SKY_CELESTIAL_SHADE),
             };
-            for (unsigned layer = 0U; layer < 2U; ++layer)
+            for (size_t layer = 0U; layer < sizeof(motif_layers) / sizeof(motif_layers[0]); ++layer)
             {
-                const uint32_t summary =
-                    _blend(motif_layers[layer], palette->scrim,
-                           WEATHER_SKY_SUMMARY_OPA);
+                const uint32_t summary = motif_layers[layer];
                 const uint32_t pressed =
                     _blend(motif_layers[layer], palette->panel_pressed,
                            WEATHER_SKY_SUMMARY_PRESSED_OPA);
-                const uint32_t place_card =
+                const uint32_t status =
                     _blend(motif_layers[layer], palette->scrim,
                            WEATHER_SKY_CARD_OPA);
                 _expect_contrast(family_name, phase_name, "summary",
@@ -380,9 +363,11 @@ static void _check_palettes(void)
                 _expect_contrast(family_name, phase_name,
                                  "summary_pressed", "sky_soft_ink",
                                  palette->sky_soft_ink, pressed, 4.5);
-                _expect_contrast(family_name, phase_name, "place_card",
-                                 "sky_soft_ink", palette->sky_soft_ink,
-                                 place_card, 4.5);
+                for (size_t index = 0U; index < sizeof(s_theme_colors) / sizeof(s_theme_colors[0]); ++index)
+                {
+                    _expect_contrast(family_name, phase_name, "status",
+                                     s_theme_names[index], s_theme_colors[index], status, 4.5);
+                }
             }
         }
 
