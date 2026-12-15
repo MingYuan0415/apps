@@ -17,7 +17,7 @@ extern "C" {
 #define WEATHER_BACKGROUND_FOG_COUNT       3U
 #define WEATHER_BACKGROUND_PARTICLE_COUNT  8U
 
-/** @brief LVGL objects and tiled sky buffer owned by the weather background. */
+/** @brief Page-owned sky image, composition buffer and fallback strip. */
 typedef struct weather_background
 {
     lv_obj_t *root;
@@ -26,7 +26,9 @@ typedef struct weather_background
     lv_obj_t *bolt;
     lv_image_dsc_t sky_dsc;
     uint8_t *sky_pixels;
-    int32_t sky_height;
+    lv_draw_buf_t cache;
+    int32_t width;
+    int32_t height;
     weather_sky_selection_t selection;
     bool valid;
 } weather_background_t;
@@ -47,8 +49,8 @@ void weather_background_create(weather_background_t *background,
 /**
  * @brief Apply a resolved weather selection to the background objects.
  *
- * Shows the flat tonal sky bands, hides every motif first, and then reveals
- * only the atmospheric layers and quality-matched colors for the selection.
+ * Capture the resolved sky and decorations together, falling back to a
+ * tiled sky or a solid color when memory is constrained.
  *
  * @param background is the object tree created by weather_background_create.
  * @param selection is the resolved weather appearance state.

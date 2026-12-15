@@ -3,6 +3,7 @@
 #include "app_weather_ui.h"
 
 #include <stdio.h>
+#include <string.h>
 #include <time.h>
 
 lv_obj_t *weather_ui_action(lv_obj_t *parent, int flow, lv_event_cb_t callback, void *data)
@@ -207,6 +208,101 @@ void weather_ui_release_snapshot(
         weather_service_snapshot_release(*snapshot);
         *snapshot = NULL;
     }
+}
+
+bool weather_ui_alerts_changed(const weather_service_alerts_t *old,
+                               const weather_service_alerts_t *next)
+{
+    if (old->meta.available != next->meta.available ||
+            old->meta.stale != next->meta.stale || old->meta.expired != next->meta.expired ||
+            old->count != next->count || old->truncated != next->truncated)
+    {
+        return true;
+    }
+    for (uint8_t index = 0; index < next->count; ++index)
+    {
+        const weather_service_alert_t *before = &old->items[index];
+        const weather_service_alert_t *after = &next->items[index];
+        if (before->key != after->key ||
+                before->issued_at.epoch_seconds != after->issued_at.epoch_seconds ||
+                before->starts_at.epoch_seconds != after->starts_at.epoch_seconds ||
+                before->starts_at.offset_minutes != after->starts_at.offset_minutes ||
+                before->ends_at.epoch_seconds != after->ends_at.epoch_seconds ||
+                before->ends_at.offset_minutes != after->ends_at.offset_minutes ||
+                strcmp(before->title, after->title) != 0 ||
+                strcmp(before->severity, after->severity) != 0 ||
+                strcmp(before->status, after->status) != 0)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+static uint32_t _weather_ui_changes(const weather_service_snapshot_t *old,
+                                    const weather_service_snapshot_t *next, bool root)
+{
+    if (old == NULL || next == NULL)
+    {
+        return UINT32_MAX;
+    }
+    if (old == next)
+    {
+        return 0U;
+    }
+    uint32_t changes = old->available_mask ^ next->available_mask;
+    if (root && memcmp(&old->location, &next->location, sizeof(next->location)) != 0)
+    {
+        changes |= WEATHER_SERVICE_DATA_LOCATION;
+    }
+    if (memcmp(&old->current, &next->current, sizeof(next->current)) != 0)
+    {
+        changes |= WEATHER_SERVICE_DATA_CURRENT;
+    }
+    if (old->hourly.count != next->hourly.count ||
+            memcmp(&old->hourly.meta, &next->hourly.meta, sizeof(next->hourly.meta)) != 0 ||
+            memcmp(old->hourly.items, next->hourly.items,
+                   next->hourly.count * sizeof(next->hourly.items[0])) != 0)
+    {
+        changes |= WEATHER_SERVICE_DATA_HOURLY;
+    }
+    if (old->daily.count != next->daily.count ||
+            memcmp(&old->daily.meta, &next->daily.meta, sizeof(next->daily.meta)) != 0 ||
+            memcmp(old->daily.items, next->daily.items,
+                   next->daily.count * sizeof(next->daily.items[0])) != 0)
+    {
+        changes |= WEATHER_SERVICE_DATA_DAILY;
+    }
+    if (root && weather_ui_alerts_changed(&old->alerts, &next->alerts))
+    {
+        changes |= WEATHER_SERVICE_DATA_ALERTS;
+    }
+    return changes;
+}
+
+uint32_t weather_ui_sync_snapshot(const weather_service_snapshot_t **snapshot,
+                                  bool *previous_location)
+{
+    const weather_service_snapshot_t *next = NULL;
+    bool previous = false;
+    if (previous_location != NULL)
+    {
+        (void)weather_service_display_acquire(&next, &previous);
+    }
+    else
+    {
+        (void)weather_service_snapshot_acquire(&next);
+    }
+    const bool root = previous_location != NULL;
+    const bool full = root && *previous_location != previous;
+    const uint32_t changes = full ? UINT32_MAX : _weather_ui_changes(*snapshot, next, root);
+    if (root)
+    {
+        *previous_location = previous;
+    }
+    weather_ui_release_snapshot(snapshot);
+    *snapshot = next;
+    return changes;
 }
 
 esp_err_t weather_ui_unsubscribe(event_bus_sub_handle_t *subscription)

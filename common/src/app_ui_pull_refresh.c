@@ -11,6 +11,10 @@
 
 static void _pull_translate(app_ui_pull_refresh_t *refresh, int32_t value)
 {
+    if (refresh->offset == value)
+    {
+        return;
+    }
     refresh->offset = value;
     if (refresh->hint != NULL)
     {
@@ -55,7 +59,7 @@ static void _pull_set_hint(app_ui_pull_refresh_t *refresh, const char *text)
 {
     if (refresh->hint_label != NULL)
     {
-        lv_label_set_text(refresh->hint_label, text);
+        app_ui_label_set_text_if(refresh->hint_label, text);
     }
 }
 
@@ -280,7 +284,6 @@ void app_ui_pull_refresh_pause(app_ui_pull_refresh_t *refresh)
     refresh->refreshing = false;
     refresh->armed = false;
     refresh->tracking = false;
-    refresh->offset = 0;
     refresh->attached = false;
     if (refresh->root_event != NULL)
     {

@@ -78,6 +78,35 @@ static const weather_service_alert_t *_weather_alert_find_selected(
     return NULL;
 }
 
+static bool _weather_alerts_sync(const weather_service_snapshot_t **snapshot,
+                                 const uint64_t *selected_key)
+{
+    const weather_service_snapshot_t *old = *snapshot;
+    const weather_service_snapshot_t *next = NULL;
+    (void)weather_service_snapshot_acquire(&next);
+    bool changed = old == NULL || next == NULL;
+    if (!changed && old != next)
+    {
+        if (selected_key == NULL)
+        {
+            changed = weather_ui_alerts_changed(&old->alerts, &next->alerts);
+        }
+        else
+        {
+            const weather_service_alert_t *before = _weather_alert_find_selected(old, *selected_key);
+            const weather_service_alert_t *after = _weather_alert_find_selected(next, *selected_key);
+            changed = old->alerts.meta.available != next->alerts.meta.available ||
+                      old->alerts.meta.stale != next->alerts.meta.stale ||
+                      old->alerts.meta.expired != next->alerts.meta.expired ||
+                      ((before == NULL) != (after == NULL)) ||
+                      (before != NULL && memcmp(before, after, sizeof(*before)) != 0);
+        }
+    }
+    weather_ui_release_snapshot(snapshot);
+    *snapshot = next;
+    return changed;
+}
+
 static void _weather_alert_navigation_complete(esp_err_t result,
         void *context)
 {
@@ -233,9 +262,11 @@ static void _weather_alerts_render(weather_alerts_state_t *state)
 
 static void _weather_alerts_refresh(weather_alerts_state_t *state)
 {
-    weather_ui_release_snapshot(&state->snapshot);
-    (void)weather_service_snapshot_acquire(&state->snapshot);
-    _weather_alerts_render(state);
+    if (_weather_alerts_sync(&state->snapshot, NULL) || state->snapshot == NULL ||
+            !state->snapshot->alerts.meta.available)
+    {
+        _weather_alerts_render(state);
+    }
 }
 
 static void _weather_alerts_event(event_bus_msg_id_t msg_id, uint32_t sub_type,
@@ -394,9 +425,10 @@ static void _weather_alert_detail_render(weather_alert_detail_state_t *state)
 static void _weather_alert_detail_refresh(
     weather_alert_detail_state_t *state)
 {
-    weather_ui_release_snapshot(&state->snapshot);
-    (void)weather_service_snapshot_acquire(&state->snapshot);
-    _weather_alert_detail_render(state);
+    if (_weather_alerts_sync(&state->snapshot, &state->selected_alert_key))
+    {
+        _weather_alert_detail_render(state);
+    }
 }
 
 static void _weather_alert_detail_event(event_bus_msg_id_t msg_id,

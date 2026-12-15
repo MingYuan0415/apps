@@ -1,12 +1,14 @@
 #include "weather_background.h"
 
 #include "app_ui.h"
+#include "esp_heap_caps.h"
 #include <stddef.h>
 #include <string.h>
 
 #define WEATHER_BACKGROUND_HORIZON_SIZE 520
 #define WEATHER_BACKGROUND_HORIZON_TOP_INSET 140
-#define WEATHER_SKY_TILE_WIDTH 4U
+#define WEATHER_SKY_PATTERN_WIDTH 4U
+#define WEATHER_SKY_FALLBACK_WIDTH 32U
 
 enum
 {
@@ -202,29 +204,17 @@ static uint32_t _weather_background_dither_channel(uint32_t value,
     return quantized > levels ? levels : quantized;
 }
 
-static void _weather_background_update_sky(weather_background_t *background)
+static bool _weather_background_update_sky(weather_background_t *background, uint32_t tile_width)
 {
-    if (background == NULL || !background->valid ||
-            background->root == NULL || background->sky_image == NULL)
-    {
-        return;
-    }
-    const int32_t height = lv_obj_get_height(background->root);
-    if (height <= 0)
-    {
-        return;
-    }
-    const size_t bytes = (size_t)height * WEATHER_SKY_TILE_WIDTH *
-                         sizeof(uint16_t);
-    if (background->sky_pixels == NULL || background->sky_height != height)
+    const int32_t height = background->height;
+    const size_t bytes = (size_t)height * tile_width * sizeof(uint16_t);
+    if (background->sky_pixels == NULL || background->sky_dsc.data_size != bytes)
     {
         lv_free(background->sky_pixels);
         background->sky_pixels = lv_malloc(bytes);
-        background->sky_height = background->sky_pixels != NULL ? height : 0;
         if (background->sky_pixels == NULL)
         {
-            lv_image_set_src(background->sky_image, NULL);
-            return;
+            return false;
         }
     }
 
@@ -239,18 +229,23 @@ static void _weather_background_update_sky(weather_background_t *background)
         const uint32_t red = (rgb >> 16) & 0xFFU;
         const uint32_t green = (rgb >> 8) & 0xFFU;
         const uint32_t blue = rgb & 0xFFU;
-        for (uint32_t column = 0U; column < WEATHER_SKY_TILE_WIDTH; ++column)
+        for (uint32_t column = 0U; column < WEATHER_SKY_PATTERN_WIDTH; ++column)
         {
             const uint32_t threshold =
-                s_bayer[(row & 3U) * WEATHER_SKY_TILE_WIDTH + column];
+                s_bayer[(row & 3U) * WEATHER_SKY_PATTERN_WIDTH + column];
             const uint32_t r5 = _weather_background_dither_channel(red, 5U,
                 threshold);
             const uint32_t g6 = _weather_background_dither_channel(green, 6U,
                 threshold);
             const uint32_t b5 = _weather_background_dither_channel(blue, 5U,
                 threshold);
-            pixels[row * WEATHER_SKY_TILE_WIDTH + column] =
+            pixels[row * tile_width + column] =
                 (uint16_t)((r5 << 11U) | (g6 << 5U) | b5);
+        }
+        uint16_t *line = pixels + row * tile_width;
+        for (uint32_t filled = WEATHER_SKY_PATTERN_WIDTH; filled < tile_width; filled *= 2U)
+        {
+            memcpy(line + filled, line, filled * sizeof(*line));
         }
     }
 
@@ -258,14 +253,14 @@ static void _weather_background_update_sky(weather_background_t *background)
     background->sky_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
     background->sky_dsc.header.cf = LV_COLOR_FORMAT_RGB565;
     background->sky_dsc.header.flags = 0U;
-    background->sky_dsc.header.w = WEATHER_SKY_TILE_WIDTH;
+    background->sky_dsc.header.w = tile_width;
     background->sky_dsc.header.h = (uint16_t)height;
-    background->sky_dsc.header.stride = WEATHER_SKY_TILE_WIDTH * 2U;
+    background->sky_dsc.header.stride = tile_width * 2U;
     background->sky_dsc.data_size = (uint32_t)bytes;
     background->sky_dsc.data = background->sky_pixels;
     lv_image_set_src(background->sky_image, &background->sky_dsc);
     lv_image_set_inner_align(background->sky_image, LV_IMAGE_ALIGN_TILE);
-    lv_obj_invalidate(background->sky_image);
+    return true;
 }
 
 static void _weather_background_draw_rect(lv_layer_t *layer,
@@ -652,10 +647,46 @@ static void _weather_background_draw_motifs(lv_event_t *event)
     }
 }
 
-static void _weather_background_size_event(lv_event_t *event)
+static void _weather_background_free_cache(weather_background_t *background)
 {
-    weather_background_t *background = lv_event_get_user_data(event);
-    _weather_background_update_sky(background);
+    heap_caps_free(background->cache.data);
+    background->cache = (lv_draw_buf_t)
+    {
+        0
+    };
+}
+
+static bool _weather_background_prepare_cache(weather_background_t *background)
+{
+    const uint32_t width = background->width;
+    const uint32_t height = background->height;
+    if (background->cache.data != NULL)
+    {
+        if (background->cache.header.w == width && background->cache.header.h == height)
+        {
+            return true;
+        }
+        _weather_background_free_cache(background);
+    }
+    const uint32_t stride = lv_draw_buf_width_to_stride(width, LV_COLOR_FORMAT_RGB565);
+    if (!stride || height > UINT32_MAX / stride)
+    {
+        return false;
+    }
+    const uint32_t bytes = stride * height;
+    void *pixels = heap_caps_aligned_calloc(LV_DRAW_BUF_ALIGN, 1U, bytes,
+                                            MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (pixels == NULL)
+    {
+        return false;
+    }
+    if (lv_draw_buf_init(&background->cache, width, height, LV_COLOR_FORMAT_RGB565,
+                         stride, pixels, bytes) != LV_RESULT_OK)
+    {
+        heap_caps_free(pixels);
+        return false;
+    }
+    return true;
 }
 
 void weather_background_create(weather_background_t *background,
@@ -683,8 +714,6 @@ void weather_background_create(weather_background_t *background,
     lv_obj_align(background->root, LV_ALIGN_TOP_LEFT, 0, 0);
     lv_obj_set_ignore_layout(background->root, true);
     lv_obj_set_style_bg_opa(background->root, LV_OPA_TRANSP, 0);
-    lv_obj_add_event_cb(background->root, _weather_background_size_event,
-                        LV_EVENT_SIZE_CHANGED, background);
 
     background->sky_image = lv_image_create(background->root);
     if (background->sky_image != NULL)
@@ -725,11 +754,18 @@ void weather_background_create(weather_background_t *background,
 void weather_background_apply(weather_background_t *background,
                               const weather_sky_selection_t *selection)
 {
-    if (background == NULL || selection == NULL)
+    if (background == NULL || selection == NULL || background->root == NULL)
     {
         return;
     }
 
+    lv_obj_update_layout(background->root);
+    background->width = lv_obj_get_width(background->root);
+    background->height = lv_obj_get_height(background->root);
+    if (background->width <= 0 || background->height <= 0)
+    {
+        return;
+    }
     background->selection = *selection;
     background->valid = true;
     weather_background_paint_t paint;
@@ -750,15 +786,48 @@ void weather_background_apply(weather_background_t *background,
         }
     }
 
-    _weather_background_update_sky(background);
     if (background->motif_layer != NULL)
     {
-        lv_obj_invalidate(background->motif_layer);
+        lv_obj_set_hidden(background->motif_layer, !visible);
     }
-    if (background->root != NULL)
+    const weather_palette_t *palette = weather_theme_palette(selection->family, selection->phase);
+    lv_obj_set_style_bg_color(background->root, lv_color_hex(palette->sky_mid), 0);
+    lv_obj_set_style_bg_opa(background->root, LV_OPA_COVER, 0);
+    if (background->sky_image == NULL)
     {
-        lv_obj_invalidate(background->root);
+        return;
     }
+    lv_image_set_src(background->sky_image, NULL);
+    if (_weather_background_prepare_cache(background))
+    {
+        if (_weather_background_update_sky(background, WEATHER_SKY_PATTERN_WIDTH) &&
+                lv_snapshot_take_to_draw_buf(background->root, LV_COLOR_FORMAT_RGB565,
+                                             &background->cache) == LV_RESULT_OK)
+        {
+            lv_image_set_src(background->sky_image, &background->cache);
+            lv_image_set_inner_align(background->sky_image, LV_IMAGE_ALIGN_TOP_LEFT);
+            if (background->motif_layer != NULL)
+            {
+                lv_obj_set_hidden(background->motif_layer, true);
+            }
+            if (background->bolt != NULL)
+            {
+                lv_obj_set_hidden(background->bolt, true);
+            }
+            return;
+        }
+        lv_image_set_src(background->sky_image, NULL);
+        _weather_background_free_cache(background);
+    }
+    if (!_weather_background_update_sky(background, WEATHER_SKY_FALLBACK_WIDTH))
+    {
+        background->valid = false;
+        if (background->bolt != NULL)
+        {
+            lv_obj_set_hidden(background->bolt, true);
+        }
+    }
+    lv_obj_invalidate(background->root);
 }
 
 void weather_background_destroy(weather_background_t *background)
@@ -767,8 +836,11 @@ void weather_background_destroy(weather_background_t *background)
     {
         return;
     }
+    if (background->sky_image != NULL)
+    {
+        lv_image_set_src(background->sky_image, NULL);
+    }
+    _weather_background_free_cache(background);
     lv_free(background->sky_pixels);
-    background->sky_pixels = NULL;
-    background->sky_height = 0;
     memset(background, 0, sizeof(*background));
 }

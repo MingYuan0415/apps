@@ -6,6 +6,10 @@
 #include <stdio.h>
 #include <string.h>
 
+#define WEATHER_HOURLY_INITIAL_ROWS 4U
+#define WEATHER_HOURLY_BATCH_ROWS   2U
+#define WEATHER_HOURLY_BATCH_MS     16U
+
 typedef enum weather_forecast_segment
 {
     WEATHER_FORECAST_CURRENT = 0,
@@ -13,6 +17,19 @@ typedef enum weather_forecast_segment
     WEATHER_FORECAST_DAILY,
     WEATHER_FORECAST_COUNT,
 } weather_forecast_segment_t;
+
+typedef struct weather_hour_row
+{
+    lv_obj_t *date;
+    lv_obj_t *time;
+    lv_obj_t *icon;
+    lv_obj_t *temperature;
+    lv_obj_t *chance;
+    lv_obj_t *condition;
+    lv_obj_t *rain;
+    lv_obj_t *detail;
+    uint32_t image_id;
+} weather_hour_row_t;
 
 typedef struct weather_forecast_state
 {
@@ -24,6 +41,15 @@ typedef struct weather_forecast_state
     const weather_service_snapshot_t *snapshot;
     event_bus_sub_handle_t subscription;
     weather_forecast_segment_t segment;
+    bool dirty[WEATHER_FORECAST_COUNT];
+    weather_hour_row_t hours[WEATHER_SERVICE_MAX_HOURS];
+    uint8_t hour_count;
+    uint8_t rendered_hours;
+    lv_timer_t *hour_timer;
+    lv_obj_t *interval;
+    lv_obj_t *scale;
+    lv_obj_t *chart;
+    lv_chart_series_t *series;
 } weather_forecast_state_t;
 
 _Static_assert(sizeof(weather_forecast_state_t) <= APP_MANAGER_PAGE_STATE_BYTES,
@@ -46,7 +72,7 @@ static void _weather_forecast_status(weather_forecast_state_t *state)
         weather_ui_format_dataset_time(meta, updated, sizeof(updated));
     }
     snprintf(text, sizeof(text), "和风天气%s%s", updated[0] ? " · " : "", updated);
-    app_ui_page_set_subtitle(&state->page, text);
+    app_ui_label_set_text_if(state->page.subtitle, text);
 
     weather_service_status_snapshot_t status = {0};
     const bool known = weather_service_get_status(&status) == ESP_OK;
@@ -159,7 +185,8 @@ static void _weather_forecast_now(lv_obj_t *tile, const weather_service_snapshot
     _weather_forecast_metric(row, "风力", value);
 }
 
-static void _weather_forecast_chart(lv_obj_t *tile, const weather_service_hourly_t *hourly)
+static void _weather_forecast_chart(weather_forecast_state_t *state,
+                                    const weather_service_hourly_t *hourly)
 {
     int32_t low = hourly->items[0].temperature_tenths_c;
     int32_t high = low;
@@ -175,89 +202,198 @@ static void _weather_forecast_chart(lv_obj_t *tile, const weather_service_hourly
             high = value;
         }
     }
-    lv_obj_t *row = _weather_forecast_row(tile, false);
+    if (state->chart == NULL)
+    {
+        lv_obj_t *tile = state->tiles[WEATHER_FORECAST_HOURLY];
+        lv_obj_t *row = _weather_forecast_row(tile, false);
+        state->interval = weather_ui_caption(row, "", WEATHER_COLOR_MUTED);
+        state->scale = weather_ui_caption(row, "", WEATHER_COLOR_SUN);
+        lv_obj_t *chart = lv_chart_create(tile);
+        state->chart = chart;
+        lv_obj_set_size(chart, LV_PCT(100), 72);
+        app_ui_make_passive(chart, false);
+        lv_chart_set_type(chart, LV_CHART_TYPE_LINE);
+        lv_chart_set_point_count(chart, hourly->count);
+        lv_chart_set_div_line_count(chart, 3, 0);
+        lv_obj_set_style_bg_opa(chart, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_border_width(chart, 0, 0);
+        lv_obj_set_style_pad_all(chart, 4, 0);
+        lv_obj_set_style_line_color(chart, lv_color_hex(APP_UI_COLOR_HAIRLINE), LV_PART_MAIN);
+        state->series = lv_chart_add_series(chart, lv_color_hex(WEATHER_COLOR_SUN),
+                                            LV_CHART_AXIS_PRIMARY_Y);
+    }
+    else if (state->hour_count != hourly->count)
+    {
+        lv_chart_set_point_count(state->chart, hourly->count);
+    }
     char start[20], end[20], text[64];
     weather_ui_format_time(&hourly->items[0].forecast_at, "%H:%M", start, sizeof(start));
     weather_ui_format_time(&hourly->items[hourly->count - 1U].forecast_at, "%H:%M", end, sizeof(end));
     snprintf(text, sizeof(text), "%s - %s", start, end);
-    weather_ui_caption(row, text, WEATHER_COLOR_MUTED);
+    app_ui_label_set_text_if(state->interval, text);
     snprintf(text, sizeof(text), "%.0f° ~ %.0f°", low / 10.0, high / 10.0);
-    weather_ui_caption(row, text, WEATHER_COLOR_SUN);
-    lv_obj_t *chart = lv_chart_create(tile);
-    lv_obj_set_size(chart, LV_PCT(100), 72);
-    app_ui_make_passive(chart, false);
-    lv_chart_set_type(chart, LV_CHART_TYPE_LINE);
-    lv_chart_set_point_count(chart, hourly->count);
-    lv_chart_set_axis_range(chart, LV_CHART_AXIS_PRIMARY_Y, low - 10, high + 10);
-    lv_chart_set_div_line_count(chart, 3, 0);
-    lv_obj_set_style_bg_opa(chart, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(chart, 0, 0);
-    lv_obj_set_style_pad_all(chart, 4, 0);
-    lv_obj_set_style_line_color(chart, lv_color_hex(APP_UI_COLOR_HAIRLINE), LV_PART_MAIN);
-    lv_chart_series_t *series = lv_chart_add_series(chart, lv_color_hex(WEATHER_COLOR_SUN),
-        LV_CHART_AXIS_PRIMARY_Y);
-    if (series != NULL)
+    app_ui_label_set_text_if(state->scale, text);
+    lv_chart_set_axis_range(state->chart, LV_CHART_AXIS_PRIMARY_Y, low - 10, high + 10);
+    if (state->series != NULL)
     {
         for (uint8_t index = 0; index < hourly->count; ++index)
         {
-            lv_chart_set_next_value(chart, series, hourly->items[index].temperature_tenths_c);
+            lv_chart_set_next_value(state->chart, state->series, hourly->items[index].temperature_tenths_c);
         }
     }
 }
 
-static void _weather_forecast_hour(lv_obj_t *tile, const weather_service_hour_t *hour)
+static void _weather_forecast_create_hour(lv_obj_t *tile, weather_hour_row_t *view)
 {
+    view->date = weather_ui_caption(tile, "", WEATHER_COLOR_MUTED);
     lv_obj_t *row = _weather_forecast_row(tile, true);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(row, 4, 0);
     lv_obj_t *top = _weather_forecast_row(row, false);
     lv_obj_set_flex_flow(top, LV_FLEX_FLOW_ROW_WRAP);
-    char text[80];
-    weather_ui_format_time(&hour->forecast_at, "%H:%M", text, sizeof(text));
-    weather_ui_caption(top, text[0] ? text : "--:--", WEATHER_COLOR_TEXT);
-    weather_ui_small_icon(top, hour->condition_code);
-    snprintf(text, sizeof(text), "%.0f°", hour->temperature_tenths_c / 10.0);
-    lv_obj_t *temperature = weather_ui_text_label(top, APP_THEME_FONT_HEAD);
-    lv_label_set_text(temperature, text);
-    snprintf(text, sizeof(text), "降水 %u%%", (unsigned)hour->precipitation_chance_percent);
-    weather_ui_caption(top, text, WEATHER_COLOR_RAIN);
+    view->time = weather_ui_caption(top, "", WEATHER_COLOR_TEXT);
+    view->temperature = weather_ui_text_label(top, APP_THEME_FONT_HEAD);
+    view->chance = weather_ui_caption(top, "", WEATHER_COLOR_RAIN);
     lv_obj_t *info = _weather_forecast_row(row, false);
-    lv_obj_t *condition = weather_ui_caption(info, "", WEATHER_COLOR_TEXT);
-    lv_obj_set_width(condition, 0);
-    lv_obj_set_flex_grow(condition, 1);
-    lv_label_set_text(condition, hour->condition_text[0] ? hour->condition_text : "天气未知");
-    snprintf(text, sizeof(text), "%.1f mm", hour->precipitation_tenths_mm / 10.0);
-    weather_ui_caption(info, text, WEATHER_COLOR_MUTED);
-    snprintf(text, sizeof(text), "湿度 %u%% · %.0f km/h", (unsigned)hour->humidity_percent,
-             hour->wind_speed_tenths_kmh / 10.0);
-    _weather_forecast_wrap(row, text, WEATHER_COLOR_MUTED);
+    view->condition = weather_ui_caption(info, "", WEATHER_COLOR_TEXT);
+    lv_obj_set_width(view->condition, 0);
+    lv_obj_set_flex_grow(view->condition, 1);
+    view->rain = weather_ui_caption(info, "", WEATHER_COLOR_MUTED);
+    view->detail = _weather_forecast_wrap(row, "", WEATHER_COLOR_MUTED);
 }
 
-static void _weather_forecast_hourly(lv_obj_t *tile, const weather_service_snapshot_t *snapshot)
+static void _weather_forecast_hour(weather_hour_row_t *view, const weather_service_hour_t *hour)
 {
-    if (snapshot == NULL || !snapshot->hourly.meta.available || !snapshot->hourly.count)
+    char text[80];
+    weather_ui_format_time(&hour->forecast_at, "%H:%M", text, sizeof(text));
+    app_ui_label_set_text_if(view->time, text[0] ? text : "--:--");
+    const uint32_t image_id = app_weather_ui_image_id(hour->condition_code, true);
+    if (view->icon == NULL || view->image_id != image_id)
     {
-        _weather_forecast_wrap(tile, "暂无逐小时预报", WEATHER_COLOR_MUTED);
+        if (view->icon != NULL)
+        {
+            lv_obj_delete(view->icon);
+        }
+        view->icon = weather_ui_small_icon(lv_obj_get_parent(view->time), hour->condition_code);
+        lv_obj_move_to_index(view->icon, 1);
+        view->image_id = image_id;
+    }
+    snprintf(text, sizeof(text), "%.0f°", hour->temperature_tenths_c / 10.0);
+    app_ui_label_set_text_if(view->temperature, text);
+    snprintf(text, sizeof(text), "降水 %u%%", (unsigned)hour->precipitation_chance_percent);
+    app_ui_label_set_text_if(view->chance, text);
+    app_ui_label_set_text_if(view->condition, hour->condition_text[0] ? hour->condition_text : "天气未知");
+    snprintf(text, sizeof(text), "%.1f mm", hour->precipitation_tenths_mm / 10.0);
+    app_ui_label_set_text_if(view->rain, text);
+    snprintf(text, sizeof(text), "湿度 %u%% · %.0f km/h", (unsigned)hour->humidity_percent,
+             hour->wind_speed_tenths_kmh / 10.0);
+    app_ui_label_set_text_if(view->detail, text);
+}
+
+static void _weather_forecast_rows(weather_forecast_state_t *state, uint8_t start, unsigned limit)
+{
+    const weather_service_hourly_t *hourly = &state->snapshot->hourly;
+    char previous[16] = "";
+    if (start > 0U)
+    {
+        weather_ui_format_time(&hourly->items[start - 1U].forecast_at, "%m-%d", previous, sizeof(previous));
+    }
+    for (uint8_t index = start; index < hourly->count && index < limit; ++index)
+    {
+        const weather_service_hour_t *hour = &hourly->items[index];
+        weather_hour_row_t *view = &state->hours[index];
+        if (view->date == NULL)
+        {
+            _weather_forecast_create_hour(state->tiles[WEATHER_FORECAST_HOURLY], view);
+        }
+        char date[16];
+        weather_ui_format_time(&hour->forecast_at, "%m-%d", date, sizeof(date));
+        const bool new_day = strcmp(previous, date) != 0;
+        lv_obj_set_hidden(view->date, !new_day);
+        if (new_day)
+        {
+            app_ui_label_set_text_if(view->date, date);
+            snprintf(previous, sizeof(previous), "%s", date);
+        }
+        _weather_forecast_hour(view, hour);
+        state->rendered_hours = index + 1U;
+    }
+}
+
+static void _weather_forecast_schedule_hours(weather_forecast_state_t *state)
+{
+    if (state->segment == WEATHER_FORECAST_HOURLY && state->snapshot != NULL &&
+            !state->dirty[WEATHER_FORECAST_HOURLY] && state->rendered_hours < state->hour_count)
+    {
+        if (state->hour_timer != NULL)
+        {
+            lv_timer_resume(state->hour_timer);
+        }
+        else
+        {
+            _weather_forecast_rows(state, state->rendered_hours, state->hour_count);
+        }
+    }
+    else if (state->hour_timer != NULL)
+    {
+        lv_timer_pause(state->hour_timer);
+    }
+}
+
+static void _weather_forecast_append_hours(lv_timer_t *timer)
+{
+    weather_forecast_state_t *state = lv_timer_get_user_data(timer);
+    _weather_forecast_rows(state, state->rendered_hours,
+                           state->rendered_hours + WEATHER_HOURLY_BATCH_ROWS);
+    if (state->rendered_hours >= state->hour_count)
+    {
+        lv_timer_pause(timer);
+    }
+}
+
+static void _weather_forecast_hourly(weather_forecast_state_t *state)
+{
+    lv_obj_t *tile = state->tiles[WEATHER_FORECAST_HOURLY];
+    const weather_service_snapshot_t *snapshot = state->snapshot;
+    const uint8_t count = snapshot != NULL && snapshot->hourly.meta.available ?
+                          snapshot->hourly.count : 0U;
+    if (state->hour_count != count && (state->hour_count <= 1U || count <= 1U))
+    {
+        lv_obj_clean(tile);
+        memset(state->hours, 0, sizeof(state->hours));
+        state->chart = NULL;
+        state->series = NULL;
+        state->interval = NULL;
+        state->scale = NULL;
+        state->rendered_hours = 0U;
+    }
+    while (state->rendered_hours > count)
+    {
+        weather_hour_row_t *view = &state->hours[--state->rendered_hours];
+        lv_obj_delete(view->date);
+        lv_obj_delete(lv_obj_get_parent(view->detail));
+        *view = (weather_hour_row_t)
+        {
+            0
+        };
+    }
+    if (!count)
+    {
+        state->hour_count = 0U;
+        if (!lv_obj_get_child_count(tile))
+        {
+            _weather_forecast_wrap(tile, "暂无逐小时预报", WEATHER_COLOR_MUTED);
+        }
         return;
     }
     const weather_service_hourly_t *hourly = &snapshot->hourly;
     if (hourly->count > 1U)
     {
-        _weather_forecast_chart(tile, hourly);
+        _weather_forecast_chart(state, hourly);
     }
-    char previous[16] = "";
-    for (uint8_t index = 0; index < hourly->count; ++index)
-    {
-        const weather_service_hour_t *hour = &hourly->items[index];
-        char date[16];
-        weather_ui_format_time(&hour->forecast_at, "%m-%d", date, sizeof(date));
-        if (strcmp(previous, date) != 0)
-        {
-            weather_ui_caption(tile, date, WEATHER_COLOR_MUTED);
-            snprintf(previous, sizeof(previous), "%s", date);
-        }
-        _weather_forecast_hour(tile, hour);
-    }
+    state->hour_count = count;
+    _weather_forecast_rows(state, 0U, state->rendered_hours > WEATHER_HOURLY_INITIAL_ROWS ?
+                           state->rendered_hours : WEATHER_HOURLY_INITIAL_ROWS);
 }
 
 static const char *_weather_forecast_weekday(const char *date)
@@ -333,33 +469,75 @@ static void _weather_forecast_daily(lv_obj_t *tile, const weather_service_snapsh
     }
 }
 
-static void _weather_forecast_refresh(weather_forecast_state_t *state)
+static void _weather_forecast_prepare(weather_forecast_state_t *state, unsigned index)
 {
-    weather_ui_release_snapshot(&state->snapshot);
-    (void)weather_service_snapshot_acquire(&state->snapshot);
-    _weather_forecast_status(state);
-    int32_t positions[WEATHER_FORECAST_COUNT];
-    for (unsigned index = 0; index < WEATHER_FORECAST_COUNT; ++index)
+    if (index >= WEATHER_FORECAST_COUNT || !state->dirty[index])
     {
-        positions[index] = lv_obj_get_scroll_y(state->tiles[index]);
-        lv_obj_clean(state->tiles[index]);
+        return;
     }
-    _weather_forecast_now(state->tiles[WEATHER_FORECAST_CURRENT], state->snapshot);
-    _weather_forecast_hourly(state->tiles[WEATHER_FORECAST_HOURLY], state->snapshot);
-    _weather_forecast_daily(state->tiles[WEATHER_FORECAST_DAILY], state->snapshot);
-    lv_obj_update_layout(state->tileview);
-    for (unsigned index = 0; index < WEATHER_FORECAST_COUNT; ++index)
+    state->dirty[index] = false;
+    lv_obj_t *tile = state->tiles[index];
+    const int32_t position = lv_obj_get_scroll_y(tile);
+    if (index == WEATHER_FORECAST_HOURLY)
     {
-        if (positions[index] > 0)
+        _weather_forecast_hourly(state);
+    }
+    else
+    {
+        lv_obj_clean(tile);
+        if (index == WEATHER_FORECAST_CURRENT)
         {
-            lv_obj_scroll_to_y(state->tiles[index], positions[index], LV_ANIM_OFF);
+            _weather_forecast_now(tile, state->snapshot);
+        }
+        else
+        {
+            _weather_forecast_daily(tile, state->snapshot);
         }
     }
+    if (position > 0)
+    {
+        lv_obj_update_layout(tile);
+        lv_obj_scroll_to_y(tile, position, LV_ANIM_OFF);
+    }
+}
+
+static void _weather_forecast_visible_tiles(weather_forecast_state_t *state)
+{
+    const int32_t width = lv_obj_get_content_width(state->tileview);
+    const int32_t offset = lv_obj_get_scroll_x(state->tileview);
+    if (width <= 0 || offset < 0)
+    {
+        return;
+    }
+    const unsigned first = (unsigned)(offset / width);
+    _weather_forecast_prepare(state, first);
+    if (offset % width != 0)
+    {
+        _weather_forecast_prepare(state, first + 1U);
+    }
+}
+
+static void _weather_forecast_scroll(lv_event_t *event)
+{
+    _weather_forecast_visible_tiles(lv_event_get_user_data(event));
+}
+
+static void _weather_forecast_refresh(weather_forecast_state_t *state)
+{
+    const uint32_t changes = weather_ui_sync_snapshot(&state->snapshot, NULL);
+    state->dirty[WEATHER_FORECAST_CURRENT] |= (changes & WEATHER_SERVICE_DATA_CURRENT) != 0U;
+    state->dirty[WEATHER_FORECAST_HOURLY] |= (changes & WEATHER_SERVICE_DATA_HOURLY) != 0U;
+    state->dirty[WEATHER_FORECAST_DAILY] |= (changes & WEATHER_SERVICE_DATA_DAILY) != 0U;
+    _weather_forecast_prepare(state, state->segment);
+    _weather_forecast_schedule_hours(state);
+    _weather_forecast_status(state);
 }
 
 static void _weather_forecast_select(weather_forecast_state_t *state, weather_forecast_segment_t segment)
 {
     state->segment = segment;
+    _weather_forecast_prepare(state, segment);
+    _weather_forecast_schedule_hours(state);
     for (unsigned index = 0; index < WEATHER_FORECAST_COUNT; ++index)
     {
         app_ui_chip_set_selected(state->buttons[index], index == segment);
@@ -402,6 +580,7 @@ static void _weather_forecast_event(event_bus_msg_id_t msg_id, uint32_t sub_type
     if (state->page.root != NULL && weather_ui_is_snapshot_event(msg_id, sub_type, payload, payload_size))
     {
         _weather_forecast_refresh(state);
+        _weather_forecast_visible_tiles(state);
     }
 }
 
@@ -469,6 +648,9 @@ static void _weather_forecast_mount(const app_manager_page_context_t *context)
         state->tiles[index] = tile;
     }
     lv_obj_add_event_cb(state->tileview, _weather_forecast_tile_event, LV_EVENT_VALUE_CHANGED, state);
+    lv_obj_add_event_cb(state->tileview, _weather_forecast_scroll, LV_EVENT_SCROLL, state);
+    state->hour_timer = app_ui_timer_create_passive(_weather_forecast_append_hours,
+        WEATHER_HOURLY_BATCH_MS, state);
 }
 
 static void _weather_forecast_resume(const app_manager_page_context_t *context)
@@ -493,6 +675,10 @@ static void _weather_forecast_resume(const app_manager_page_context_t *context)
 static esp_err_t _weather_forecast_pause(const app_manager_page_context_t *context)
 {
     weather_forecast_state_t *state = context->state;
+    if (state->hour_timer != NULL)
+    {
+        lv_timer_pause(state->hour_timer);
+    }
     esp_err_t result = weather_ui_unsubscribe(&state->subscription);
     weather_ui_release_snapshot(&state->snapshot);
     return result;
@@ -501,6 +687,10 @@ static esp_err_t _weather_forecast_pause(const app_manager_page_context_t *conte
 static void _weather_forecast_unmount(const app_manager_page_context_t *context)
 {
     weather_forecast_state_t *state = context->state;
+    if (state->hour_timer != NULL)
+    {
+        lv_timer_delete(state->hour_timer);
+    }
     weather_ui_release_snapshot(&state->snapshot);
     app_ui_page_destroy(&state->page);
     *state = (weather_forecast_state_t)

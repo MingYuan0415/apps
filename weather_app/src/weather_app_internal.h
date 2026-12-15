@@ -63,6 +63,22 @@ const char *weather_ui_state_short_text(weather_service_state_t state);
 app_ui_status_t weather_ui_state_color(weather_service_state_t state);
 void weather_ui_release_snapshot(
     const weather_service_snapshot_t **snapshot);
+/**
+ * @brief Replace a root or forecast lease and compare data across coalesced events.
+ * @param snapshot holds the current lease and receives its replacement.
+ * @param previous_location receives the root display flag, or NULL for forecast only.
+ * @return Changed dataset bits, or all bits for a full synchronization.
+ */
+uint32_t weather_ui_sync_snapshot(const weather_service_snapshot_t **snapshot,
+                                  bool *previous_location);
+/**
+ * @brief Compare warning summaries without reading alert bodies.
+ * @param old is the previous warning dataset.
+ * @param next is the replacement dataset.
+ * @return Whether the root preview or warning list needs updating.
+ */
+bool weather_ui_alerts_changed(const weather_service_alerts_t *old,
+                               const weather_service_alerts_t *next);
 esp_err_t weather_ui_unsubscribe(event_bus_sub_handle_t *subscription);
 bool weather_ui_is_snapshot_event(event_bus_msg_id_t msg_id,
                                   uint32_t sub_type, const void *payload,
