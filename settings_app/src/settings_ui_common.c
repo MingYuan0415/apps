@@ -280,7 +280,7 @@ lv_obj_t *settings_ui_add_network_row(lv_obj_t *group, const char *ssid,
     app_ui_click_only(row);
     _group_row_base(group, row, 72, true);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_START);
     lv_obj_set_style_pad_row(row, 2, 0);
 

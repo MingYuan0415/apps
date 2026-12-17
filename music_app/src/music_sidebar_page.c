@@ -217,7 +217,7 @@ static lv_obj_t *_sidebar_card(lv_obj_t *parent, uint32_t image_id,
     lv_obj_set_style_bg_color(card, lv_color_hex(APP_UI_COLOR_SURFACE_HI),
                               LV_STATE_PRESSED);
     lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
+    lv_obj_set_flex_align(card, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_START);
     lv_obj_t *icon = music_ui_image(card, image_id, fallback, icon_size);
     if (icon != NULL)

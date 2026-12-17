@@ -4,6 +4,11 @@
 
 #include <string.h>
 
+#define MUSIC_LOGIN_METHOD_ROW_HEIGHT 72
+#define MUSIC_LOGIN_METHOD_ROW_PAD 8
+#define MUSIC_LOGIN_METHOD_TEXT_MIN_HEIGHT \
+    (MUSIC_LOGIN_METHOD_ROW_HEIGHT - 2 * MUSIC_LOGIN_METHOD_ROW_PAD)
+
 typedef struct music_login_method_state
 {
     app_ui_page_t page;
@@ -96,13 +101,13 @@ static lv_obj_t *_method_channel_row(lv_obj_t *parent, const char *well_text,
     app_ui_click_only(row);
     lv_obj_set_width(row, LV_PCT(100));
     lv_obj_set_height(row, LV_SIZE_CONTENT);
-    lv_obj_set_style_min_height(row, 72, 0);
+    lv_obj_set_style_min_height(row, MUSIC_LOGIN_METHOD_ROW_HEIGHT, 0);
     music_ui_flat_button_reset(row, APP_UI_RADIUS_CARD);
     lv_obj_set_style_bg_color(row, lv_color_hex(APP_UI_COLOR_SURFACE), 0);
     lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(row, lv_color_hex(APP_UI_COLOR_SURFACE_HI),
                               LV_STATE_PRESSED);
-    lv_obj_set_style_pad_all(row, 8, 0);
+    lv_obj_set_style_pad_all(row, MUSIC_LOGIN_METHOD_ROW_PAD, 0);
     lv_obj_set_style_pad_column(row, 12, 0);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START,
@@ -118,7 +123,10 @@ static lv_obj_t *_method_channel_row(lv_obj_t *parent, const char *well_text,
     lv_obj_set_width(text, 0);
     lv_obj_set_flex_grow(text, 1);
     lv_obj_set_height(text, LV_SIZE_CONTENT);
+    lv_obj_set_style_min_height(text, MUSIC_LOGIN_METHOD_TEXT_MIN_HEIGHT, 0);
     lv_obj_set_flex_flow(text, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(text, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_START);
     lv_obj_set_style_pad_row(text, 2, 0);
     app_ui_make_passive(text, false);
     (void)music_ui_row_label(text, title, APP_THEME_FONT_BODY,

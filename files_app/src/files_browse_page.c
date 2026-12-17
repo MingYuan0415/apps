@@ -159,17 +159,29 @@ static void _files_browse_row(files_browse_state_t *state,
     lv_obj_set_style_border_width(row, 0, 0);
     lv_obj_set_style_shadow_width(row, 0, 0);
     lv_obj_set_style_pad_all(row, 12, 0);
-    lv_obj_set_style_pad_column(row, 12, 0);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_START);
     lv_obj_set_scrollable(row, false);
     lv_obj_add_event_cb(row, _files_browse_row_event, LV_EVENT_CLICKED, state);
-    lv_obj_t *icon = app_ui_image(row, directory ? APP_IMAGE_UI_FOLDER :
+    lv_obj_t *content = lv_obj_create(row);
+    if (content == NULL)
+    {
+        return;
+    }
+    lv_obj_remove_style_all(content);
+    lv_obj_set_width(content, LV_PCT(100));
+    lv_obj_set_height(content, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(content, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(content, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(content, 12, 0);
+    app_ui_make_passive(content, false);
+    lv_obj_t *icon = app_ui_image(content, directory ? APP_IMAGE_UI_FOLDER :
                                   APP_IMAGE_UI_FILE, LV_SYMBOL_IMAGE, 24);
     app_ui_icon_set_color(icon, directory ? APP_UI_COLOR_RAIN : APP_UI_COLOR_MUTED);
     app_ui_make_passive(icon, false);
-    lv_obj_t *name = lv_label_create(row);
+    lv_obj_t *name = lv_label_create(content);
     lv_obj_set_width(name, 0);
     lv_obj_set_height(name, LV_SIZE_CONTENT);
     lv_obj_set_flex_grow(name, 1);
@@ -182,7 +194,7 @@ static void _files_browse_row(files_browse_state_t *state,
     {
         char text[24];
         files_format_size(entry->size_bytes, text, sizeof(text));
-        lv_obj_t *size = lv_label_create(row);
+        lv_obj_t *size = lv_label_create(content);
         lv_obj_set_style_text_color(size, lv_color_hex(APP_UI_COLOR_FAINT), 0);
         lv_obj_set_style_text_font(size, app_ui_font(APP_THEME_FONT_SMALL), 0);
         app_ui_make_passive(size, false);

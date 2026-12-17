@@ -502,8 +502,12 @@ int main(void)
     assert(_test_label_height("条目标题") ==
            lv_font_get_line_height(NULL));
     lv_obj_t *value = NULL;
-    (void)app_ui_group_add_value(group, "名称", "值", &value);
-    assert(value != NULL);
+    lv_obj_t *value_row =
+        app_ui_group_add_value(group, "名称", "值", &value);
+    assert(value_row != NULL && value != NULL);
+    assert(value_row->flex_main == LV_FLEX_ALIGN_CENTER);
+    assert(value->parent != NULL && value->parent->parent == value_row);
+    assert(value->parent->flex_cross == LV_FLEX_ALIGN_CENTER);
     assert(_test_label_height("名称") == lv_font_get_line_height(NULL));
     assert(_test_label_height("值") == lv_font_get_line_height(NULL));
     lv_obj_t *tile = app_ui_add_icon_tile(page.content, 0U, LV_SYMBOL_IMAGE,

@@ -1141,7 +1141,7 @@ static void _test_browse_row_opens_detail(void)
     /* A file opens its detail page; the request carries the child path. */
     lv_obj_t *file_label = _test_find_live_label("a.txt");
     assert(file_label != NULL);
-    lv_obj_t *row = file_label->parent;
+    lv_obj_t *row = _test_find_button_for_label("a.txt");
     assert(row != NULL && row->button);
     _test_click(row);
     assert(s_nav.calls == 1U);
@@ -1159,7 +1159,9 @@ static void _test_browse_row_opens_detail(void)
     /* A directory navigates in place, restarting the enumeration. */
     lv_obj_t *directory_label = _test_find_live_label("相册");
     assert(directory_label != NULL);
-    _test_click(directory_label->parent);
+    lv_obj_t *directory_row = _test_find_button_for_label("相册");
+    assert(directory_row != NULL && directory_row->button);
+    _test_click(directory_row);
     assert(s_nav.calls == 1U);
     files_browse_page_definition.ops->unmount(&context);
     assert(files_browse_page_definition.ops->stop(&context) == ESP_OK);

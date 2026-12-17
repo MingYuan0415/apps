@@ -6,6 +6,7 @@
 #include <string.h>
 
 #define MUSIC_QUEUE_ROW_HEIGHT 72
+#define MUSIC_QUEUE_MAIN_HEIGHT (MUSIC_QUEUE_ROW_HEIGHT - 12)
 #define MUSIC_QUEUE_PAGE_SIZE 20U
 
 typedef struct music_queue_state
@@ -413,7 +414,7 @@ static void _queue_build_page(music_queue_state_t *state)
             lv_obj_set_width(main, 0);
             lv_obj_set_flex_grow(main, 1);
             lv_obj_set_height(main, LV_SIZE_CONTENT);
-            lv_obj_set_style_min_height(main, MUSIC_QUEUE_ROW_HEIGHT - 12, 0);
+            lv_obj_set_style_min_height(main, MUSIC_QUEUE_MAIN_HEIGHT, 0);
             music_ui_flat_button_reset(main, APP_UI_RADIUS_CONTROL);
             lv_obj_set_style_bg_color(main, lv_color_hex(APP_UI_COLOR_SURFACE),
                                       LV_STATE_PRESSED);
@@ -445,7 +446,10 @@ static void _queue_build_page(music_queue_state_t *state)
             lv_obj_set_width(text, 0);
             lv_obj_set_flex_grow(text, 1);
             lv_obj_set_height(text, LV_SIZE_CONTENT);
+            lv_obj_set_style_min_height(text, MUSIC_QUEUE_MAIN_HEIGHT, 0);
             lv_obj_set_flex_flow(text, LV_FLEX_FLOW_COLUMN);
+            lv_obj_set_flex_align(text, LV_FLEX_ALIGN_CENTER,
+                                  LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
             lv_obj_set_style_pad_row(text, 1, 0);
             app_ui_make_passive(text, false);
             _queue_label(text, song->title, APP_THEME_FONT_BODY,

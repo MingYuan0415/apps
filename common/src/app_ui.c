@@ -1348,7 +1348,23 @@ lv_obj_t *app_ui_group_add_value(lv_obj_t *group, const char *name,
     }
     /* Read-only: drags over it belong to the page scroll. */
     app_ui_make_passive(row, false);
-    lv_obj_t *value_label = _app_ui_value_pair(row, name, value);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_START);
+    lv_obj_t *content = lv_obj_create(row);
+    if (content == NULL)
+    {
+        return row;
+    }
+    lv_obj_remove_style_all(content);
+    lv_obj_set_width(content, LV_PCT(100));
+    lv_obj_set_height(content, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(content, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(content, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(content, 14, 0);
+    app_ui_make_passive(content, false);
+    lv_obj_t *value_label = _app_ui_value_pair(content, name, value);
     if (value_out != NULL)
     {
         *value_out = value_label;
