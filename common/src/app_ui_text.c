@@ -98,6 +98,7 @@ static bool _is_cjk(uint32_t code)
            ((code >= 0x31C0U) && (code <= 0x31EFU)) ||
            ((code >= 0x4E00U) && (code <= 0x9FFFU)) ||
            ((code >= 0xFE10U) && (code <= 0xFE1FU)) ||
+           ((code >= 0xFE30U) && (code <= 0xFE4FU)) ||
            ((code >= 0xFF01U) && (code <= 0xFF5EU));
 }
 
@@ -196,6 +197,7 @@ static size_t _fitting_end(const char *text, size_t length, size_t start,
     size_t cursor = start;
     size_t fitted = start;
     int32_t used = 0;
+    bool overflowed = false;
 
     while (cursor < length)
     {
@@ -204,6 +206,7 @@ static size_t _fitting_end(const char *text, size_t length, size_t start,
 
         if ((cursor > start) && ((used + width) > max_width))
         {
+            overflowed = true;
             break;
         }
         used += width;
@@ -212,6 +215,12 @@ static size_t _fitting_end(const char *text, size_t length, size_t start,
         {
             fitted = cursor;
         }
+    }
+    /* The whole remainder fits: keep it together even though an earlier
+     * breakable point was recorded along the way. */
+    if (!overflowed)
+    {
+        return cursor;
     }
     if (fitted > start)
     {

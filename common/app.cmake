@@ -15,8 +15,6 @@ set(MT_APP_INCLUDE_DIRS include)
 set(MT_APP_PRIVATE_REQUIRES
     app_core
     app_theme
-    event_bus
-    freertos
     lvgl__lvgl
     mt_log
     nv_storage

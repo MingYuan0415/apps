@@ -69,11 +69,12 @@ typedef struct app_ui_ime_binding
  * @brief Page-owned input method state.
  *
  * The object lives in the page's private state and is created in MOUNT and
- * destroyed in UNMOUNT. The keyboard host is a normal flex child of
- * app_ui_page_t.root, so showing it shrinks the page content instead of
- * covering the focused field. Chinese uses an app-owned T9 state machine and
- * a phone-style nine-key pad; English uses a separate LVGL keyboard for the
- * text and number pages and an app-owned scrollable symbol page.
+ * destroyed in UNMOUNT before app_ui_page_destroy(). The keyboard host is a
+ * normal flex child of app_ui_page_t.root, so showing it shrinks the page
+ * content instead of covering the focused field. Chinese uses an app-owned T9
+ * state machine and a phone-style nine-key pad; English uses a separate LVGL
+ * keyboard for the text and number pages and an app-owned scrollable symbol
+ * page.
  */
 typedef struct app_ui_ime
 {
@@ -122,7 +123,8 @@ typedef struct app_ui_ime
  * @brief Create the hidden keyboard host under a page root.
  *
  * @param page is the mounted page that owns the IME.
- * @param ime receives the initialized state; must be zeroed by the caller.
+ * @param ime receives the initialized state; any existing contents are
+ *            discarded.
  * @return ESP_OK on success, otherwise an allocation/state error.
  */
 esp_err_t app_ui_ime_create(app_ui_page_t *page, app_ui_ime_t *ime);
@@ -164,8 +166,13 @@ void app_ui_ime_pause(app_ui_ime_t *ime);
 /**
  * @brief Destroy every object owned by the IME.
  *
- * The floating candidate grid is removed before the keyboard host; every
- * other keyboard object is a child of the host and is freed with it.
+ * Removes the event callbacks registered on bound text areas, the page
+ * content, and the host, then deletes the floating candidate grid before the
+ * keyboard host; every other keyboard object is a child of the host and is
+ * freed with it.
+ *
+ * Must run before app_ui_page_destroy(): the host and floating candidate grid
+ * are children of the page root, and the callbacks reference page->content.
  *
  * @param ime is the page-owned IME.
  */

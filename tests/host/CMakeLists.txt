@@ -72,7 +72,10 @@ target_include_directories(app_ui_navigation_test PRIVATE
     ../../../app_manager/app_theme/include
 )
 
-target_compile_definitions(app_ui_navigation_test PRIVATE _GNU_SOURCE)
+target_compile_definitions(app_ui_navigation_test PRIVATE
+    _GNU_SOURCE
+    APPS_HOST_TRACK_OBJECT_PROPS=1
+)
 configure_apps_host_target(app_ui_navigation_test)
 target_compile_options(app_ui_navigation_test PRIVATE
     -ffunction-sections
@@ -83,6 +86,38 @@ target_link_options(app_ui_navigation_test PRIVATE
 )
 
 add_apps_host_test(app_ui_navigation_test app_ui_navigation_test)
+
+add_executable(app_ui_runtime_test
+    app_ui_runtime_test.c
+    ../../common/src/app_ui.c
+    ../../common/src/app_ui_text.c
+    ../../common/src/app_ui_pull_refresh.c
+    ../../common/src/app_ui_toast.c
+    ../../common/src/app_ui_ime.c
+    ../../common/src/app_ui_ime_dict.c
+)
+
+target_include_directories(app_ui_runtime_test PRIVATE
+    include
+    ../../common/include
+    ../../../app_manager/app_core/include
+    ../../../app_manager/app_theme/include
+)
+
+target_compile_definitions(app_ui_runtime_test PRIVATE
+    _GNU_SOURCE
+    APPS_HOST_TRACK_USER_FLAGS=1
+)
+configure_apps_host_target(app_ui_runtime_test)
+target_compile_options(app_ui_runtime_test PRIVATE
+    -ffunction-sections
+    -fdata-sections
+)
+target_link_options(app_ui_runtime_test PRIVATE
+    -Wl,--gc-sections
+)
+
+add_apps_host_test(app_ui_runtime_test app_ui_runtime_test)
 
 add_executable(menu_app_test
     menu_app_test.c
@@ -267,6 +302,22 @@ configure_apps_host_target(settings_wifi_credentials_test)
 add_apps_host_test(settings_wifi_credentials_test
                    settings_wifi_credentials_test)
 
+add_executable(apps_device_link_window_test
+    apps_device_link_window_test.c
+)
+
+target_include_directories(apps_device_link_window_test PRIVATE
+    include
+    ../../common/include
+    ../../../middleware/components/device_link_service/include
+    ../../../middleware/components/event_bus/include
+    ../../../middleware/components/ble_runtime/include
+)
+
+configure_apps_host_target(apps_device_link_window_test)
+add_apps_host_test(apps_device_link_window_test
+                   apps_device_link_window_test)
+
 add_executable(weather_icon_test
     weather_icon_test.c
     ../../common/src/app_weather_ui.c
@@ -288,6 +339,18 @@ target_link_options(weather_icon_test PRIVATE
 )
 
 add_apps_host_test(weather_icon_test weather_icon_test)
+
+add_executable(weather_alert_text_test
+    weather_alert_text_test.c
+    ../../weather_app/src/weather_alert_text.c
+)
+
+target_include_directories(weather_alert_text_test PRIVATE
+    ../../weather_app/src
+)
+
+configure_apps_host_target(weather_alert_text_test)
+add_apps_host_test(weather_alert_text_test weather_alert_text_test)
 
 add_executable(weather_theme_test
     weather_theme_test.c

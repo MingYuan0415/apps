@@ -6,6 +6,7 @@ int main(void)
 {
     weather_service_alerts_t alerts =
     {
+        .meta.available = true,
         .count = 4U,
         .items =
         {
@@ -27,6 +28,9 @@ int main(void)
     assert(apps_weather_alert_summary(&alerts, 30).count == 0U);
     alerts.meta.stale = false;
     alerts.meta.expired = true;
+    assert(apps_weather_alert_summary(&alerts, 30).count == 0U);
+    alerts.meta.expired = false;
+    alerts.meta.available = false;
     assert(apps_weather_alert_summary(&alerts, 30).count == 0U);
     return 0;
 }

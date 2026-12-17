@@ -28,7 +28,7 @@ static void _pull_translate(app_ui_pull_refresh_t *refresh, int32_t value)
     {
         lv_obj_set_style_translate_y(refresh->header, value, 0);
     }
-    if (refresh->content != NULL)
+    if (refresh->content != NULL && refresh->content != refresh->root)
     {
         lv_obj_set_style_translate_y(refresh->content, value, 0);
     }
@@ -174,9 +174,14 @@ static bool _pull_install_handlers(app_ui_pull_refresh_t *refresh)
     refresh->attached = true;
     refresh->root_event = lv_obj_add_event_cb(refresh->root, _pull_event,
         LV_EVENT_ALL, refresh);
-    refresh->content_event = lv_obj_add_event_cb(refresh->content, _pull_event,
-        LV_EVENT_ALL, refresh);
-    if (refresh->root_event == NULL || refresh->content_event == NULL)
+    if (refresh->root_event != NULL && refresh->content != refresh->root)
+    {
+        refresh->content_event = lv_obj_add_event_cb(refresh->content,
+            _pull_event, LV_EVENT_ALL, refresh);
+    }
+    if (refresh->root_event == NULL ||
+            (refresh->content != refresh->root &&
+             refresh->content_event == NULL))
     {
         refresh->attached = false;
         if (refresh->root_event != NULL)
@@ -202,12 +207,18 @@ void app_ui_pull_refresh_attach(app_ui_pull_refresh_t *refresh,
                                 app_ui_pull_refresh_cb_t on_refresh,
                                 void *user_data)
 {
-    if (refresh == NULL || page == NULL || page->root == NULL ||
-            page->content == NULL)
+    if (refresh == NULL)
     {
         return;
     }
     memset(refresh, 0, sizeof(*refresh));
+    /* A headerless Home page reuses its root as content, so there is no
+     * separate layer to translate and reveal the hint. Leave it detached. */
+    if (page == NULL || page->root == NULL || page->content == NULL ||
+            page->root == page->content)
+    {
+        return;
+    }
     refresh->root = page->root;
     if (page->header != NULL && lv_obj_get_parent(page->header) != page->content)
     {

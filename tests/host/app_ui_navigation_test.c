@@ -1,4 +1,5 @@
 #include "app_ui.h"
+#include "app_ui_theme.h"
 
 #include <assert.h>
 #include <stdbool.h>
@@ -7,7 +8,7 @@
 #include <string.h>
 
 #define TEST_QUEUE_CAPACITY 24U
-#define TEST_OBJECT_CAPACITY 32U
+#define TEST_OBJECT_CAPACITY 192U
 
 struct lv_obj_t
 {
@@ -16,6 +17,11 @@ struct lv_obj_t
     bool explicit_font;
     uint32_t flags;
     uint32_t state;
+    int32_t height;
+    int32_t min_height;
+    int32_t flex_main;
+    int32_t flex_cross;
+    int32_t flex_track;
     lv_obj_t *parent;
     const lv_font_t *font;
     char text[32];
@@ -67,6 +73,34 @@ static lv_obj_t *_test_object_create(lv_obj_t *parent, bool label)
     }
     assert(false);
     return NULL;
+}
+
+static lv_obj_t *_test_label_object(const char *text)
+{
+    for (size_t index = 0U; index < TEST_OBJECT_CAPACITY; ++index)
+    {
+        if (s_objects[index].live && s_objects[index].label &&
+                strcmp(s_objects[index].text, text) == 0)
+        {
+            return &s_objects[index];
+        }
+    }
+    assert(false);
+    return NULL;
+}
+
+static int32_t _test_label_height(const char *text)
+{
+    for (size_t index = 0U; index < TEST_OBJECT_CAPACITY; ++index)
+    {
+        if (s_objects[index].live && s_objects[index].label &&
+                strcmp(s_objects[index].text, text) == 0)
+        {
+            return s_objects[index].height;
+        }
+    }
+    assert(false);
+    return 0;
 }
 
 static size_t _test_explicit_font_count(const char *text,
@@ -162,6 +196,29 @@ void lv_obj_remove_style(lv_obj_t *object, void *style, int selector)
     (void)selector;
 }
 
+void lv_obj_set_height(lv_obj_t *object, int32_t height)
+{
+    assert(object != NULL);
+    object->height = height;
+}
+
+void lv_obj_set_style_min_height(lv_obj_t *object, int32_t height,
+                                 int selector)
+{
+    assert(object != NULL);
+    assert(selector == 0);
+    object->min_height = height;
+}
+
+void lv_obj_set_flex_align(lv_obj_t *object, int main_place,
+                           int cross_place, int track_place)
+{
+    assert(object != NULL);
+    object->flex_main = main_place;
+    object->flex_cross = cross_place;
+    object->flex_track = track_place;
+}
+
 lv_obj_t *lv_obj_get_child(lv_obj_t *object, int32_t index)
 {
     int32_t seen = 0;
@@ -210,13 +267,14 @@ void lv_obj_delete(lv_obj_t *object)
     object->live = false;
 }
 
-void lv_obj_add_event_cb(lv_obj_t *object, lv_event_cb_t callback,
-                         lv_event_code_t code, void *user_data)
+void *lv_obj_add_event_cb(lv_obj_t *object, lv_event_cb_t callback,
+                          lv_event_code_t code, void *user_data)
 {
     (void)callback;
     (void)code;
     (void)user_data;
     assert(object != NULL);
+    return NULL;
 }
 
 lv_obj_t *lv_event_get_target(lv_event_t *event)
@@ -411,11 +469,57 @@ int main(void)
     app_ui_make_passive(custom_scroll, false);
     assert((custom_scroll->flags & LV_OBJ_FLAG_SCROLL_MOMENTUM) == 0U);
     app_ui_page_set_subtitle(&page, "动态副标题");
-    (void)app_ui_add_action(page.content, NULL, "导航", NULL, NULL, NULL);
+    lv_obj_t *navigation_action =
+        app_ui_add_action(page.content, NULL, "导航", NULL, NULL, NULL);
+    assert(navigation_action != NULL);
+    lv_obj_t *navigation_text = _test_label_object("导航")->parent;
+    assert(navigation_text != NULL && navigation_text->parent == navigation_action);
+    assert(navigation_action->min_height == APP_UI_ROW_HEIGHT_TALL);
+    assert(navigation_text->min_height == APP_UI_ROW_HEIGHT_TALL - 20);
+    assert(navigation_text->flex_main == LV_FLEX_ALIGN_CENTER);
     assert(_test_explicit_font_count(LV_SYMBOL_LEFT, LV_FONT_DEFAULT) == 0U);
     assert(_test_explicit_font_count("符号字体", LV_FONT_DEFAULT) == 1U);
     assert(_test_explicit_font_count("动态副标题", LV_FONT_DEFAULT) == 1U);
-    assert(_test_explicit_font_count(LV_SYMBOL_RIGHT, LV_FONT_DEFAULT) == 2U);
+    assert(_test_explicit_font_count(LV_SYMBOL_RIGHT, LV_FONT_DEFAULT) == 1U);
+    assert(_test_label_height("导航") == lv_font_get_line_height(NULL));
+    (void)app_ui_add_action(page.content, LV_SYMBOL_LIST, "带图标动作",
+                            "副标题", NULL, NULL);
+    assert(_test_label_height("带图标动作") ==
+           lv_font_get_line_height(NULL));
+    assert(_test_label_height("副标题") == LV_SIZE_CONTENT);
+
+    lv_obj_t *group = app_ui_group_create(page.content);
+    assert(group != NULL);
+    (void)app_ui_group_add_nav_image(group, 0U, LV_SYMBOL_LIST,
+                                     "分组标题", "分组副标题", NULL, NULL);
+    assert(_test_label_height("分组标题") ==
+           lv_font_get_line_height(NULL));
+    assert(_test_label_height("分组副标题") ==
+           lv_font_get_line_height(NULL));
+    lv_obj_t *summary = NULL;
+    (void)app_ui_group_add_entry(group, "条目标题", &summary, NULL, NULL);
+    assert(summary != NULL);
+    assert(_test_label_height("条目标题") ==
+           lv_font_get_line_height(NULL));
+    lv_obj_t *value = NULL;
+    (void)app_ui_group_add_value(group, "名称", "值", &value);
+    assert(value != NULL);
+    assert(_test_label_height("名称") == lv_font_get_line_height(NULL));
+    assert(_test_label_height("值") == lv_font_get_line_height(NULL));
+    lv_obj_t *tile = app_ui_add_icon_tile(page.content, 0U, LV_SYMBOL_IMAGE,
+                                          "图标", NULL, NULL);
+    assert(tile != NULL);
+    assert(_test_label_height("图标") == lv_font_get_line_height(NULL));
+
+    lv_obj_t *first_action = app_ui_page_set_action(&page, 0U,
+        LV_SYMBOL_REFRESH,
+        NULL, NULL);
+    lv_obj_t *second_action = app_ui_page_set_action(&page, 0U,
+        LV_SYMBOL_CLOSE,
+        NULL, NULL);
+    assert(first_action != NULL && second_action != NULL);
+    assert(first_action != second_action);
+    assert(lv_obj_is_valid(first_action) && lv_obj_is_valid(second_action));
     app_ui_page_destroy(&page);
 
     _test_reset_queue();

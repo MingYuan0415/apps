@@ -197,6 +197,26 @@ static lv_obj_t *_weather_root_metric(lv_obj_t *row, const char *name)
     return weather_ui_caption(pair, "", WEATHER_COLOR_TEXT);
 }
 
+static int32_t _weather_root_alert_height(weather_root_state_t *state, bool truncated)
+{
+    const int32_t line_height =
+        lv_font_get_line_height(app_ui_font(APP_THEME_FONT_SMALL));
+    int32_t content_height = line_height * (truncated ? 2 : 1);
+    lv_obj_update_layout(state->alert);
+    const uint32_t child_count = lv_obj_get_child_count(state->alert);
+    for (uint32_t index = 0U; index < child_count; ++index)
+    {
+        const int32_t child_height =
+            lv_obj_get_height(lv_obj_get_child(state->alert, (int32_t)index));
+        if (child_height > content_height)
+        {
+            content_height = child_height;
+        }
+    }
+    const int32_t height = content_height + 2 * APP_UI_GAP_TIGHT;
+    return height > APP_UI_CHIP_HEIGHT ? height : APP_UI_CHIP_HEIGHT;
+}
+
 static void _weather_root_create_outlook(weather_root_state_t *state, lv_obj_t *parent)
 {
     state->alert = weather_ui_action(parent, LV_FLEX_FLOW_ROW, _weather_root_alerts, NULL);
@@ -208,6 +228,7 @@ static void _weather_root_create_outlook(weather_root_state_t *state, lv_obj_t *
     lv_obj_set_flex_grow(state->alert_title, 1);
     state->alert_count = weather_ui_caption(state->alert, "", WEATHER_COLOR_WARNING);
     weather_ui_symbol(state->alert, LV_SYMBOL_RIGHT, WEATHER_COLOR_MUTED);
+    lv_obj_set_height(state->alert, APP_UI_CHIP_HEIGHT);
     state->hourly = weather_ui_action(parent, LV_FLEX_FLOW_COLUMN, _weather_root_forecast,
                                       (void *)APP_WEATHER_OPEN_HOURLY);
     lv_obj_t *heading = _weather_root_row(state->hourly);
@@ -446,7 +467,11 @@ static void _weather_root_warnings(weather_root_state_t *state, const weather_se
 {
     const weather_palette_t *palette = weather_theme_palette(state->sky.family, state->sky.phase);
     state->next_alert = 0;
-    const bool present = alerts != NULL && alerts->count > 0U;
+    const bool alerts_unusable = alerts != NULL &&
+                                 (!alerts->meta.available ||
+                                  alerts->meta.expired || alerts->meta.stale);
+    const bool present = alerts != NULL && alerts->count > 0U &&
+                         !alerts_unusable;
     lv_obj_set_hidden(state->alert, !present);
     lv_obj_set_hidden(state->notice, present || state->previous_location ||
                       (alerts == NULL && (state->snapshot == NULL || !state->snapshot->current.meta.available)));
@@ -465,14 +490,15 @@ static void _weather_root_warnings(weather_root_state_t *state, const weather_se
         lv_label_set_text_fmt(state->alert_count, "%u 条%s",
                               active ? summary.count : (unsigned)alerts->count,
                               alerts->truncated ? "\n已截断" : "");
+        lv_obj_set_height(state->alert,
+                          _weather_root_alert_height(state, alerts->truncated));
         return;
     }
-    const bool stale = alerts != NULL &&
-                       (alerts->meta.expired || alerts->meta.stale);
     app_ui_set_status_text(state->notice_text,
-                           alerts != NULL && !stale ? "当前无气象预警" :
-                           "预警数据暂不可用",
-                           stale ? APP_UI_STATUS_WARNING : APP_UI_STATUS_NEUTRAL);
+                           alerts != NULL && !alerts_unusable ?
+                           "当前无气象预警" : "预警数据暂不可用",
+                           alerts_unusable ? APP_UI_STATUS_WARNING :
+                           APP_UI_STATUS_NEUTRAL);
 }
 
 static void _weather_root_hours(weather_root_state_t *state, const weather_service_hourly_t *hourly)

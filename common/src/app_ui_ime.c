@@ -696,6 +696,16 @@ static const char *_ime_selected_pinyin(const app_ui_ime_t *ime)
 
 static void _ime_t9_rebuild(app_ui_ime_t *ime)
 {
+    if (ime->t9_digit_count == 0U)
+    {
+        /* An empty digit sequence matches every dictionary entry as a prefix;
+         * there is no composition to rebuild in that state. */
+        ime->t9_alternative_count = 0U;
+        ime->t9_alternative_index = 0U;
+        ime->t9_candidates[0] = '\0';
+        ime->t9_candidate_count = 0U;
+        return;
+    }
     const size_t entry_count = _ime_dict_entry_count();
     ime->t9_alternative_count = 0U;
     ime->t9_candidates[0] = '\0';
@@ -834,9 +844,14 @@ static bool _ime_commit_or_clear(app_ui_ime_t *ime)
     {
         return true;
     }
-    (void)_ime_commit_candidate_index(ime, 0U);
-    _ime_t9_reset(ime);
-    return true;
+    const bool committed = _ime_commit_candidate_index(ime, 0U);
+    if (!committed)
+    {
+        /* Clear an unrecoverable composition even though the caller must not
+         * proceed with its pending action. */
+        _ime_t9_reset(ime);
+    }
+    return committed;
 }
 
 static void _ime_insert_text(app_ui_ime_t *ime, const char *text)
@@ -1544,7 +1559,7 @@ static void _ime_en_key_event(lv_event_t *event)
         lv_event_stop_processing(event);
         return;
     }
-    if (strcmp(text, "1#") == 0 || strcmp(text, "123") == 0)
+    if (strcmp(text, "123") == 0)
     {
         _ime_commit_or_clear(ime);
         _ime_set_surface(ime, IME_SURFACE_EN_NUMBER);
@@ -1558,14 +1573,7 @@ static void _ime_en_key_event(lv_event_t *event)
         lv_event_stop_processing(event);
         return;
     }
-    if (strcmp(text, "符") == 0)
-    {
-        _ime_commit_or_clear(ime);
-        _ime_set_surface(ime, IME_SURFACE_EN_SYMBOL);
-        lv_event_stop_processing(event);
-        return;
-    }
-    if (strcmp(text, "SPACE") == 0 || strcmp(text, "空格") == 0)
+    if (strcmp(text, "SPACE") == 0)
     {
         _ime_insert_text(ime, " ");
         lv_event_stop_processing(event);
@@ -1591,19 +1599,6 @@ static void _ime_en_key_event(lv_event_t *event)
     if (strcmp(text, "abc") == 0)
     {
         _ime_set_surface(ime, IME_SURFACE_EN_LOWER);
-        lv_event_stop_processing(event);
-        return;
-    }
-    if (strcmp(text, "返回") == 0)
-    {
-        _ime_commit_or_clear(ime);
-        _ime_set_surface(ime, IME_SURFACE_EN_LOWER);
-        lv_event_stop_processing(event);
-        return;
-    }
-    if (strcmp(text, "OK") == 0 && ime->active_textarea != NULL)
-    {
-        (void)lv_obj_send_event(ime->active_textarea, LV_EVENT_READY, NULL);
         lv_event_stop_processing(event);
         return;
     }
@@ -2429,6 +2424,15 @@ void app_ui_ime_destroy(app_ui_ime_t *ime)
     if (ime == NULL)
     {
         return;
+    }
+    for (size_t index = 0U; index < ime->binding_count; ++index)
+    {
+        lv_obj_t *textarea = ime->bindings[index].textarea;
+        if (textarea != NULL)
+        {
+            lv_obj_remove_event_cb_with_user_data(textarea,
+                                                  _ime_textarea_event, ime);
+        }
     }
     if (ime->page != NULL && ime->page->content != NULL)
     {

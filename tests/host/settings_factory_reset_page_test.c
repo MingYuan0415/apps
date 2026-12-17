@@ -280,14 +280,15 @@ void lv_obj_delete(lv_obj_t *object)
     object->live = false;
 }
 
-void lv_obj_add_event_cb(lv_obj_t *object, lv_event_cb_t callback,
-                         lv_event_code_t code, void *user_data)
+void *lv_obj_add_event_cb(lv_obj_t *object, lv_event_cb_t callback,
+                          lv_event_code_t code, void *user_data)
 {
     assert(object != NULL);
     assert(object->callback == NULL);
     object->callback = callback;
     object->callback_code = code;
     object->callback_user_data = user_data;
+    return NULL;
 }
 
 void lv_obj_add_state(lv_obj_t *object, uint32_t state)

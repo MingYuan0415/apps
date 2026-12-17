@@ -44,7 +44,9 @@ drivers directly.
   functional keys remain ordinary key clicks. Showing the keyboard shrinks the
   page content through the existing page Flex layout; the component owns its
   styles because app_theme removes textarea/keyboard from the default theme
-  mask.
+  mask. Call `app_ui_ime_destroy()` before `app_ui_page_destroy()`: it removes
+  bound textarea and content callbacks before deleting the keyboard host and
+  floating candidate grid.
 - `home_app/`: a 60-tick ring sweeps to the current second around the local
   time and drains at each minute boundary. When the weather summary or alert
   needs more room, the seconds dial moves beside the time. The top row sits
@@ -211,7 +213,10 @@ drivers directly.
   weekly range to open the corresponding forecast tab. The hourly preview
   shows the highest precipitation probability among the displayed hours.
   Swipe between tabs or tap their labels. The hourly chart covers up to 24
-  readings, and daily ranges share one temperature scale. The alert list
+  readings, and daily ranges share one temperature scale. Alert severity,
+  status, and type names accept both English API values and localized Chinese
+  values; known English vocabulary is mapped to Chinese while non-ASCII Chinese
+  values pass through unchanged. The alert list
   leads to the validity period and protective advice before the description.
   The root page shows the observation update time and highlights cached,
   expired or reused-location readings in the warning colour; the forecast and
@@ -328,9 +333,11 @@ when the image is missing. The Setup page's Wi-Fi card and its bind /
 disconnect / forget / cancel / done / later row icons use this set. The
 page-header action button (`app_ui_page_set_action`) is a 42 x 42 circle,
 bottom-right aligned, and sits below the system control center's top
-pull-down capture band (the top 40 px of the screen, with 76 px reserved at
+pull-down capture band (the top 52 px of the screen, with 76 px reserved at
 both corners for page controls), so page-header content must not occupy that
-top region.
+top region. Each `app_ui_page_set_action()` call adds another button at the
+same anchor; pages that switch actions retain the returned handles and toggle
+their visibility.
 
 Pull-to-refresh is configured by `app_ui_pull_refresh_attach()` in MOUNT and
 enabled by `app_ui_pull_refresh_resume()` in RESUME: a hint bar that stays
@@ -345,7 +352,9 @@ page reuses the scan request; when the drag starts on a clickable row it is
 handed to the row/scroll and no pull is triggered. Pages call
 `app_ui_pull_refresh_pause()` in PAUSE and `app_ui_pull_refresh_resume()` in
 RESUME so no gesture handler or fallback timer survives a successful PAUSE.
-The control center's top 40 px pull-down still belongs to the control center.
+`app_ui_page_create_home()` has no separate content layer (root == content),
+so pull-to-refresh ignores that page and leaves the state zeroed and detached.
+The control center's top 52 px pull-down still belongs to the control center.
 
 Each app describes its typed ops and private memory size with a plain `const`
 Page definition, and explicitly binds `page_id`, the definition and the route

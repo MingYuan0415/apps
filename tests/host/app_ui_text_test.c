@@ -268,6 +268,48 @@ int main(void)
         }
     }
 
+    /* A fitting line must not be broken at an earlier space or CJK boundary
+     * just because the final cluster is a Latin letter or digit. */
+    {
+        static const char *const cases[] =
+        {
+            "Wind 12",
+            "速度 12",
+            "AB CDEFG",
+        };
+        for (size_t index = 0U; index < sizeof(cases) / sizeof(cases[0]);
+                ++index)
+        {
+            used = app_ui_wrap_prose(wrapped, sizeof(wrapped), cases[index],
+                                     &s_font, 0, GLYPH * 10);
+            if ((used == 0U) || (strcmp(wrapped, cases[index]) != 0))
+            {
+                printf("FAIL fitting line split <%s> as <%s>\n",
+                       cases[index], wrapped);
+                failures++;
+            }
+        }
+    }
+
+    /* U+FE30..U+FE4F compatibility forms are breakable CJK clusters. */
+    {
+        const char *text = "A ︱BC";
+        const int32_t max_width = GLYPH * 4;
+        const char *expected = "A ︱\nBC";
+
+        used = app_ui_wrap_prose(wrapped, sizeof(wrapped), text, &s_font, 0,
+                                 max_width);
+        if ((used == 0U) || (strcmp(wrapped, expected) != 0))
+        {
+            printf("FAIL compatibility-form wrap <%s>\n", wrapped);
+            failures++;
+        }
+        else
+        {
+            failures += _check_invariants(wrapped, max_width);
+        }
+    }
+
     /* Text that already fits keeps its single line, without a trailing break. */
     {
         const char *text = "暂无建议";

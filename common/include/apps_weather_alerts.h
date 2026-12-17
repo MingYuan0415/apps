@@ -18,7 +18,8 @@ static inline apps_weather_alert_summary_t apps_weather_alert_summary(
     const weather_service_alerts_t *alerts, time_t now)
 {
     apps_weather_alert_summary_t summary = {0};
-    if (alerts == NULL || alerts->meta.expired || alerts->meta.stale || now <= 0)
+    if (alerts == NULL || !alerts->meta.available || alerts->meta.expired ||
+            alerts->meta.stale || now <= 0)
     {
         return summary;
     }

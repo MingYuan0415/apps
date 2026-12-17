@@ -9,6 +9,7 @@ set(MT_APP_SOURCES
     src/weather_root_page.c
     src/weather_forecast_page.c
     src/weather_alert_pages.c
+    src/weather_alert_text.c
 )
 set(MT_APP_INCLUDE_DIRS src)
 set(MT_APP_PRIVATE_REQUIRES

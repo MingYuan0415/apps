@@ -162,8 +162,11 @@ typedef struct app_ui_pull_refresh
  * app_ui_pull_refresh_set_refreshing(refresh, false). A drag that starts on a
  * clickable row is left to the row / normal scrolling.
  *
+ * Pages created with app_ui_page_create_home() have no separate content layer
+ * (root == content) and are ignored: @p refresh is left zeroed and detached.
+ *
  * @param refresh is caller-owned state that must outlive the page content.
- * @param page supplies the root, header, and content scroll owner.
+ * @param page supplies a root, header, and distinct content scroll owner.
  * @param on_refresh runs on the UI worker after the gesture commits.
  * @param user_data is forwarded to on_refresh.
  */
@@ -216,19 +219,6 @@ lv_obj_t *app_ui_add_action(lv_obj_t *parent, const char *symbol,
                             const char *title, const char *subtitle,
                             lv_event_cb_t callback, void *user_data);
 /**
- * @brief Add an immediate command row without a navigation chevron.
- * @param parent is the LVGL parent object.
- * @param symbol is the optional LVGL symbol text.
- * @param title is the primary row text.
- * @param subtitle is the optional secondary text.
- * @param callback receives click events.
- * @param user_data is retained as LVGL event user data.
- * @return Created command object.
- */
-lv_obj_t *app_ui_add_command(lv_obj_t *parent, const char *symbol,
-                             const char *title, const char *subtitle,
-                             lv_event_cb_t callback, void *user_data);
-/**
  * @brief Add a destructive navigation row with a red title.
  * @param parent is the LVGL parent object.
  * @param symbol is the optional LVGL symbol text.
@@ -247,7 +237,7 @@ lv_obj_t *app_ui_add_action_image(lv_obj_t *parent, uint32_t image_id,
                                   const char *fallback_symbol,
                                   const char *title, const char *subtitle,
                                   lv_event_cb_t callback, void *user_data);
-/** @brief app_ui_add_command with a shared SVG glyph instead of a symbol. */
+/** @brief Add an immediate command row with a shared SVG glyph. */
 lv_obj_t *app_ui_add_command_image(lv_obj_t *parent, uint32_t image_id,
                                    const char *fallback_symbol,
                                    const char *title, const char *subtitle,
@@ -259,18 +249,6 @@ lv_obj_t *app_ui_add_danger_action_image(lv_obj_t *parent, uint32_t image_id,
         const char *subtitle,
         lv_event_cb_t callback,
         void *user_data);
-/**
- * @brief Add a two-line icon-less entry row with a live summary label.
- * @param parent is the page content owning the row.
- * @param title is the row title.
- * @param summary_out receives the muted summary label.
- * @param callback receives click events.
- * @param user_data is retained as LVGL event user data.
- * @return Created row button.
- */
-lv_obj_t *app_ui_add_entry_row(lv_obj_t *parent, const char *title,
-                               lv_obj_t **summary_out,
-                               lv_event_cb_t callback, void *user_data);
 /**
  * @brief Create an equal-width button row (space-between, passive).
  * @param parent is the page content or card owning the row.
@@ -399,10 +377,6 @@ lv_obj_t *app_ui_add_empty_state(lv_obj_t *parent, const char *title,
  */
 lv_obj_t *app_ui_group_create(lv_obj_t *parent);
 
-/** @brief Append a tappable navigation row (icon, title, subtitle, chevron). */
-lv_obj_t *app_ui_group_add_nav(lv_obj_t *group, const char *symbol,
-                               const char *title, const char *subtitle,
-                               lv_event_cb_t callback, void *user_data);
 /** @brief Append a tappable command row without a chevron. */
 lv_obj_t *app_ui_group_add_command(lv_obj_t *group, const char *symbol,
                                    const char *title, const char *subtitle,
@@ -412,7 +386,7 @@ lv_obj_t *app_ui_group_add_danger(lv_obj_t *group, const char *symbol,
                                   const char *title, const char *subtitle,
                                   lv_event_cb_t callback, void *user_data);
 
-/** @brief app_ui_group_add_nav with a shared SVG glyph. */
+/** @brief Append a tappable navigation row with a shared SVG glyph. */
 lv_obj_t *app_ui_group_add_nav_image(lv_obj_t *group, uint32_t image_id,
                                      const char *fallback_symbol,
                                      const char *title, const char *subtitle,
@@ -464,11 +438,15 @@ lv_obj_t *app_ui_group_add_switch(lv_obj_t *group, const char *title,
                                   lv_obj_t **switch_out);
 
 /**
- * @brief Add or replace the header trailing action button.
+ * @brief Add a header trailing action button.
  *
  * The action is positioned at the bottom-right of the header. The header text
  * column reserves the action footprint so a long title or subtitle remains
  * readable instead of rendering underneath the control.
+ *
+ * Each call adds another button at the same anchor; when a page switches
+ * between multiple actions, keep the returned handles and toggle their
+ * visibility rather than expecting a previous button to be replaced.
  *
  * @param page owns the header.
  * @param image_id is the semantic image ID, or zero for the symbol.
@@ -553,30 +531,6 @@ lv_obj_t *app_ui_toast_show(lv_obj_t *parent, const char *text);
  */
 lv_obj_t *app_ui_ring_create(lv_obj_t *parent, int32_t size, int32_t width,
                              uint32_t track_color);
-/**
- * @brief Add a name/value row and optionally return its value label.
- * @param parent is the LVGL parent object.
- * @param name is the row name.
- * @param value is the displayed value.
- * @param value_label optionally receives the created value label.
- * @return Created row object.
- */
-lv_obj_t *app_ui_add_value_row(lv_obj_t *parent, const char *name,
-                               const char *value, lv_obj_t **value_label);
-/**
- * @brief Add a title/subtitle row with a right-aligned on/off switch.
- * @param parent is the page content owning the row.
- * @param title is the primary row text.
- * @param subtitle is the optional secondary text (NULL hides it).
- * @param callback receives the switch LV_EVENT_VALUE_CHANGED.
- * @param user_data is retained as LVGL event user data.
- * @param switch_out optionally receives the created switch for state updates.
- * @return Created row object; the whole row is clickable and toggles the
- *         switch (which then fires @p callback).
- */
-lv_obj_t *app_ui_add_switch_row(lv_obj_t *parent, const char *title,
-                                const char *subtitle, lv_event_cb_t callback,
-                                void *user_data, lv_obj_t **switch_out);
 /**
  * @brief Add a wrapped body-text label.
  * @param parent is the LVGL parent object.

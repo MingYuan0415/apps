@@ -27,6 +27,11 @@
 /* Sheet panel floats inset from the screen edges like a card. */
 #define APP_UI_SHEET_INSET 8
 
+/* Action rows reserve a 52 px content track inside 10 px vertical padding. */
+#define APP_UI_ROW_ACTION_PAD_VER 10
+#define APP_UI_ROW_ACTION_CONTENT_HEIGHT \
+    (APP_UI_ROW_HEIGHT_TALL - 2 * APP_UI_ROW_ACTION_PAD_VER)
+
 /* Row glyph art is authored at 28 px; the circular well frames it. */
 #define APP_UI_ROW_GLYPH 28
 #define APP_UI_ROW_WELL  40
@@ -35,9 +40,8 @@
 #define APP_UI_ROW_ICON_DISPLAY 42
 #define APP_UI_APP_ICON_ARTWORK 72
 
-/* Launcher icon well; the 64 px record is drawn 1:1 inside it. */
+/* Launcher icon well; the 72 px record is drawn 1:1 inside it. */
 #define APP_UI_TILE_WELL  72
-#define APP_UI_TILE_IMAGE 64
 
 /* Shared local styles. Instantiating one style per property on every widget
  * fragments the heap and costs more than the widgets themselves; this table
@@ -169,8 +173,8 @@ static void _app_ui_styles_init_surfaces(void)
     lv_style_set_shadow_width(&s_card_row, 0);
     lv_style_set_pad_left(&s_card_row, APP_UI_CARD_PAD);
     lv_style_set_pad_right(&s_card_row, 14);
-    lv_style_set_pad_top(&s_card_row, 10);
-    lv_style_set_pad_bottom(&s_card_row, 10);
+    lv_style_set_pad_top(&s_card_row, APP_UI_ROW_ACTION_PAD_VER);
+    lv_style_set_pad_bottom(&s_card_row, APP_UI_ROW_ACTION_PAD_VER);
     lv_style_set_pad_column(&s_card_row, 14);
 
     lv_style_init(&s_row_well);
@@ -731,11 +735,13 @@ static lv_obj_t *_app_ui_row_text(lv_obj_t *row, const char *title,
     lv_obj_add_style(text, &s_text_column, 0);
     app_ui_make_passive(text, false);
 
+    const lv_font_t *title_font = app_ui_font(APP_THEME_FONT_BODY);
     lv_obj_t *title_label = lv_label_create(text);
     lv_obj_set_width(title_label, LV_PCT(100));
+    lv_obj_set_height(title_label, lv_font_get_line_height(title_font));
     lv_label_set_long_mode(title_label, LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_color(title_label, lv_color_hex(title_color), 0);
-    lv_obj_set_style_text_font(title_label, app_ui_font(APP_THEME_FONT_BODY), 0);
+    lv_obj_set_style_text_font(title_label, title_font, 0);
     lv_label_set_text(title_label, title != NULL ? title : "");
     app_ui_make_passive(title_label, false);
     if (title_out != NULL)
@@ -744,14 +750,15 @@ static lv_obj_t *_app_ui_row_text(lv_obj_t *row, const char *title,
     }
     if (subtitle != NULL)
     {
+        const lv_font_t *subtitle_font = app_ui_font(APP_THEME_FONT_SMALL);
         lv_obj_t *subtitle_label = lv_label_create(text);
         lv_obj_set_width(subtitle_label, LV_PCT(100));
-        lv_obj_set_height(subtitle_label, LV_SIZE_CONTENT);
+        lv_obj_set_height(subtitle_label, wrap ? LV_SIZE_CONTENT :
+                          lv_font_get_line_height(subtitle_font));
         lv_label_set_long_mode(subtitle_label,
                                wrap ? LV_LABEL_LONG_WRAP : LV_LABEL_LONG_DOT);
         lv_obj_add_style(subtitle_label, &s_subtitle_label, 0);
-        lv_obj_set_style_text_font(subtitle_label,
-                                   app_ui_font(APP_THEME_FONT_SMALL), 0);
+        lv_obj_set_style_text_font(subtitle_label, subtitle_font, 0);
         lv_label_set_text(subtitle_label, subtitle);
         app_ui_make_passive(subtitle_label, false);
         if (subtitle_out != NULL)
@@ -780,11 +787,20 @@ static lv_obj_t *_app_ui_add_action(lv_obj_t *parent, uint32_t image_id,
     lv_obj_set_flex_align(button, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
-    (void)_app_ui_row_well(button, image_id, symbol, danger,
-                           APP_UI_ROW_WELL, APP_UI_ROW_GLYPH, false);
-    (void)_app_ui_row_text(button, title, subtitle,
-                           danger ? APP_UI_COLOR_WARNING : COLOR_TEXT, true,
-                           NULL, NULL);
+    if (image_id != 0U || symbol != NULL)
+    {
+        (void)_app_ui_row_well(button, image_id, symbol, danger,
+                               APP_UI_ROW_WELL, APP_UI_ROW_GLYPH, false);
+    }
+    lv_obj_t *text = _app_ui_row_text(button, title, subtitle,
+                                      danger ? APP_UI_COLOR_WARNING : COLOR_TEXT,
+                                      true, NULL, NULL);
+    /* Minimum height on a content-sized row leaves unused space outside its
+     * flex track, so center the text column and give that track the same
+     * 52 px minimum content height. */
+    lv_obj_set_style_min_height(text, APP_UI_ROW_ACTION_CONTENT_HEIGHT, 0);
+    lv_obj_set_flex_align(text, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     if (navigation)
     {
         _app_ui_chevron(button);
@@ -813,14 +829,6 @@ lv_obj_t *app_ui_add_action_image(lv_obj_t *parent, uint32_t image_id,
                               subtitle, callback, user_data, true, false);
 }
 
-lv_obj_t *app_ui_add_command(lv_obj_t *parent, const char *symbol,
-                             const char *title, const char *subtitle,
-                             lv_event_cb_t callback, void *user_data)
-{
-    return _app_ui_add_action(parent, 0U, symbol, title, subtitle, callback,
-                              user_data, false, false);
-}
-
 lv_obj_t *app_ui_add_command_image(lv_obj_t *parent, uint32_t image_id,
                                    const char *fallback_symbol,
                                    const char *title, const char *subtitle,
@@ -828,35 +836,6 @@ lv_obj_t *app_ui_add_command_image(lv_obj_t *parent, uint32_t image_id,
 {
     return _app_ui_add_action(parent, image_id, fallback_symbol, title,
                               subtitle, callback, user_data, false, false);
-}
-
-lv_obj_t *app_ui_add_entry_row(lv_obj_t *parent, const char *title,
-                               lv_obj_t **summary_out,
-                               lv_event_cb_t callback, void *user_data)
-{
-    _app_ui_styles_init();
-    lv_obj_t *button = lv_button_create(parent);
-    app_ui_click_only(button);
-    lv_obj_set_width(button, LV_PCT(100));
-    lv_obj_set_height(button, APP_UI_ROW_HEIGHT_TALL);
-    lv_obj_add_style(button, &s_card_row, 0);
-    lv_obj_add_style(button, &s_surface_pressed, LV_STATE_PRESSED);
-    lv_obj_set_flex_flow(button, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(button, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    if (callback != NULL)
-    {
-        lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, user_data);
-    }
-    lv_obj_t *summary = NULL;
-    (void)_app_ui_row_text(button, title, "", COLOR_TEXT, false, NULL,
-                           &summary);
-    if (summary_out != NULL)
-    {
-        *summary_out = summary;
-    }
-    _app_ui_chevron(button);
-    return button;
 }
 
 lv_obj_t *app_ui_add_danger_action(lv_obj_t *parent, const char *symbol,
@@ -1089,12 +1068,13 @@ lv_obj_t *app_ui_add_icon_tile(lv_obj_t *parent, uint32_t image_id,
     lv_obj_t *caption = lv_label_create(tile);
     if (caption != NULL)
     {
+        const lv_font_t *caption_font = app_ui_font(APP_THEME_FONT_SMALL);
         lv_obj_set_width(caption, LV_PCT(100));
-        lv_obj_set_height(caption, LV_SIZE_CONTENT);
+        lv_obj_set_height(caption, lv_font_get_line_height(caption_font));
         lv_label_set_long_mode(caption, LV_LABEL_LONG_DOT);
         lv_obj_set_style_text_align(caption, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_add_style(caption, &s_subtitle_label, 0);
-        lv_obj_set_style_text_font(caption, app_ui_font(APP_THEME_FONT_SMALL), 0);
+        lv_obj_set_style_text_font(caption, caption_font, 0);
         lv_label_set_text(caption, label != NULL ? label : "");
     }
     return tile;
@@ -1231,14 +1211,6 @@ static lv_obj_t *_app_ui_group_nav(lv_obj_t *group, uint32_t image_id,
     return row;
 }
 
-lv_obj_t *app_ui_group_add_nav(lv_obj_t *group, const char *symbol,
-                               const char *title, const char *subtitle,
-                               lv_event_cb_t callback, void *user_data)
-{
-    return _app_ui_group_nav(group, 0U, symbol, title, subtitle, false,
-                             true, false, callback, user_data);
-}
-
 lv_obj_t *app_ui_group_add_nav_image(lv_obj_t *group, uint32_t image_id,
                                      const char *fallback_symbol,
                                      const char *title, const char *subtitle,
@@ -1306,10 +1278,11 @@ lv_obj_t *app_ui_group_add_entry(lv_obj_t *group, const char *title,
     {
         return NULL;
     }
+    const lv_font_t *title_font = app_ui_font(APP_THEME_FONT_BODY);
     lv_obj_t *title_label = lv_label_create(row);
     lv_obj_add_style(title_label, &s_title_label, 0);
-    lv_obj_set_style_text_font(title_label, app_ui_font(APP_THEME_FONT_BODY),
-                               0);
+    lv_obj_set_style_text_font(title_label, title_font, 0);
+    lv_obj_set_height(title_label, lv_font_get_line_height(title_font));
     lv_label_set_long_mode(title_label, LV_LABEL_LONG_DOT);
     lv_label_set_text(title_label, title != NULL ? title : "");
     /* DOT only truncates once the label has a width; the summary keeps the
@@ -1344,15 +1317,15 @@ lv_obj_t *app_ui_group_add_entry(lv_obj_t *group, const char *title,
 static lv_obj_t *_app_ui_value_pair(lv_obj_t *row, const char *name,
                                     const char *value)
 {
+    const lv_font_t *font = app_ui_font(APP_THEME_FONT_BODY);
     lv_obj_t *name_label = lv_label_create(row);
     lv_obj_add_style(name_label, &s_title_label, 0);
-    lv_obj_set_style_text_font(name_label, app_ui_font(APP_THEME_FONT_BODY), 0);
+    lv_obj_set_style_text_font(name_label, font, 0);
+    lv_obj_set_height(name_label, lv_font_get_line_height(font));
     lv_label_set_long_mode(name_label, LV_LABEL_LONG_DOT);
     lv_label_set_text(name_label, name != NULL ? name : "");
     lv_obj_set_style_max_width(name_label, LV_PCT(50), 0);
     app_ui_make_passive(name_label, false);
-
-    const lv_font_t *font = app_ui_font(APP_THEME_FONT_BODY);
     lv_obj_t *value_label = lv_label_create(row);
     lv_obj_set_width(value_label, 0);
     lv_obj_set_flex_grow(value_label, 1);
@@ -1713,109 +1686,6 @@ lv_obj_t *app_ui_ring_create(lv_obj_t *parent, int32_t size, int32_t width,
     lv_arc_set_rotation(arc, 270);
     app_ui_make_passive(arc, false);
     return arc;
-}
-
-lv_obj_t *app_ui_add_value_row(lv_obj_t *parent, const char *name,
-                               const char *value, lv_obj_t **value_label)
-{
-    _app_ui_styles_init();
-    lv_obj_t *row = lv_obj_create(parent);
-    lv_obj_remove_style_all(row);
-    lv_obj_set_width(row, LV_PCT(100));
-    lv_obj_set_height(row, LV_SIZE_CONTENT);
-    lv_obj_set_style_min_height(row, APP_UI_ROW_HEIGHT, 0);
-    lv_obj_add_style(row, &s_card_row, 0);
-    /* The card-row padding alone leaves a single-line value high in the 60 px
-     * minimum height; symmetric padding centres it and still lets a wrapped
-     * value grow the row. */
-    const int32_t value_line = lv_font_get_line_height(
-                                   app_ui_font(APP_THEME_FONT_BODY));
-    const int32_t value_pad = (APP_UI_ROW_HEIGHT - value_line) / 2;
-    lv_obj_set_style_pad_top(row, value_pad, 0);
-    lv_obj_set_style_pad_bottom(row, value_pad, 0);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    app_ui_make_passive(row, false);
-
-    lv_obj_t *name_label = lv_label_create(row);
-    lv_obj_add_style(name_label, &s_title_label, 0);
-    lv_obj_set_style_text_font(name_label, app_ui_font(APP_THEME_FONT_BODY), 0);
-    lv_label_set_long_mode(name_label, LV_LABEL_LONG_DOT);
-    lv_label_set_text(name_label, name != NULL ? name : "");
-    lv_obj_set_style_max_width(name_label, LV_PCT(50), 0);
-
-    lv_obj_t *current = lv_label_create(row);
-    lv_obj_set_width(current, 0);
-    lv_obj_set_flex_grow(current, 1);
-    lv_label_set_long_mode(current, LV_LABEL_LONG_WRAP);
-    lv_obj_add_style(current, &s_value_label, 0);
-    lv_obj_set_style_text_font(current, app_ui_font(APP_THEME_FONT_BODY), 0);
-    lv_label_set_text(current, value != NULL ? value : "");
-    if (value_label != NULL)
-    {
-        *value_label = current;
-    }
-    return row;
-}
-
-static void _app_ui_switch_row_event(lv_event_t *event)
-{
-    /* Only react when the row itself was pressed; a CLICKED bubbling up from
-     * the switch would otherwise toggle it back. */
-    if (lv_event_get_code(event) != LV_EVENT_CLICKED ||
-            lv_event_get_target(event) != lv_event_get_current_target(event))
-    {
-        return;
-    }
-    lv_obj_t *toggle = lv_event_get_user_data(event);
-    if (toggle != NULL && lv_obj_is_valid(toggle))
-    {
-        if (lv_obj_has_state(toggle, LV_STATE_CHECKED))
-        {
-            lv_obj_remove_state(toggle, LV_STATE_CHECKED);
-        }
-        else
-        {
-            lv_obj_add_state(toggle, LV_STATE_CHECKED);
-        }
-        /* LVGL only emits VALUE_CHANGED from the widget's own RELEASED path;
-         * a programmatic toggle must notify the page callback explicitly. */
-        (void)lv_obj_send_event(toggle, LV_EVENT_VALUE_CHANGED, NULL);
-    }
-}
-
-lv_obj_t *app_ui_add_switch_row(lv_obj_t *parent, const char *title,
-                                const char *subtitle, lv_event_cb_t callback,
-                                void *user_data, lv_obj_t **switch_out)
-{
-    _app_ui_styles_init();
-    lv_obj_t *row = lv_obj_create(parent);
-    lv_obj_remove_style_all(row);
-    lv_obj_set_width(row, LV_PCT(100));
-    lv_obj_set_height(row, LV_SIZE_CONTENT);
-    lv_obj_set_style_min_height(row, subtitle != NULL ?
-                                APP_UI_ROW_HEIGHT_TALL : APP_UI_ROW_HEIGHT, 0);
-    lv_obj_add_style(row, &s_card_row, 0);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    app_ui_make_passive(row, false);
-    /* The whole row is the touch target; it forwards to the switch so the
-     * small toggle never becomes a dead-zone hit. */
-    lv_obj_set_clickable(row, true);
-    lv_obj_set_press_lock(row, false);
-    lv_obj_add_style(row, &s_surface_pressed, LV_STATE_PRESSED);
-
-    (void)_app_ui_row_text(row, title, subtitle, COLOR_TEXT, true, NULL, NULL);
-    lv_obj_t *toggle = _app_ui_switch(row, callback, user_data);
-    lv_obj_add_event_cb(row, _app_ui_switch_row_event, LV_EVENT_CLICKED,
-                        toggle);
-    if (switch_out != NULL)
-    {
-        *switch_out = toggle;
-    }
-    return row;
 }
 
 lv_obj_t *app_ui_add_body_label(lv_obj_t *parent, const char *text)

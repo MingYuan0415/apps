@@ -1,16 +1,15 @@
 #ifndef APPS_DEVICE_LINK_WINDOW_H
 #define APPS_DEVICE_LINK_WINDOW_H
 
+#include "device_link_service.h"
+
 /**
  * @brief Total duration in milliseconds of a Device Link pairing window, shared
  *        by the settings Bluetooth page and the setup wizard countdown rings.
  *
- * Mirrors the service default configured in main/app_product_config.c;
- * the apps layer cannot include main headers, so keep the two in sync.
+ * Aliases the binding-window duration owned by the service header.
  */
-#define APPS_DEVICE_LINK_WINDOW_TOTAL_MS 120000U
-
-#include "device_link_service.h"
+#define APPS_DEVICE_LINK_WINDOW_TOTAL_MS DEVICE_LINK_SERVICE_WINDOW_MS
 
 typedef enum
 {
@@ -31,7 +30,21 @@ typedef struct
 /** @brief Start only from the explicit pairing action of a foreground page. */
 static inline void apps_pair_window_begin(apps_pair_window_t *window)
 {
+    if (window == NULL)
+    {
+        return;
+    }
+    /* Repeating the action while a window is already being enabled, opened,
+     * or observed must not submit another open request or drop the pending
+     * close obligation. */
+    if (window->phase == APPS_PAIR_ENABLING ||
+            window->phase == APPS_PAIR_OPENING ||
+            window->phase == APPS_PAIR_OPEN)
+    {
+        return;
+    }
     device_link_service_status_t status;
+    window->requested_at = 0U;
     if (device_link_service_get_status(&status) != ESP_OK || !status.available ||
             status.bound || status.active)
     {
@@ -50,6 +63,10 @@ static inline void apps_pair_window_begin(apps_pair_window_t *window)
 static inline const char *apps_pair_window_observe(apps_pair_window_t *window,
         const device_link_service_status_t *status)
 {
+    if (window == NULL || status == NULL)
+    {
+        return NULL;
+    }
     if (window->phase == APPS_PAIR_ENABLING)
     {
         if (status->transitioning)
@@ -101,6 +118,10 @@ static inline const char *apps_pair_window_observe(apps_pair_window_t *window,
 /** @brief Cancel the foreground intent and close any submitted window. */
 static inline esp_err_t apps_pair_window_cancel(apps_pair_window_t *window)
 {
+    if (window == NULL)
+    {
+        return ESP_OK;
+    }
     window->phase = APPS_PAIR_IDLE;
     if (window->close_required)
     {

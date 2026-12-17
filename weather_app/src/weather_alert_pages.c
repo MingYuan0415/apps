@@ -2,6 +2,7 @@
 #include "mt_log.h"
 
 #include "weather_app_internal.h"
+#include "weather_alert_text.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -185,8 +186,8 @@ static lv_obj_t *_weather_alert_add_action(weather_alerts_state_t *state,
     _weather_alert_format_period(&alert->starts_at, &alert->ends_at, period,
                                  sizeof(period));
     (void)snprintf(text, sizeof(text), "%s · %s",
-                   alert->severity[0] != '\0' ? alert->severity : "级别未知",
-                   alert->status[0] != '\0' ? alert->status : "状态未知");
+                   weather_alert_severity_text(alert->severity),
+                   weather_alert_status_text(alert->status));
     lv_obj_t *level = weather_ui_container(content, LV_SIZE_CONTENT, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(level, APP_UI_GAP_TIGHT, 0);
     lv_obj_set_flex_align(level, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -397,13 +398,14 @@ static void _weather_alert_detail_render(weather_alert_detail_state_t *state)
     const weather_service_dataset_meta_t *meta = &state->snapshot->alerts.meta;
     char status[96];
     snprintf(status, sizeof(status), "%s%s · %s", meta->expired ? "已过期 · " :
-             meta->stale ? "缓存 · " : "", alert->severity[0] ? alert->severity : "级别未知",
-             alert->status[0] ? alert->status : "状态未知");
+             meta->stale ? "缓存 · " : "",
+             weather_alert_severity_text(alert->severity),
+             weather_alert_status_text(alert->status));
     app_ui_set_status_text(state->status_label, status, meta->expired || meta->stale ?
                            APP_UI_STATUS_WARNING : APP_UI_STATUS_ERROR);
     lv_label_set_text(state->title_label, alert->title[0] ? alert->title : "气象预警");
     lv_label_set_text(state->type_value,
-                      alert->type_name[0] != '\0' ? alert->type_name : "--");
+                      weather_alert_type_text(alert->type_name));
     char period[64];
     _weather_alert_format_period(&alert->starts_at, &alert->ends_at, period,
                                  sizeof(period));
