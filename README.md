@@ -174,8 +174,8 @@ drivers directly.
   a local credential page for an unsaved scan row or "手动添加网络" (manual add):
   SSID/password entry uses `app_ui_ime`, validates the connectivity-manager
   SSID/password policy, and submits through
-  `connectivity_manager_request_connect()`; the phone-side Setup provisioning
-  flow remains unchanged. The active IPv4 link, nearby networks and other
+  `connectivity_manager_request_connect()`. Settings and Setup share this
+  credential page in `common/`. The active IPv4 link, nearby networks and other
   saved networks are grouped without repeating an SSID/security pair. Saved
   rows offer direct connection, password replacement for personal networks
   and confirmed removal. Clearing every entry has a separate confirmation.
@@ -187,7 +187,9 @@ drivers directly.
   scan requests have UI wait limits of 15, 30 and 40 seconds respectively.
   The credential page subscribes while foregrounded, matches terminal events
   by operation ID and polls every 500 ms as a fallback. It rejects a new
-  connection if the result subscription is unavailable.
+  connection if the result subscription is unavailable. The form is locked
+  during connection and cancellation; the user can still back out. If the
+  saved network list is full, the warning points to removal in Settings.
   A replacement target immediately clears the old password. If the cancellation
   queue is full, the page retries on the timer and waits for admission or the
   old operation's terminal before allowing a new connection.
@@ -199,13 +201,22 @@ drivers directly.
 - Home and Weather show city and district, then the available locality or
   region, then “当前位置”. A previous phone reading is marked “上次” and
   supplies no alerts or forecasts.
-- `setup_app/`: a `HIDDEN` app, entered from the "连接向导" (connection
-  wizard) row on the settings root page; it opens a time-limited BLE binding
-  window, shows a six-digit Numeric Comparison and confirms it locally, and
-  also manages Wi-Fi enable/disable cycles, reconnect and forget for saved
-  networks; network selection and password entry happen on the phone side, and
-  the device only shows the six-digit Numeric Comparison and confirms it
-  locally.
+- `setup_app/`: a `HIDDEN` first-use wizard. “手机配网” opens a 120-second
+  BLE pairing window for an unbound device and holds the display awake while
+  pairing. A bound phone can send Wi-Fi settings without pairing again.
+  “在设备上配网” scans nearby networks and allows manual SSID entry without a
+  phone. Scan results belong to the page's request; a failed rescan labels
+  any retained results as previous. Binding or saving a profile alone does
+  not finish setup. A phone CONNECT can confirm the same network again.
+  If it falls back to another network, retry the requested SSID or return
+  and choose “使用当前网络”. Reopening the wizard treats an existing link as
+  the current network, not a new fallback. The selected network must have an
+  IPv4 address and persisted credentials. A radio startup failure offers a
+  new scan. An unavailable Wi-Fi service prompts a restart instead.
+  “进入主页” records completion; “稍后设置” records deferral. Both skip the
+  wizard on later boots. If saving fails, retry or use “仅本次进入主页”.
+  Opening “连接向导” from Settings returns there instead of replacing it with
+  Home. Switches, disconnection and removal remain in Settings.
   External operation terminals refresh the current network snapshot. Only
   the matching operation ID completes a local request; a late completion
   cannot replace newer link facts.
@@ -329,8 +340,7 @@ The shared UI icon set lives in `common/assets/`, is registered by
 `common/resource_manifest.cmake` into the `APP_IMAGE_UI_*` semantic segment,
 is committed with a neutral INK final color, and is recolored at runtime via
 `lv_obj_set_style_image_recolor`; `app_ui_image()` falls back to an LVGL symbol
-when the image is missing. The Setup page's Wi-Fi card and its bind /
-disconnect / forget / cancel / done / later row icons use this set. The
+when the image is missing. Setup uses the shared check icon for success. The
 page-header action button (`app_ui_page_set_action`) is a 42 x 42 circle,
 bottom-right aligned, and sits below the system control center's top
 pull-down capture band (the top 52 px of the screen, with 76 px reserved at

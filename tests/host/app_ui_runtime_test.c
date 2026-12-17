@@ -1033,6 +1033,11 @@ static void _test_ime(void)
     };
     lv_obj_t *textarea = app_ui_ime_add_textarea(&ime, field_parent, &config);
     assert(textarea != NULL && ime.binding_count == 1U);
+    lv_obj_add_state(textarea, LV_STATE_DISABLED);
+    _fake_fire(textarea, LV_EVENT_FOCUSED);
+    _fake_fire(textarea, LV_EVENT_CLICKED);
+    assert(!ime.visible && ime.active_textarea == NULL);
+    lv_obj_remove_state(textarea, LV_STATE_DISABLED);
     app_ui_ime_show_for(&ime, textarea);
     assert(ime.visible && ime.language_zh);
     assert((ime.host->flags & LV_OBJ_FLAG_HIDDEN) == 0U);

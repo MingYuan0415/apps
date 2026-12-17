@@ -8,7 +8,6 @@ typedef struct test_observer
 {
     unsigned callbacks;
     setup_wifi_status_scope_t scope;
-    setup_wifi_operation_kind_t kind;
     connectivity_manager_status_snapshot_t status;
 } test_observer_t;
 
@@ -17,6 +16,7 @@ static void *s_subscriber_context;
 static connectivity_manager_status_snapshot_t s_status;
 static connectivity_manager_operation_id_t s_next_operation;
 static connectivity_manager_operation_id_t s_canceled_operation;
+static esp_err_t s_cancel_result;
 
 EVENT_BUS_DEFINE_ID(CONNECTIVITY_MANAGER_MSG);
 
@@ -50,47 +50,29 @@ esp_err_t connectivity_manager_get_status(
     return ESP_OK;
 }
 
-static esp_err_t _admit(connectivity_manager_operation_id_t *operation_id)
+esp_err_t connectivity_manager_request_connect_network(const char *ssid, size_t length,
+        connectivity_manager_operation_id_t *operation_id)
 {
+    assert(length == strlen("saved") && strcmp(ssid, "saved") == 0);
     *operation_id = s_next_operation++;
     return ESP_OK;
-}
-
-esp_err_t connectivity_manager_request_wifi_disable(
-    connectivity_manager_operation_id_t *operation_id)
-{
-    return _admit(operation_id);
-}
-
-esp_err_t connectivity_manager_request_wifi_enable(
-    connectivity_manager_operation_id_t *operation_id)
-{
-    return _admit(operation_id);
-}
-
-esp_err_t connectivity_manager_request_forget(
-    connectivity_manager_operation_id_t *operation_id)
-{
-    return _admit(operation_id);
 }
 
 esp_err_t connectivity_manager_cancel(
     connectivity_manager_operation_id_t operation_id)
 {
     s_canceled_operation = operation_id;
-    return ESP_OK;
+    return s_cancel_result;
 }
 
 static void _status_callback(
     const connectivity_manager_status_snapshot_t *status,
     setup_wifi_status_scope_t scope,
-    setup_wifi_operation_kind_t kind,
     void *user_data)
 {
     test_observer_t *observer = user_data;
     ++observer->callbacks;
     observer->scope = scope;
-    observer->kind = kind;
     observer->status = *status;
 }
 
@@ -105,6 +87,7 @@ static void _reset(void)
     s_status.last_error = ESP_OK;
     s_next_operation = 10U;
     s_canceled_operation = 0U;
+    s_cancel_result = ESP_OK;
     s_subscriber = NULL;
     s_subscriber_context = NULL;
 }
@@ -120,11 +103,7 @@ static void _emit(const connectivity_manager_status_snapshot_t *status)
 static void _open(setup_wifi_adapter_t *adapter, test_observer_t *observer)
 {
     memset(adapter, 0, sizeof(*adapter));
-    const setup_wifi_adapter_callbacks_t callbacks =
-    {
-        .status = _status_callback,
-    };
-    assert(setup_wifi_adapter_open(adapter, &callbacks, observer) == ESP_OK);
+    assert(setup_wifi_adapter_open(adapter, _status_callback, observer) == ESP_OK);
     assert(observer->callbacks == 1U);
     assert(observer->scope == SETUP_WIFI_STATUS_GLOBAL);
 }
@@ -135,9 +114,10 @@ static void _test_saved_network_operations(void)
     setup_wifi_adapter_t adapter;
     _open(&adapter, &observer);
 
-    assert(setup_wifi_adapter_reconnect_saved(&adapter) == ESP_OK);
+    assert(setup_wifi_adapter_reconnect_saved(&adapter, "") == ESP_ERR_INVALID_ARG);
+    assert(setup_wifi_adapter_reconnect_saved(&adapter, "saved") == ESP_OK);
     assert(setup_wifi_adapter_has_operation(&adapter));
-    assert(setup_wifi_adapter_disconnect(&adapter) == ESP_ERR_INVALID_STATE);
+    assert(setup_wifi_adapter_reconnect_saved(&adapter, "saved") == ESP_ERR_INVALID_STATE);
 
     connectivity_manager_status_snapshot_t terminal = s_status;
     terminal.generation = 2U;
@@ -148,10 +128,9 @@ static void _test_saved_network_operations(void)
     _emit(&terminal);
     assert(observer.callbacks == 2U);
     assert(observer.scope == SETUP_WIFI_STATUS_OPERATION);
-    assert(observer.kind == SETUP_WIFI_OPERATION_RECONNECT);
     assert(!setup_wifi_adapter_has_operation(&adapter));
 
-    assert(setup_wifi_adapter_disconnect(&adapter) == ESP_OK);
+    assert(setup_wifi_adapter_reconnect_saved(&adapter, "saved") == ESP_OK);
     assert(setup_wifi_adapter_cancel(&adapter) == ESP_OK);
     assert(s_canceled_operation == 11U);
     terminal.generation = 3U;
@@ -159,14 +138,7 @@ static void _test_saved_network_operations(void)
     terminal.operation_complete = true;
     terminal.last_error = ESP_ERR_NOT_FINISHED;
     _emit(&terminal);
-    assert(observer.kind == SETUP_WIFI_OPERATION_DISCONNECT);
-
-    assert(setup_wifi_adapter_forget(&adapter) == ESP_OK);
-    terminal.generation = 4U;
-    terminal.operation_id = 12U;
-    terminal.last_error = ESP_OK;
-    _emit(&terminal);
-    assert(observer.kind == SETUP_WIFI_OPERATION_FORGET);
+    assert(observer.scope == SETUP_WIFI_STATUS_OPERATION);
 
     assert(setup_wifi_adapter_close(&adapter) == ESP_OK);
 }
@@ -176,7 +148,7 @@ static void _test_old_operation_terminal_is_filtered(void)
     test_observer_t observer = {0};
     setup_wifi_adapter_t adapter;
     _open(&adapter, &observer);
-    assert(setup_wifi_adapter_reconnect_saved(&adapter) == ESP_OK);
+    assert(setup_wifi_adapter_reconnect_saved(&adapter, "saved") == ESP_OK);
 
     connectivity_manager_status_snapshot_t old = s_status;
     old.generation = 2U;
@@ -194,7 +166,7 @@ static void _test_external_status_and_late_terminal(void)
     test_observer_t observer = {0};
     setup_wifi_adapter_t adapter;
     _open(&adapter, &observer);
-    assert(setup_wifi_adapter_reconnect_saved(&adapter) == ESP_OK);
+    assert(setup_wifi_adapter_reconnect_saved(&adapter, "saved") == ESP_OK);
     connectivity_manager_status_snapshot_t local = s_status;
     connectivity_manager_status_snapshot_t old = s_status;
     old.operation_complete = true;
@@ -208,6 +180,11 @@ static void _test_external_status_and_late_terminal(void)
     assert(observer.callbacks == 2U && observer.scope == SETUP_WIFI_STATUS_GLOBAL);
     assert(observer.status.ipv4_address == 15U);
     assert(setup_wifi_adapter_has_operation(&adapter));
+    s_cancel_result = ESP_ERR_NO_MEM;
+    assert(setup_wifi_adapter_close(&adapter) == ESP_ERR_NO_MEM);
+    assert(setup_wifi_adapter_is_open(&adapter));
+    assert(setup_wifi_adapter_has_operation(&adapter));
+    assert(s_canceled_operation == 10U);
     local.generation = 2U;
     local.operation_id = adapter.operation_id;
     local.operation_complete = true;
@@ -221,7 +198,7 @@ static void _test_external_status_and_late_terminal(void)
     _emit(&local);
     assert(observer.callbacks == 3U);
     assert(setup_wifi_adapter_close(&adapter) == ESP_OK);
-    assert(s_canceled_operation == 0U);
+    assert(!setup_wifi_adapter_is_open(&adapter));
 }
 
 int main(void)

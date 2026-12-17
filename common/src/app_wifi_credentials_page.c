@@ -1,9 +1,10 @@
-#define DBG_TAG "settings_wifi_credentials"
+#define DBG_TAG "app_wifi_credentials"
 #include "mt_log.h"
 
-#include "settings_app_internal.h"
-#include "settings_wifi_credentials.h"
-#include "settings_wifi_settle.h"
+#include "app_ui.h"
+#include "app_ui_theme.h"
+#include "app_wifi_credentials.h"
+#include "app_wifi_settle.h"
 #include "app_ui_ime.h"
 
 #include <stdbool.h>
@@ -13,7 +14,31 @@
 
 #define CREDENTIALS_PASSWORD_HINT "8-63 位，或 64 位十六进制"
 
-typedef struct settings_wifi_credentials_state
+esp_err_t app_wifi_credentials_open(const char *app_id, const char *ssid, uint8_t security)
+{
+    app_manager_nav_request_t request =
+    {
+        .operation = APP_MANAGER_NAV_OP_OPEN_PAGE,
+        .app_id = app_id,
+        .page_id = APP_WIFI_CREDENTIALS_PAGE_ID,
+    };
+    if (ssid != NULL)
+    {
+        app_wifi_credentials_target_t target;
+        if (!app_wifi_credentials_target_from_scan(ssid, security, &target))
+        {
+            return ESP_ERR_NOT_SUPPORTED;
+        }
+        request.has_arguments = true;
+        request.arguments.version = APP_MANAGER_TYPED_BLOB_VERSION;
+        request.arguments.type = APP_WIFI_CREDENTIALS_ARG_TYPE;
+        request.arguments.size = sizeof(target);
+        memcpy(request.arguments.payload, &target, sizeof(target));
+    }
+    return app_manager_navigate_async(&request, NULL, NULL);
+}
+
+typedef struct app_wifi_credentials_state
 {
     app_ui_page_t page;
     app_ui_ime_t ime;
@@ -29,23 +54,24 @@ typedef struct settings_wifi_credentials_state
     lv_obj_t *connect_button;
     lv_timer_t *poll_timer;
     event_bus_sub_handle_t subscription;
-    settings_wifi_credentials_target_t target;
-    settings_wifi_credentials_flow_t flow;
+    app_wifi_credentials_target_t target;
+    app_wifi_credentials_flow_t flow;
+    const app_manager_nav_request_t *success_request;
     connectivity_manager_operation_id_t cancel_operation;
     bool password_visible;
-} settings_wifi_credentials_state_t;
+} app_wifi_credentials_state_t;
 
-_Static_assert(sizeof(settings_wifi_credentials_state_t) <=
+_Static_assert(sizeof(app_wifi_credentials_state_t) <=
                APP_MANAGER_PAGE_STATE_BYTES,
                "Wi-Fi credentials page state exceeds the lifecycle arena slot");
 
-static bool _credentials_is_open(const settings_wifi_credentials_state_t *state)
+static bool _credentials_is_open(const app_wifi_credentials_state_t *state)
 {
     return state->target.security ==
            (uint8_t)CONNECTIVITY_MANAGER_SECURITY_OPEN;
 }
 
-static void _credentials_scrub_password(settings_wifi_credentials_state_t *state)
+static void _credentials_scrub_password(app_wifi_credentials_state_t *state)
 {
     if (state->password_input != NULL)
     {
@@ -59,13 +85,13 @@ static void _credentials_scrub_password(settings_wifi_credentials_state_t *state
     }
 }
 
-static esp_err_t _credentials_cancel_flow(settings_wifi_credentials_state_t *state)
+static esp_err_t _credentials_cancel_flow(app_wifi_credentials_state_t *state)
 {
     if (state->flow.pending)
     {
         state->cancel_operation = state->flow.operation_id;
     }
-    settings_wifi_credentials_flow_clear(&state->flow);
+    app_wifi_credentials_flow_clear(&state->flow);
     if (state->cancel_operation != 0U)
     {
         const esp_err_t result = connectivity_manager_cancel(state->cancel_operation);
@@ -79,7 +105,7 @@ static esp_err_t _credentials_cancel_flow(settings_wifi_credentials_state_t *sta
 }
 
 static void _credentials_render_security(
-    settings_wifi_credentials_state_t *state)
+    app_wifi_credentials_state_t *state)
 {
     const bool open = _credentials_is_open(state);
     if (state->open_chip != NULL)
@@ -115,7 +141,7 @@ static void _credentials_render_security(
 
 /* Transient feedback is a root overlay; it must not participate in the page
  * flex flow or the keyboard would reflow the form on every message. */
-static void _credentials_show_status(settings_wifi_credentials_state_t *state,
+static void _credentials_show_status(app_wifi_credentials_state_t *state,
                                      const char *text)
 {
     if (state->page.root == NULL)
@@ -125,7 +151,7 @@ static void _credentials_show_status(settings_wifi_credentials_state_t *state,
     (void)app_ui_toast_show(state->page.root, text);
 }
 
-static void _credentials_set_error(settings_wifi_credentials_state_t *state,
+static void _credentials_set_error(app_wifi_credentials_state_t *state,
                                    const char *text)
 {
     if (state->error_label == NULL)
@@ -137,7 +163,7 @@ static void _credentials_set_error(settings_wifi_credentials_state_t *state,
     lv_obj_set_hidden(state->error_label, text == NULL || text[0] == '\0');
 }
 
-static void _credentials_clear_error(settings_wifi_credentials_state_t *state)
+static void _credentials_clear_error(app_wifi_credentials_state_t *state)
 {
     if (state->error_label != NULL)
     {
@@ -147,14 +173,14 @@ static void _credentials_clear_error(settings_wifi_credentials_state_t *state)
 
 static void _credentials_field_changed(lv_event_t *event)
 {
-    settings_wifi_credentials_state_t *state = lv_event_get_user_data(event);
+    app_wifi_credentials_state_t *state = lv_event_get_user_data(event);
     if (state != NULL && lv_event_get_code(event) == LV_EVENT_VALUE_CHANGED)
     {
         _credentials_clear_error(state);
     }
 }
 
-static void _credentials_render_busy(settings_wifi_credentials_state_t *state)
+static void _credentials_render_busy(app_wifi_credentials_state_t *state)
 {
     if (state->connect_button == NULL)
     {
@@ -163,18 +189,32 @@ static void _credentials_render_busy(settings_wifi_credentials_state_t *state)
     const bool canceling = state->cancel_operation != 0U;
     const bool busy = state->flow.pending || canceling;
     app_ui_button_set_text(state->connect_button, canceling ? "正在取消…" : busy ? "连接中…" : "连接");
-    if (busy)
+    lv_obj_t *controls[] =
     {
-        lv_obj_add_state(state->connect_button, LV_STATE_DISABLED);
-    }
-    else
+        state->ssid_input, state->password_input, state->reveal_button,
+        state->open_chip, state->personal_chip, state->connect_button,
+    };
+    for (size_t index = 0; index < sizeof(controls) / sizeof(controls[0]); ++index)
     {
-        lv_obj_remove_state(state->connect_button, LV_STATE_DISABLED);
+        if (controls[index] == NULL)
+        {
+            continue;
+        }
+        lv_obj_set_clickable(controls[index], !busy);
+        if (busy)
+        {
+            lv_obj_remove_state(controls[index], LV_STATE_FOCUSED);
+            lv_obj_add_state(controls[index], LV_STATE_DISABLED);
+        }
+        else
+        {
+            lv_obj_remove_state(controls[index], LV_STATE_DISABLED);
+        }
     }
 }
 
 static void _credentials_apply_target(
-    settings_wifi_credentials_state_t *state)
+    app_wifi_credentials_state_t *state)
 {
     if (state->ssid_input != NULL)
     {
@@ -183,7 +223,7 @@ static void _credentials_apply_target(
     _credentials_render_security(state);
 }
 
-static void _credentials_submit(settings_wifi_credentials_state_t *state)
+static void _credentials_submit(app_wifi_credentials_state_t *state)
 {
     if (state->flow.pending || state->cancel_operation != 0U || state->ssid_input == NULL)
     {
@@ -203,14 +243,14 @@ static void _credentials_submit(settings_wifi_credentials_state_t *state)
     const char *ssid = lv_textarea_get_text(state->ssid_input);
     const char *password = personal ?
                            lv_textarea_get_text(state->password_input) : "";
-    if (!settings_wifi_credentials_validate(ssid, password, personal))
+    if (!app_wifi_credentials_validate(ssid, password, personal))
     {
         if (ssid == NULL || strlen(ssid) == 0U)
         {
             _credentials_set_error(state, "请输入网络名称");
         }
         else if (strlen(ssid) >
-                 SETTINGS_WIFI_CREDENTIALS_SSID_MAX_BYTES)
+                 APP_WIFI_CREDENTIALS_SSID_MAX_BYTES)
         {
             _credentials_set_error(state, "网络名称最多 32 字节");
         }
@@ -237,16 +277,21 @@ static void _credentials_submit(settings_wifi_credentials_state_t *state)
         _credentials_show_status(state, "当前无法发起连接");
         return;
     }
-    settings_wifi_credentials_flow_begin(&state->flow, operation_id,
-                                         lv_tick_get());
-    _credentials_render_busy(state);
+    app_wifi_credentials_flow_begin(&state->flow, operation_id,
+                                    lv_tick_get());
     app_ui_ime_hide(&state->ime);
-    _credentials_show_status(state, "正在连接…");
+    if (state->password_visible)
+    {
+        state->password_visible = false;
+        lv_textarea_set_password_mode(state->password_input, true);
+        lv_label_set_text(state->reveal_label, "显示");
+    }
+    _credentials_render_busy(state);
 }
 
 static void _credentials_field_ready(lv_event_t *event)
 {
-    settings_wifi_credentials_state_t *state = lv_event_get_user_data(event);
+    app_wifi_credentials_state_t *state = lv_event_get_user_data(event);
     if (lv_event_get_code(event) != LV_EVENT_READY)
     {
         return;
@@ -262,18 +307,10 @@ static void _credentials_field_ready(lv_event_t *event)
 
 static void _credentials_security_event(lv_event_t *event)
 {
-    settings_wifi_credentials_state_t *state = lv_event_get_user_data(event);
-    if (lv_event_get_code(event) != LV_EVENT_CLICKED)
+    app_wifi_credentials_state_t *state = lv_event_get_user_data(event);
+    if (lv_event_get_code(event) != LV_EVENT_CLICKED || state->flow.pending || state->cancel_operation != 0U)
     {
         return;
-    }
-    if (state->flow.pending)
-    {
-        if (_credentials_cancel_flow(state) == ESP_OK)
-        {
-            _credentials_show_status(state, "已取消连接");
-        }
-        _credentials_render_busy(state);
     }
     state->target.security =
         lv_event_get_target(event) == state->open_chip ?
@@ -290,7 +327,7 @@ static void _credentials_security_event(lv_event_t *event)
 
 static void _credentials_reveal_event(lv_event_t *event)
 {
-    settings_wifi_credentials_state_t *state = lv_event_get_user_data(event);
+    app_wifi_credentials_state_t *state = lv_event_get_user_data(event);
     if (lv_event_get_code(event) != LV_EVENT_CLICKED ||
             state->password_input == NULL)
     {
@@ -308,14 +345,14 @@ static void _credentials_reveal_event(lv_event_t *event)
 
 static void _credentials_connect_event(lv_event_t *event)
 {
-    settings_wifi_credentials_state_t *state = lv_event_get_user_data(event);
+    app_wifi_credentials_state_t *state = lv_event_get_user_data(event);
     if (lv_event_get_code(event) == LV_EVENT_CLICKED)
     {
         _credentials_submit(state);
     }
 }
 
-static void _credentials_flow_timeout(settings_wifi_credentials_state_t *state)
+static void _credentials_flow_timeout(app_wifi_credentials_state_t *state)
 {
     state->cancel_operation = state->flow.operation_id;
     (void)_credentials_cancel_flow(state);
@@ -323,50 +360,57 @@ static void _credentials_flow_timeout(settings_wifi_credentials_state_t *state)
     _credentials_show_status(state, "连接超时");
 }
 
-static void _credentials_settle(settings_wifi_credentials_state_t *state,
+static void _credentials_settle(app_wifi_credentials_state_t *state,
                                 const connectivity_manager_status_snapshot_t *status)
 {
     if (!state->flow.pending)
     {
         return;
     }
-    const settings_wifi_credentials_status_view_t view =
+    const app_wifi_credentials_status_view_t view =
     {
         .operation_id = status->operation_id,
         .operation_complete = status->operation_complete,
         .last_error_ok = status->last_error == ESP_OK && !status->operation_canceled &&
         status->state == CONNECTIVITY_MANAGER_STATE_IP_READY &&
-        status->ipv4_address != 0U,
+        status->ipv4_address != 0U && app_wifi_link_warning(status, true) == NULL,
     };
-    const settings_wifi_credentials_flow_result_t result =
-        settings_wifi_credentials_flow_track(&state->flow, &view,
-            lv_tick_get());
+    const app_wifi_credentials_flow_result_t result =
+        app_wifi_credentials_flow_track(&state->flow, &view,
+                                        lv_tick_get());
     switch (result)
     {
-    case SETTINGS_WIFI_CREDENTIALS_FLOW_SUCCEEDED:
+    case APP_WIFI_CREDENTIALS_FLOW_SUCCEEDED:
         _credentials_scrub_password(state);
         _credentials_render_busy(state);
         app_ui_ime_hide(&state->ime);
         _credentials_show_status(state, "已连接");
-        app_ui_request_back();
+        if (state->success_request == NULL)
+        {
+            app_ui_request_back();
+        }
+        else if (app_manager_navigate_async(state->success_request, NULL, NULL) != ESP_OK)
+        {
+            _credentials_set_error(state, "已连接，请返回向导");
+        }
         break;
-    case SETTINGS_WIFI_CREDENTIALS_FLOW_FAILED:
+    case APP_WIFI_CREDENTIALS_FLOW_FAILED:
     {
         _credentials_render_busy(state);
-        const char *warning = settings_wifi_link_warning(status, true);
-        if (warning != NULL)
-        {
-            _credentials_scrub_password(state);
-            app_ui_ime_hide(&state->ime);
-            _credentials_show_status(state, warning);
-        }
-        else if (status->operation_canceled)
+        const char *warning = app_wifi_link_warning(status, true);
+        if (status->operation_canceled)
         {
             _credentials_show_status(state, "连接已取消");
         }
+        else if (warning != NULL)
+        {
+            _credentials_scrub_password(state);
+            app_ui_ime_hide(&state->ime);
+            _credentials_set_error(state, warning);
+        }
         else
         {
-            const char *message = settings_wifi_failure(status->failure);
+            const char *message = app_wifi_failure(status->failure);
             _credentials_set_error(state, message);
             _credentials_show_status(state, message);
         }
@@ -378,11 +422,11 @@ static void _credentials_settle(settings_wifi_credentials_state_t *state,
         }
         break;
     }
-    case SETTINGS_WIFI_CREDENTIALS_FLOW_TIMEOUT:
+    case APP_WIFI_CREDENTIALS_FLOW_TIMEOUT:
         _credentials_flow_timeout(state);
         break;
-    case SETTINGS_WIFI_CREDENTIALS_FLOW_WAIT:
-    case SETTINGS_WIFI_CREDENTIALS_FLOW_NONE:
+    case APP_WIFI_CREDENTIALS_FLOW_WAIT:
+    case APP_WIFI_CREDENTIALS_FLOW_NONE:
     default:
         break;
     }
@@ -390,7 +434,7 @@ static void _credentials_settle(settings_wifi_credentials_state_t *state,
 
 static void _credentials_timer(lv_timer_t *timer)
 {
-    settings_wifi_credentials_state_t *state = lv_timer_get_user_data(timer);
+    app_wifi_credentials_state_t *state = lv_timer_get_user_data(timer);
     if (state->cancel_operation != 0U)
     {
         if (_credentials_cancel_flow(state) == ESP_OK)
@@ -409,7 +453,7 @@ static void _credentials_timer(lv_timer_t *timer)
 static void _credentials_event(event_bus_msg_id_t message_id, uint32_t subtype,
                                const void *payload, size_t size, void *user_data)
 {
-    settings_wifi_credentials_state_t *state = user_data;
+    app_wifi_credentials_state_t *state = user_data;
     if (message_id == CONNECTIVITY_MANAGER_MSG &&
             subtype == CONNECTIVITY_MANAGER_MSG_SUB_TYPE_STATUS_SNAPSHOT &&
             payload && size == sizeof(connectivity_manager_status_snapshot_t))
@@ -457,7 +501,7 @@ static lv_obj_t *_credentials_add_form(lv_obj_t *parent)
 }
 
 static lv_obj_t *_credentials_add_security_row(lv_obj_t *parent,
-        settings_wifi_credentials_state_t *state)
+        app_wifi_credentials_state_t *state)
 {
     lv_obj_t *row = lv_obj_create(parent);
     lv_obj_remove_style_all(row);
@@ -482,9 +526,15 @@ static lv_obj_t *_credentials_add_security_row(lv_obj_t *parent,
     return row;
 }
 
+static void _credentials_back(lv_event_t *event)
+{
+    (void)event;
+    app_ui_request_back();
+}
+
 static void _credentials_mount(const app_manager_page_context_t *context)
 {
-    settings_wifi_credentials_state_t *state = context->state;
+    app_wifi_credentials_state_t *state = context->state;
     state->page = (app_ui_page_t)
     {
         0
@@ -526,8 +576,8 @@ static void _credentials_mount(const app_manager_page_context_t *context)
     {
         .placeholder = "输入网络名称",
         .initial_text = state->target.ssid,
-        .max_length = SETTINGS_WIFI_CREDENTIALS_SSID_MAX_BYTES,
-        .max_bytes = SETTINGS_WIFI_CREDENTIALS_SSID_MAX_BYTES,
+        .max_length = APP_WIFI_CREDENTIALS_SSID_MAX_BYTES,
+        .max_bytes = APP_WIFI_CREDENTIALS_SSID_MAX_BYTES,
         .password = false,
         .allow_chinese = true,
         .default_language = APP_UI_IME_LANGUAGE_EN,
@@ -567,8 +617,8 @@ static void _credentials_mount(const app_manager_page_context_t *context)
     {
         .placeholder = "输入密码",
         .initial_text = NULL,
-        .max_length = SETTINGS_WIFI_CREDENTIALS_PASSWORD_MAX_BYTES,
-        .max_bytes = SETTINGS_WIFI_CREDENTIALS_PASSWORD_MAX_BYTES,
+        .max_length = APP_WIFI_CREDENTIALS_PASSWORD_MAX_BYTES,
+        .max_bytes = APP_WIFI_CREDENTIALS_PASSWORD_MAX_BYTES,
         .password = true,
         .allow_chinese = false,
         .default_language = APP_UI_IME_LANGUAGE_EN,
@@ -620,6 +670,10 @@ static void _credentials_mount(const app_manager_page_context_t *context)
 
     lv_obj_t *button_row = app_ui_button_row_create(state->page.content,
         APP_UI_BUTTON_HEIGHT);
+    if (state->success_request != NULL)
+    {
+        app_ui_button_create(button_row, "取消", _credentials_back, state);
+    }
     state->connect_button = app_ui_button_create(button_row, "连接",
         _credentials_connect_event, state);
     app_ui_button_set_kind(state->connect_button, APP_UI_BUTTON_PRIMARY);
@@ -631,7 +685,7 @@ static void _credentials_mount(const app_manager_page_context_t *context)
 
 static void _credentials_resume(const app_manager_page_context_t *context)
 {
-    settings_wifi_credentials_state_t *state = context->state;
+    app_wifi_credentials_state_t *state = context->state;
     if (state->subscription == EVENT_BUS_SUB_HANDLE_INVALID &&
             event_bus_subscribe(CONNECTIVITY_MANAGER_MSG, CONNECTIVITY_MANAGER_MSG_SUB_TYPE_STATUS_SNAPSHOT,
                                 _credentials_event, state, EVENT_BUS_DISPATCH_UI, &state->subscription) != ESP_OK)
@@ -645,9 +699,8 @@ static void _credentials_resume(const app_manager_page_context_t *context)
     {
         lv_timer_resume(state->poll_timer);
     }
-    lv_obj_t *initial = _credentials_is_open(state) ? state->ssid_input :
-                        (state->target.ssid[0] != '\0' ?
-                         state->password_input : state->ssid_input);
+    lv_obj_t *initial = state->target.ssid[0] == '\0' ? state->ssid_input :
+                        (_credentials_is_open(state) ? NULL : state->password_input);
     if (initial != NULL)
     {
         app_ui_ime_show_for(&state->ime, initial);
@@ -656,38 +709,37 @@ static void _credentials_resume(const app_manager_page_context_t *context)
 
 static esp_err_t _credentials_pause(const app_manager_page_context_t *context)
 {
-    settings_wifi_credentials_state_t *state = context->state;
-    esp_err_t result = ESP_OK;
+    app_wifi_credentials_state_t *state = context->state;
+    if (state->flow.pending || state->cancel_operation != 0U)
+    {
+        const esp_err_t cancel = _credentials_cancel_flow(state);
+        _credentials_render_busy(state);
+        if (cancel != ESP_OK)
+        {
+            return cancel;
+        }
+    }
+    if (state->subscription != EVENT_BUS_SUB_HANDLE_INVALID)
+    {
+        const esp_err_t result = event_bus_unsubscribe(state->subscription);
+        if (result != ESP_OK && result != ESP_ERR_NOT_FOUND)
+        {
+            return result;
+        }
+        state->subscription = EVENT_BUS_SUB_HANDLE_INVALID;
+    }
     if (state->poll_timer != NULL)
     {
         lv_timer_pause(state->poll_timer);
     }
-    if (state->subscription != EVENT_BUS_SUB_HANDLE_INVALID)
-    {
-        result = event_bus_unsubscribe(state->subscription);
-        if (result == ESP_OK || result == ESP_ERR_NOT_FOUND)
-        {
-            state->subscription = EVENT_BUS_SUB_HANDLE_INVALID;
-            result = ESP_OK;
-        }
-    }
-    if (state->flow.pending || state->cancel_operation != 0U)
-    {
-        const esp_err_t cancel = _credentials_cancel_flow(state);
-        if (result == ESP_OK)
-        {
-            result = cancel;
-        }
-        _credentials_render_busy(state);
-    }
     app_ui_ime_pause(&state->ime);
     _credentials_scrub_password(state);
-    return result;
+    return ESP_OK;
 }
 
 static void _credentials_unmount(const app_manager_page_context_t *context)
 {
-    settings_wifi_credentials_state_t *state = context->state;
+    app_wifi_credentials_state_t *state = context->state;
     (void)_credentials_cancel_flow(state);
     _credentials_scrub_password(state);
     if (state->poll_timer != NULL)
@@ -711,14 +763,15 @@ static void _credentials_unmount(const app_manager_page_context_t *context)
 
 static void _credentials_start(const app_manager_page_context_t *context)
 {
-    settings_wifi_credentials_state_t *state = context->state;
+    app_wifi_credentials_state_t *state = context->state;
     memset(state, 0, sizeof(*state));
+    state->success_request = context->route_user_data;
     state->target.security =
         (uint8_t)CONNECTIVITY_MANAGER_SECURITY_PERSONAL;
     if (context->arguments != NULL)
     {
-        if (!settings_wifi_credentials_target_decode(context->arguments,
-                &state->target))
+        if (!app_wifi_credentials_target_decode(context->arguments,
+                                                &state->target))
         {
             LOG_W("invalid Wi-Fi credential arguments");
             memset(&state->target, 0, sizeof(state->target));
@@ -731,14 +784,14 @@ static void _credentials_start(const app_manager_page_context_t *context)
 static void _credentials_new_intent(
     const app_manager_page_context_t *context)
 {
-    settings_wifi_credentials_state_t *state = context->state;
-    settings_wifi_credentials_target_t target;
+    app_wifi_credentials_state_t *state = context->state;
+    app_wifi_credentials_target_t target;
     memset(&target, 0, sizeof(target));
     target.security = (uint8_t)CONNECTIVITY_MANAGER_SECURITY_PERSONAL;
     if (context->arguments != NULL)
     {
-        if (!settings_wifi_credentials_target_decode(context->arguments,
-                &target))
+        if (!app_wifi_credentials_target_decode(context->arguments,
+                                                &target))
         {
             memset(&target, 0, sizeof(target));
             target.security =
@@ -766,7 +819,7 @@ static void _credentials_new_intent(
     }
 }
 
-static const app_manager_page_ops_t s_settings_wifi_credentials_ops =
+static const app_manager_page_ops_t s_app_wifi_credentials_ops =
 {
     .start = _credentials_start,
     .mount = _credentials_mount,
@@ -776,8 +829,8 @@ static const app_manager_page_ops_t s_settings_wifi_credentials_ops =
     .new_intent = _credentials_new_intent,
 };
 
-const app_manager_page_definition_t settings_wifi_credentials_page_definition =
+const app_manager_page_definition_t app_wifi_credentials_page_definition =
 {
-    .ops = &s_settings_wifi_credentials_ops,
-    .memory_size = sizeof(settings_wifi_credentials_state_t),
+    .ops = &s_app_wifi_credentials_ops,
+    .memory_size = sizeof(app_wifi_credentials_state_t),
 };

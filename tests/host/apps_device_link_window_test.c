@@ -217,12 +217,13 @@ static void _test_close_retry_and_null_guards(void)
 
     s_close_result = ESP_FAIL;
     assert(apps_pair_window_cancel(&window) == ESP_FAIL);
-    assert(window.phase == APPS_PAIR_IDLE);
+    assert(window.phase == APPS_PAIR_OPENING);
     assert(window.close_required);
     assert(s_close_calls == 1U);
 
     s_close_result = ESP_OK;
     assert(apps_pair_window_cancel(&window) == ESP_OK);
+    assert(window.phase == APPS_PAIR_IDLE);
     assert(!window.close_required);
     assert(s_close_calls == 2U);
 

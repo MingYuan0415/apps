@@ -377,6 +377,19 @@ lv_obj_t *app_ui_add_empty_state(lv_obj_t *parent, const char *title,
  */
 lv_obj_t *app_ui_group_create(lv_obj_t *parent);
 
+/**
+ * @brief Append a content-sized network row with a wrapping SSID and note.
+ * @param group Owning group.
+ * @param ssid Full network name.
+ * @param note Secondary security, signal or connection status.
+ * @param status Colour role of the note.
+ * @param callback Receives LV_EVENT_CLICKED.
+ * @param user_data Callback context.
+ * @return The row object or NULL on failure.
+ */
+lv_obj_t *app_ui_group_add_network(lv_obj_t *group, const char *ssid, const char *note,
+                                   app_ui_status_t status, lv_event_cb_t callback, void *user_data);
+
 /** @brief Append a tappable command row without a chevron. */
 lv_obj_t *app_ui_group_add_command(lv_obj_t *group, const char *symbol,
                                    const char *title, const char *subtitle,

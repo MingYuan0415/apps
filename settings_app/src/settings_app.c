@@ -2,7 +2,8 @@
 #include "mt_log.h"
 
 #include "settings_app_internal.h"
-#include "settings_wifi_settle.h"
+#include "app_wifi_credentials.h"
+#include "app_wifi_settle.h"
 #include "audio_service.h"
 #include "file_service.h"
 #include "settings_factory_reset_page.h"
@@ -59,7 +60,7 @@ static void _settings_open_setup_event(lv_event_t *event)
 {
     if (lv_event_get_code(event) == LV_EVENT_CLICKED)
     {
-        app_ui_request_run(APP_MANAGER_ID_SETUP);
+        app_ui_request_open_page(APP_MANAGER_ID_SETUP, "root");
     }
 }
 
@@ -142,7 +143,7 @@ static void _settings_root_render(settings_root_state_t *state)
     else if (wifi_snapshot.state == CONNECTIVITY_MANAGER_STATE_IP_READY &&
              wifi_snapshot.ipv4_address != 0U)
     {
-        wifi_status = APP_UI_STATUS_SUCCESS;
+        wifi_status = wifi_snapshot.profile_persisted ? APP_UI_STATUS_SUCCESS : APP_UI_STATUS_WARNING;
     }
     else if (wifi_snapshot.state == CONNECTIVITY_MANAGER_STATE_CONNECTING ||
              wifi_snapshot.state == CONNECTIVITY_MANAGER_STATE_WAITING_IP)
@@ -153,7 +154,7 @@ static void _settings_root_render(settings_root_state_t *state)
     {
         wifi_status = APP_UI_STATUS_WARNING;
     }
-    _settings_root_status(state->wifi, settings_wifi_summary(&wifi_snapshot), wifi_status);
+    _settings_root_status(state->wifi, app_wifi_summary(&wifi_snapshot), wifi_status);
 
     const char *bt = "不可用";
     app_ui_status_t bt_status = APP_UI_STATUS_ERROR;
@@ -530,8 +531,8 @@ static const app_manager_page_route_t s_settings_routes[] =
         .user_data = NULL,
     },
     {
-        .page_id = SETTINGS_PAGE_WIFI_CREDENTIALS,
-        .definition = &settings_wifi_credentials_page_definition,
+        .page_id = APP_WIFI_CREDENTIALS_PAGE_ID,
+        .definition = &app_wifi_credentials_page_definition,
         .user_data = NULL,
     },
     {

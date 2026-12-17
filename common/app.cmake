@@ -10,11 +10,16 @@ set(MT_APP_SOURCES
     src/app_ui_toast.c
     src/apps_persistence.c
     src/app_weather_ui.c
+    src/app_wifi_settle.c
+    src/app_wifi_credentials.c
+    src/app_wifi_credentials_page.c
 )
 set(MT_APP_INCLUDE_DIRS include)
 set(MT_APP_PRIVATE_REQUIRES
     app_core
     app_theme
+    connectivity_manager
+    event_bus
     lvgl__lvgl
     mt_log
     nv_storage

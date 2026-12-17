@@ -2,34 +2,11 @@
 
 #include "app_image_ids.h"
 
-static uint32_t _status_ink(app_ui_status_t status)
-{
-    switch (status)
-    {
-    case APP_UI_STATUS_ACCENT:
-        return APP_UI_COLOR_RAIN;
-    case APP_UI_STATUS_SUCCESS:
-        return APP_UI_COLOR_SUCCESS;
-    case APP_UI_STATUS_WARNING:
-        return APP_UI_COLOR_SUN;
-    case APP_UI_STATUS_ERROR:
-        return APP_UI_COLOR_WARNING;
-    case APP_UI_STATUS_NEUTRAL:
-    default:
-        return APP_UI_COLOR_MUTED;
-    }
-}
-
-static void _group_row_base(lv_obj_t *group, lv_obj_t *row, int32_t height,
-                            bool grow)
+static void _group_row_base(lv_obj_t *group, lv_obj_t *row)
 {
     lv_obj_remove_style_all(row);
     lv_obj_set_width(row, LV_PCT(100));
-    lv_obj_set_height(row, grow ? LV_SIZE_CONTENT : height);
-    if (grow)
-    {
-        lv_obj_set_style_min_height(row, height, 0);
-    }
+    lv_obj_set_height(row, APP_UI_VALUE_ROW_HEIGHT);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
@@ -69,7 +46,7 @@ lv_obj_t *settings_ui_add_link(lv_obj_t *group, uint32_t image_id,
 {
     lv_obj_t *row = lv_button_create(group);
     app_ui_click_only(row);
-    _group_row_base(group, row, APP_UI_VALUE_ROW_HEIGHT, false);
+    _group_row_base(group, row);
     lv_obj_set_style_pad_left(row, APP_UI_GAP_TIGHT, 0);
     lv_obj_set_style_pad_right(row, 4, 0);
     lv_obj_add_event_cb(row, settings_ui_open_page_event, LV_EVENT_CLICKED, (void *)page_id);
@@ -260,49 +237,4 @@ void settings_ui_meter_set(lv_obj_t *meter, int32_t percent)
         percent = 100;
     }
     lv_bar_set_value(meter, percent, LV_ANIM_OFF);
-}
-
-lv_obj_t *settings_ui_add_network_row(lv_obj_t *group, const char *ssid,
-                                      const char *note,
-                                      app_ui_status_t status,
-                                      lv_event_cb_t callback,
-                                      void *user_data)
-{
-    if (group == NULL)
-    {
-        return NULL;
-    }
-    lv_obj_t *row = lv_button_create(group);
-    if (row == NULL)
-    {
-        return NULL;
-    }
-    app_ui_click_only(row);
-    _group_row_base(group, row, 72, true);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START,
-                          LV_FLEX_ALIGN_START);
-    lv_obj_set_style_pad_row(row, 2, 0);
-
-    lv_obj_t *name = lv_label_create(row);
-    lv_obj_set_width(name, LV_PCT(100));
-    lv_label_set_long_mode(name, LV_LABEL_LONG_WRAP);
-    lv_obj_set_style_text_font(name, app_ui_font(APP_THEME_FONT_BODY), 0);
-    lv_obj_set_style_text_color(name, lv_color_hex(APP_UI_COLOR_TEXT), 0);
-    lv_label_set_text(name, ssid != NULL ? ssid : "");
-
-    lv_obj_t *detail = lv_label_create(row);
-    lv_obj_set_width(detail, LV_PCT(100));
-    lv_label_set_long_mode(detail, LV_LABEL_LONG_WRAP);
-    lv_obj_set_style_text_font(detail, app_ui_font(APP_THEME_FONT_SMALL), 0);
-    lv_obj_set_style_text_color(detail,
-                                lv_color_hex(_status_ink(status)), 0);
-    lv_label_set_text(detail, note != NULL ? note : "");
-
-    lv_obj_set_user_data(row, user_data);
-    if (callback != NULL)
-    {
-        lv_obj_add_event_cb(row, callback, LV_EVENT_CLICKED, user_data);
-    }
-    return row;
 }

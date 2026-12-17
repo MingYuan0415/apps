@@ -51,6 +51,7 @@ static bool _setup_wifi_adapter_status_valid(
            snapshot->failure >= CONNECTIVITY_MANAGER_FAILURE_NONE &&
            snapshot->failure <= CONNECTIVITY_MANAGER_FAILURE_INTERNAL &&
            memchr(snapshot->ssid, '\0', sizeof(snapshot->ssid)) != NULL &&
+           memchr(snapshot->requested_ssid, '\0', sizeof(snapshot->requested_ssid)) != NULL &&
            memchr(snapshot->attempt_ssid, '\0', sizeof(snapshot->attempt_ssid)) != NULL &&
            memchr(snapshot->connected_ssid, '\0', sizeof(snapshot->connected_ssid)) != NULL;
 }
@@ -69,16 +70,12 @@ static void _setup_wifi_adapter_accept_status(
     {
         return;
     }
-    const setup_wifi_operation_kind_t kind = exact_operation ?
-        adapter->operation_kind : SETUP_WIFI_OPERATION_NONE;
     if (exact_operation && snapshot->operation_complete)
     {
         adapter->operation_id = 0U;
-        adapter->operation_kind = SETUP_WIFI_OPERATION_NONE;
     }
-    adapter->callbacks.status(
-        snapshot, exact_operation ? SETUP_WIFI_STATUS_OPERATION :
-        SETUP_WIFI_STATUS_GLOBAL, kind, adapter->user_data);
+    adapter->status(snapshot, exact_operation ? SETUP_WIFI_STATUS_OPERATION :
+                    SETUP_WIFI_STATUS_GLOBAL, adapter->user_data);
 }
 
 static void _setup_wifi_adapter_status_event(
@@ -113,17 +110,19 @@ static void _setup_wifi_adapter_status_event(
     }
 }
 
-static esp_err_t _setup_wifi_adapter_begin(
-    setup_wifi_adapter_t *adapter, setup_wifi_operation_kind_t kind,
-    esp_err_t (*request)(connectivity_manager_operation_id_t *))
+esp_err_t setup_wifi_adapter_reconnect_saved(setup_wifi_adapter_t *adapter, const char *ssid)
 {
+    if (ssid == NULL || ssid[0] == '\0')
+    {
+        return ESP_ERR_INVALID_ARG;
+    }
     if (!setup_wifi_adapter_is_open(adapter) ||
             setup_wifi_adapter_has_operation(adapter))
     {
         return ESP_ERR_INVALID_STATE;
     }
     connectivity_manager_operation_id_t operation_id = 0U;
-    esp_err_t result = request(&operation_id);
+    esp_err_t result = connectivity_manager_request_connect_network(ssid, strlen(ssid), &operation_id);
     if (result == ESP_OK && operation_id == 0U)
     {
         result = ESP_ERR_INVALID_RESPONSE;
@@ -131,17 +130,16 @@ static esp_err_t _setup_wifi_adapter_begin(
     if (result == ESP_OK)
     {
         adapter->operation_id = operation_id;
-        adapter->operation_kind = kind;
     }
     return result;
 }
 
 esp_err_t setup_wifi_adapter_open(
     setup_wifi_adapter_t *adapter,
-    const setup_wifi_adapter_callbacks_t *callbacks,
+    setup_wifi_status_cb_t callback,
     void *user_data)
 {
-    if (adapter == NULL || callbacks == NULL || callbacks->status == NULL)
+    if (adapter == NULL || callback == NULL)
     {
         return ESP_ERR_INVALID_ARG;
     }
@@ -151,7 +149,7 @@ esp_err_t setup_wifi_adapter_open(
         return ESP_ERR_INVALID_STATE;
     }
     memset(adapter, 0, sizeof(*adapter));
-    adapter->callbacks = *callbacks;
+    adapter->status = callback;
     adapter->user_data = user_data;
     esp_err_t result = event_bus_subscribe(
                            CONNECTIVITY_MANAGER_MSG,
@@ -173,9 +171,7 @@ esp_err_t setup_wifi_adapter_open(
     if (result == ESP_OK)
     {
         adapter->last_status_generation = status.generation;
-        adapter->callbacks.status(&status, SETUP_WIFI_STATUS_GLOBAL,
-                                  SETUP_WIFI_OPERATION_NONE,
-                                  adapter->user_data);
+        callback(&status, SETUP_WIFI_STATUS_GLOBAL, user_data);
     }
     else
     {
@@ -183,28 +179,6 @@ esp_err_t setup_wifi_adapter_open(
     }
     return result;
 }
-
-esp_err_t setup_wifi_adapter_disconnect(setup_wifi_adapter_t *adapter)
-{
-    return _setup_wifi_adapter_begin(
-               adapter, SETUP_WIFI_OPERATION_DISCONNECT,
-               connectivity_manager_request_wifi_disable);
-}
-
-esp_err_t setup_wifi_adapter_reconnect_saved(setup_wifi_adapter_t *adapter)
-{
-    return _setup_wifi_adapter_begin(
-               adapter, SETUP_WIFI_OPERATION_RECONNECT,
-               connectivity_manager_request_wifi_enable);
-}
-
-esp_err_t setup_wifi_adapter_forget(setup_wifi_adapter_t *adapter)
-{
-    return _setup_wifi_adapter_begin(
-               adapter, SETUP_WIFI_OPERATION_FORGET,
-               connectivity_manager_request_forget);
-}
-
 
 esp_err_t setup_wifi_adapter_cancel(setup_wifi_adapter_t *adapter)
 {
@@ -223,35 +197,25 @@ esp_err_t setup_wifi_adapter_close(setup_wifi_adapter_t *adapter)
     {
         return ESP_ERR_INVALID_ARG;
     }
-    esp_err_t result = ESP_OK;
+    if (adapter->operation_id != 0U)
+    {
+        const esp_err_t result = connectivity_manager_cancel(adapter->operation_id);
+        if (!_setup_wifi_adapter_terminal_result(result))
+        {
+            return result;
+        }
+        adapter->operation_id = 0U;
+    }
     if (adapter->status_subscription != EVENT_BUS_SUB_HANDLE_INVALID)
     {
-        result = event_bus_unsubscribe(adapter->status_subscription);
-        if (_setup_wifi_adapter_terminal_result(result))
+        const esp_err_t result = event_bus_unsubscribe(adapter->status_subscription);
+        if (!_setup_wifi_adapter_terminal_result(result))
         {
-            adapter->status_subscription = EVENT_BUS_SUB_HANDLE_INVALID;
-            result = ESP_OK;
+            return result;
         }
     }
-    if (result == ESP_OK && adapter->operation_id != 0U)
-    {
-        const esp_err_t cancel_result = connectivity_manager_cancel(
-                                            adapter->operation_id);
-        if (!_setup_wifi_adapter_terminal_result(cancel_result))
-        {
-            result = cancel_result;
-        }
-        else
-        {
-            adapter->operation_id = 0U;
-            adapter->operation_kind = SETUP_WIFI_OPERATION_NONE;
-        }
-    }
-    if (result == ESP_OK)
-    {
-        memset(adapter, 0, sizeof(*adapter));
-    }
-    return result;
+    memset(adapter, 0, sizeof(*adapter));
+    return ESP_OK;
 }
 
 bool setup_wifi_adapter_is_open(const setup_wifi_adapter_t *adapter)
@@ -262,7 +226,5 @@ bool setup_wifi_adapter_is_open(const setup_wifi_adapter_t *adapter)
 
 bool setup_wifi_adapter_has_operation(const setup_wifi_adapter_t *adapter)
 {
-    return setup_wifi_adapter_is_open(adapter) &&
-           adapter->operation_id != 0U &&
-           adapter->operation_kind != SETUP_WIFI_OPERATION_NONE;
+    return adapter != NULL && adapter->operation_id != 0U;
 }

@@ -93,24 +93,4 @@ lv_obj_t *settings_ui_add_meter(lv_obj_t *parent, uint32_t color);
  */
 void settings_ui_meter_set(lv_obj_t *meter, int32_t percent);
 
-/**
- * @brief Add one network row inside a settings group.
- *
- * SSID is the primary identifier and wraps; the note is the secondary line.
- * The row grows to its content height and never truncates the SSID.
- *
- * @param group is the owning app_ui group.
- * @param ssid is the network name.
- * @param note is the security/signal/current state line.
- * @param status colours the note.
- * @param callback receives LV_EVENT_CLICKED.
- * @param user_data is passed to callback and installed as the row user data.
- * @return the row object.
- */
-lv_obj_t *settings_ui_add_network_row(lv_obj_t *group, const char *ssid,
-                                      const char *note,
-                                      app_ui_status_t status,
-                                      lv_event_cb_t callback,
-                                      void *user_data);
-
 #endif /* __SETTINGS_UI_COMMON_H__ */

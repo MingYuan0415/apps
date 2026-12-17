@@ -11,15 +11,6 @@
 extern "C" {
 #endif
 
-/** @brief Saved-network operation currently tracked by Setup. */
-typedef enum
-{
-    SETUP_WIFI_OPERATION_NONE = 0, /**< No operation is owned. */
-    SETUP_WIFI_OPERATION_RECONNECT, /**< Saved-profile reconnect is active. */
-    SETUP_WIFI_OPERATION_DISCONNECT, /**< Disconnect is active. */
-    SETUP_WIFI_OPERATION_FORGET, /**< Forget-profile operation is active. */
-} setup_wifi_operation_kind_t;
-
 /** @brief Scope of one delivered connectivity snapshot. */
 typedef enum
 {
@@ -34,20 +25,12 @@ typedef enum
  *
  * @param snapshot is the immutable manager snapshot.
  * @param scope identifies a global or exact-operation update.
- * @param operation_kind identifies the tracked operation or NONE.
  * @param user_data is the adapter callback context.
  */
 typedef void (*setup_wifi_status_cb_t)(
     const connectivity_manager_status_snapshot_t *snapshot,
     setup_wifi_status_scope_t scope,
-    setup_wifi_operation_kind_t operation_kind,
     void *user_data);
-
-/** @brief Setup-page callbacks invoked on the LVGL worker. */
-typedef struct setup_wifi_adapter_callbacks
-{
-    setup_wifi_status_cb_t status; /**< Connectivity snapshot consumer. */
-} setup_wifi_adapter_callbacks_t;
 
 /**
  * @brief Page-private subscription and saved-network operation state.
@@ -57,10 +40,9 @@ typedef struct setup_wifi_adapter_callbacks
 typedef struct setup_wifi_adapter
 {
     connectivity_manager_operation_id_t operation_id; /**< Active operation. */
-    setup_wifi_operation_kind_t operation_kind; /**< Active operation class. */
     event_bus_sub_handle_t status_subscription; /**< Manager subscription. */
     uint64_t last_status_generation; /**< Last accepted generation. */
-    setup_wifi_adapter_callbacks_t callbacks; /**< Page callback table. */
+    setup_wifi_status_cb_t status; /**< Foreground status consumer. */
     void *user_data; /**< Opaque callback context. */
 } setup_wifi_adapter_t;
 
@@ -68,35 +50,22 @@ typedef struct setup_wifi_adapter
  * @brief Subscribe to connectivity snapshots.
  *
  * @param adapter is a zeroed page-private adapter context.
- * @param callbacks contains the required LVGL-worker consumer.
+ * @param status receives validated snapshots on the LVGL worker.
  * @param user_data is retained as callback context.
  * @return ESP_OK when ready, otherwise an ESP-IDF error after rollback.
  */
 esp_err_t setup_wifi_adapter_open(
     setup_wifi_adapter_t *adapter,
-    const setup_wifi_adapter_callbacks_t *callbacks,
+    setup_wifi_status_cb_t status,
     void *user_data);
 
 /**
- * @brief Disconnect the current Wi-Fi link and hold offline for this boot.
+ * @brief Retry the named saved network without switching to a fallback.
  * @param adapter owns the open manager subscription.
+ * @param ssid Requested network, copied on admission.
  * @return ESP_OK when admitted, otherwise an ESP-IDF error.
  */
-esp_err_t setup_wifi_adapter_disconnect(setup_wifi_adapter_t *adapter);
-
-/**
- * @brief Reconnect immediately using the saved profile.
- * @param adapter owns the open manager subscription.
- * @return ESP_OK when admitted, otherwise an ESP-IDF error.
- */
-esp_err_t setup_wifi_adapter_reconnect_saved(setup_wifi_adapter_t *adapter);
-
-/**
- * @brief Forget the saved profile and disconnect the current link.
- * @param adapter owns the open manager subscription.
- * @return ESP_OK when admitted, otherwise an ESP-IDF error.
- */
-esp_err_t setup_wifi_adapter_forget(setup_wifi_adapter_t *adapter);
+esp_err_t setup_wifi_adapter_reconnect_saved(setup_wifi_adapter_t *adapter, const char *ssid);
 
 /**
  * @brief Cancel the exact operation owned by the adapter.

@@ -272,14 +272,14 @@ add_apps_host_test(setup_wifi_adapter_test setup_wifi_adapter_test)
 
 add_executable(settings_wifi_settle_test
     settings_wifi_settle_test.c
-    ../../settings_app/src/settings_wifi_settle.c
+    ../../common/src/app_wifi_settle.c
 )
 
 target_include_directories(settings_wifi_settle_test PRIVATE
     include
     ../../../middleware/components/event_bus/include
     ../../../middleware/components/connectivity_manager/include
-    ../../settings_app/src
+    ../../common/include
 )
 
 configure_apps_host_target(settings_wifi_settle_test)
@@ -288,12 +288,12 @@ add_apps_host_test(settings_wifi_settle_test settings_wifi_settle_test)
 
 add_executable(settings_wifi_credentials_test
     settings_wifi_credentials_test.c
-    ../../settings_app/src/settings_wifi_credentials.c
+    ../../common/src/app_wifi_credentials.c
 )
 
 target_include_directories(settings_wifi_credentials_test PRIVATE
     include
-    ../../settings_app/src
+    ../../common/include
     ../../../app_manager/app_core/include
 )
 

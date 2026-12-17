@@ -122,7 +122,6 @@ static inline esp_err_t apps_pair_window_cancel(apps_pair_window_t *window)
     {
         return ESP_OK;
     }
-    window->phase = APPS_PAIR_IDLE;
     if (window->close_required)
     {
         const esp_err_t result = device_link_service_close_window();
@@ -132,6 +131,7 @@ static inline esp_err_t apps_pair_window_cancel(apps_pair_window_t *window)
         }
         window->close_required = false;
     }
+    window->phase = APPS_PAIR_IDLE;
     return ESP_OK;
 }
 

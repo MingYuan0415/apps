@@ -367,6 +367,7 @@ static void _ime_style_textarea(lv_obj_t *textarea)
                                app_ui_font(APP_THEME_FONT_BODY),
                                LV_PART_TEXTAREA_PLACEHOLDER);
     lv_obj_set_style_border_width(textarea, 2, LV_PART_CURSOR);
+    lv_obj_set_style_border_width(textarea, 0, LV_PART_CURSOR | LV_STATE_DISABLED);
     lv_obj_set_style_border_color(textarea,
                                   lv_color_hex(APP_UI_COLOR_RAIN),
                                   LV_PART_CURSOR);
@@ -1692,7 +1693,7 @@ static void _ime_limit_textarea_bytes(app_ui_ime_t *ime, lv_obj_t *textarea)
 static void _ime_activate(app_ui_ime_t *ime, lv_obj_t *textarea)
 {
     app_ui_ime_binding_t *binding = _ime_find_binding(ime, textarea);
-    if (binding == NULL)
+    if (binding == NULL || lv_obj_has_state(textarea, LV_STATE_DISABLED))
     {
         return;
     }

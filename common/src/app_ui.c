@@ -1174,6 +1174,40 @@ static lv_obj_t *_app_ui_group_row(lv_obj_t *group, int32_t height)
     return row;
 }
 
+lv_obj_t *app_ui_group_add_network(lv_obj_t *group, const char *ssid, const char *note,
+                                   app_ui_status_t status, lv_event_cb_t callback, void *user_data)
+{
+    lv_obj_t *row = _app_ui_group_row(group, LV_SIZE_CONTENT);
+    if (row == NULL)
+    {
+        return NULL;
+    }
+    lv_obj_set_style_min_height(row, APP_UI_ROW_HEIGHT_TALL, 0);
+    lv_obj_set_style_pad_ver(row, APP_UI_GAP_TIGHT, 0);
+    lv_obj_set_style_pad_right(row, APP_UI_GAP_TIGHT, 0);
+    lv_obj_set_style_pad_row(row, 2, 0);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+
+    lv_obj_t *name = lv_label_create(row);
+    lv_obj_set_width(name, LV_PCT(100));
+    lv_label_set_long_mode(name, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_font(name, app_ui_font(APP_THEME_FONT_BODY), 0);
+    lv_obj_set_style_text_color(name, lv_color_hex(COLOR_TEXT), 0);
+    lv_label_set_text(name, ssid != NULL ? ssid : "");
+
+    lv_obj_t *detail = lv_label_create(row);
+    lv_obj_set_width(detail, LV_PCT(100));
+    lv_label_set_long_mode(detail, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_font(detail, app_ui_font(APP_THEME_FONT_SMALL), 0);
+    app_ui_set_status_text(detail, note, status);
+    if (callback != NULL)
+    {
+        lv_obj_add_event_cb(row, callback, LV_EVENT_CLICKED, user_data);
+    }
+    return row;
+}
+
 static lv_obj_t *_app_ui_group_nav(lv_obj_t *group, uint32_t image_id,
                                    const char *symbol,
                                    const char *title, const char *subtitle,

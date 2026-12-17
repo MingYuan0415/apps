@@ -1,4 +1,4 @@
-#include "settings_wifi_credentials.h"
+#include "app_wifi_credentials.h"
 
 #include <ctype.h>
 #include <string.h>
@@ -11,7 +11,7 @@ static bool _credentials_ssid_valid(const char *ssid)
     }
     const size_t length = strlen(ssid);
     return length > 0U &&
-           length <= SETTINGS_WIFI_CREDENTIALS_SSID_MAX_BYTES;
+           length <= APP_WIFI_CREDENTIALS_SSID_MAX_BYTES;
 }
 
 static bool _credentials_printable_ascii(const char *text, size_t length)
@@ -51,8 +51,8 @@ static bool _credentials_hex(const char *text, size_t length)
     return true;
 }
 
-bool settings_wifi_credentials_validate(const char *ssid, const char *password,
-                                        bool personal)
+bool app_wifi_credentials_validate(const char *ssid, const char *password,
+                                   bool personal)
 {
     if (!_credentials_ssid_valid(ssid) || password == NULL)
     {
@@ -70,8 +70,8 @@ bool settings_wifi_credentials_validate(const char *ssid, const char *password,
     return _credentials_hex(password, length);
 }
 
-bool settings_wifi_credentials_target_from_scan(
-    const char *ssid, uint8_t security, settings_wifi_credentials_target_t *target)
+bool app_wifi_credentials_target_from_scan(
+    const char *ssid, uint8_t security, app_wifi_credentials_target_t *target)
 {
     if (target == NULL || security > 1U || !_credentials_ssid_valid(ssid))
     {
@@ -86,21 +86,21 @@ bool settings_wifi_credentials_target_from_scan(
     return true;
 }
 
-bool settings_wifi_credentials_target_decode(
+bool app_wifi_credentials_target_decode(
     const app_manager_typed_blob_t *blob,
-    settings_wifi_credentials_target_t *target)
+    app_wifi_credentials_target_t *target)
 {
     if (blob == NULL || target == NULL ||
             blob->version != APP_MANAGER_TYPED_BLOB_VERSION ||
-            blob->type != SETTINGS_WIFI_CREDENTIALS_ARG_TYPE ||
+            blob->type != APP_WIFI_CREDENTIALS_ARG_TYPE ||
             blob->size != sizeof(*target))
     {
         return false;
     }
-    settings_wifi_credentials_target_t decoded;
+    app_wifi_credentials_target_t decoded;
     memcpy(&decoded, blob->payload, sizeof(decoded));
     if (decoded.security > 1U || decoded.ssid_length == 0U ||
-            decoded.ssid_length > SETTINGS_WIFI_CREDENTIALS_SSID_MAX_BYTES ||
+            decoded.ssid_length > APP_WIFI_CREDENTIALS_SSID_MAX_BYTES ||
             decoded.reserved[0] != 0U || decoded.reserved[1] != 0U ||
             memchr(decoded.ssid, '\0', decoded.ssid_length) != NULL)
     {
@@ -111,19 +111,19 @@ bool settings_wifi_credentials_target_decode(
     return true;
 }
 
-void settings_wifi_credentials_flow_begin(settings_wifi_credentials_flow_t *flow,
-        uint64_t operation_id, uint32_t now_ms)
+void app_wifi_credentials_flow_begin(app_wifi_credentials_flow_t *flow,
+                                     uint64_t operation_id, uint32_t now_ms)
 {
     if (flow == NULL)
     {
         return;
     }
     flow->operation_id = operation_id;
-    flow->deadline_ms = now_ms + SETTINGS_WIFI_CREDENTIALS_CONNECT_TIMEOUT_MS;
+    flow->deadline_ms = now_ms + APP_WIFI_CREDENTIALS_CONNECT_TIMEOUT_MS;
     flow->pending = operation_id != 0U;
 }
 
-void settings_wifi_credentials_flow_clear(settings_wifi_credentials_flow_t *flow)
+void app_wifi_credentials_flow_clear(app_wifi_credentials_flow_t *flow)
 {
     if (flow != NULL)
     {
@@ -131,26 +131,26 @@ void settings_wifi_credentials_flow_clear(settings_wifi_credentials_flow_t *flow
     }
 }
 
-settings_wifi_credentials_flow_result_t settings_wifi_credentials_flow_track(
-    settings_wifi_credentials_flow_t *flow,
-    const settings_wifi_credentials_status_view_t *status, uint32_t now_ms)
+app_wifi_credentials_flow_result_t app_wifi_credentials_flow_track(
+    app_wifi_credentials_flow_t *flow,
+    const app_wifi_credentials_status_view_t *status, uint32_t now_ms)
 {
     if (flow == NULL || !flow->pending)
     {
-        return SETTINGS_WIFI_CREDENTIALS_FLOW_NONE;
+        return APP_WIFI_CREDENTIALS_FLOW_NONE;
     }
     if (status != NULL && status->operation_complete &&
             status->operation_id == flow->operation_id)
     {
         flow->pending = false;
         return status->last_error_ok ?
-               SETTINGS_WIFI_CREDENTIALS_FLOW_SUCCEEDED :
-               SETTINGS_WIFI_CREDENTIALS_FLOW_FAILED;
+               APP_WIFI_CREDENTIALS_FLOW_SUCCEEDED :
+               APP_WIFI_CREDENTIALS_FLOW_FAILED;
     }
     if ((int32_t)(now_ms - flow->deadline_ms) >= 0)
     {
         flow->pending = false;
-        return SETTINGS_WIFI_CREDENTIALS_FLOW_TIMEOUT;
+        return APP_WIFI_CREDENTIALS_FLOW_TIMEOUT;
     }
-    return SETTINGS_WIFI_CREDENTIALS_FLOW_WAIT;
+    return APP_WIFI_CREDENTIALS_FLOW_WAIT;
 }
