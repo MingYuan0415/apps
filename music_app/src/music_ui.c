@@ -442,13 +442,13 @@ lv_obj_t *music_ui_add_nav_row(lv_obj_t *parent, uint32_t image_id,
     }
     lv_obj_set_width(text, 0);
     lv_obj_set_flex_grow(text, 1);
-    (void)music_ui_row_label(text, title, APP_THEME_FONT_BODY,
-                             danger ? APP_UI_COLOR_WARNING : APP_UI_COLOR_TEXT,
-                             LV_PCT(100));
+    (void)music_ui_line_label(text, title, APP_THEME_FONT_BODY,
+                              danger ? APP_UI_COLOR_WARNING : APP_UI_COLOR_TEXT,
+                              LV_PCT(100));
     if (subtitle != NULL && subtitle[0] != '\0')
     {
-        (void)music_ui_row_label(text, subtitle, APP_THEME_FONT_SMALL,
-                                 APP_UI_COLOR_MUTED, LV_PCT(100));
+        (void)music_ui_line_label(text, subtitle, APP_THEME_FONT_SMALL,
+                                  APP_UI_COLOR_MUTED, LV_PCT(100));
     }
     lv_obj_t *chevron = music_ui_image(row, APP_IMAGE_UI_CHEVRON_RIGHT,
                                        LV_SYMBOL_RIGHT, 20);
@@ -480,8 +480,17 @@ static lv_obj_t *_music_ui_passive_box(lv_obj_t *parent)
     return box;
 }
 
-lv_obj_t *music_ui_row_label(lv_obj_t *parent, const char *text,
-                             app_theme_font_id_t font, uint32_t color, int32_t width)
+typedef enum music_ui_label_policy
+{
+    MUSIC_UI_LABEL_WRAP,
+    MUSIC_UI_LABEL_DOT,
+    MUSIC_UI_LABEL_SCROLL,
+} music_ui_label_policy_t;
+
+static lv_obj_t *_music_ui_label(lv_obj_t *parent, const char *text,
+                                 app_theme_font_id_t font, uint32_t color,
+                                 int32_t width,
+                                 music_ui_label_policy_t policy)
 {
     lv_obj_t *label = lv_label_create(parent);
     if (label == NULL)
@@ -489,16 +498,55 @@ lv_obj_t *music_ui_row_label(lv_obj_t *parent, const char *text,
         return NULL;
     }
     app_ui_make_passive(label, false);
-    lv_obj_set_size(label, width, LV_SIZE_CONTENT);
+    lv_obj_set_width(label, width);
+    lv_obj_set_height(label, policy != MUSIC_UI_LABEL_WRAP ?
+                      lv_font_get_line_height(app_ui_font(font)) :
+                      LV_SIZE_CONTENT);
     if (width == 0)
     {
         lv_obj_set_flex_grow(label, 1);
     }
-    lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(label, policy == MUSIC_UI_LABEL_SCROLL ?
+                           LV_LABEL_LONG_SCROLL_CIRCULAR :
+                           policy == MUSIC_UI_LABEL_DOT ? LV_LABEL_LONG_DOT :
+                           LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_font(label, app_ui_font(font), 0);
     lv_obj_set_style_text_color(label, lv_color_hex(color), 0);
     lv_label_set_text(label, text != NULL ? text : "");
     return label;
+}
+
+lv_obj_t *music_ui_row_label(lv_obj_t *parent, const char *text,
+                             app_theme_font_id_t font, uint32_t color, int32_t width)
+{
+    return _music_ui_label(parent, text, font, color, width,
+                           MUSIC_UI_LABEL_WRAP);
+}
+
+lv_obj_t *music_ui_line_label(lv_obj_t *parent, const char *text,
+                              app_theme_font_id_t font, uint32_t color,
+                              int32_t width)
+{
+    return _music_ui_label(parent, text, font, color, width,
+                           MUSIC_UI_LABEL_DOT);
+}
+
+lv_obj_t *music_ui_scroll_label(lv_obj_t *parent, const char *text,
+                                app_theme_font_id_t font, uint32_t color,
+                                int32_t width)
+{
+    return _music_ui_label(parent, text, font, color, width,
+                           MUSIC_UI_LABEL_SCROLL);
+}
+
+void music_ui_scroll_label_set_active(lv_obj_t *label, bool active)
+{
+    if (label == NULL)
+    {
+        return;
+    }
+    lv_label_set_long_mode(label, active ? LV_LABEL_LONG_SCROLL_CIRCULAR :
+                           LV_LABEL_LONG_DOT);
 }
 
 void music_ui_show_image(lv_obj_t *object, const music_image_t *image,
@@ -712,15 +760,21 @@ lv_obj_t *music_ui_add_song_row(lv_obj_t *parent, const music_song_t *song,
     }
     lv_obj_set_width(text, 0);
     lv_obj_set_flex_grow(text, 1);
-    lv_obj_set_flex_flow(text, LV_FLEX_FLOW_ROW_WRAP);
-    lv_obj_set_flex_align(text, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_START);
-    lv_obj_set_style_pad_column(text, APP_UI_GAP_TIGHT, 0);
-    (void)music_ui_row_label(text, song->title, APP_THEME_FONT_BODY,
-                             APP_UI_COLOR_TEXT, 0);
+    lv_obj_t *title_row = _music_ui_passive_box(text);
+    if (title_row == NULL)
+    {
+        return row;
+    }
+    lv_obj_set_width(title_row, LV_PCT(100));
+    lv_obj_set_flex_flow(title_row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(title_row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(title_row, APP_UI_GAP_TIGHT, 0);
+    (void)music_ui_line_label(title_row, song->title, APP_THEME_FONT_BODY,
+                              APP_UI_COLOR_TEXT, 0);
     char duration[16];
     music_ui_format_time(song->duration_ms, duration, sizeof(duration));
-    (void)music_ui_row_label(text, duration, APP_THEME_FONT_SMALL,
+    (void)music_ui_row_label(title_row, duration, APP_THEME_FONT_SMALL,
                              APP_UI_COLOR_FAINT, LV_SIZE_CONTENT);
 
     char detail[MUSIC_SERVICE_ARTIST_BYTES + MUSIC_SERVICE_ALBUM_BYTES + 4U];
@@ -735,8 +789,8 @@ lv_obj_t *music_ui_add_song_row(lv_obj_t *parent, const music_song_t *song,
         (void)snprintf(detail, sizeof(detail), "%s",
                        song->artist[0] == '\0' ? "未知歌手" : song->artist);
     }
-    (void)music_ui_row_label(text, detail, APP_THEME_FONT_SMALL,
-                             APP_UI_COLOR_MUTED, LV_PCT(100));
+    (void)music_ui_line_label(text, detail, APP_THEME_FONT_SMALL,
+                              APP_UI_COLOR_MUTED, LV_PCT(100));
     if (callback != NULL)
     {
         lv_obj_add_event_cb(row, callback, LV_EVENT_CLICKED, user_data);

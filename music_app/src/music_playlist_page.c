@@ -50,6 +50,7 @@ typedef struct music_playlist_state
     bool request_pending;
     bool cover_requested;
     bool cover_failed;
+    bool scroll_active;
 } music_playlist_state_t;
 
 _Static_assert(sizeof(music_playlist_state_t) <= APP_MANAGER_PAGE_STATE_BYTES,
@@ -59,6 +60,19 @@ static void _playlist_build_hero(music_playlist_state_t *state);
 static void _playlist_build_page(music_playlist_state_t *state);
 static void _playlist_schedule(music_playlist_state_t *state);
 static void _playlist_retry_clicked(lv_event_t *event);
+
+static void _playlist_set_scroll_active(music_playlist_state_t *state,
+                                        bool active)
+{
+    if (state->scroll_active == active)
+    {
+        return;
+    }
+    state->scroll_active = active;
+    music_ui_scroll_label_set_active(state->title_label, active);
+    music_ui_scroll_label_set_active(state->creator_label, active);
+    music_ui_scroll_label_set_active(state->track_count_label, active);
+}
 
 static void _playlist_update_cover(music_playlist_state_t *state)
 {
@@ -310,6 +324,8 @@ static void _playlist_build_hero(music_playlist_state_t *state)
         state->cover_failed = false;
     }
     lv_obj_set_hidden(state->details, false);
+    lv_obj_set_hidden(state->track_count_label, false);
+    _playlist_set_scroll_active(state, true);
     lv_obj_set_hidden(state->status_label, true);
     if (state->total == 0U)
     {
@@ -799,14 +815,22 @@ static lv_obj_t *_playlist_build_hero_area(music_playlist_state_t *state)
     lv_obj_remove_style_all(hero);
     lv_obj_set_width(hero, LV_PCT(100));
     lv_obj_set_height(hero, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(hero, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(hero, LV_FLEX_ALIGN_START,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(hero, APP_UI_GAP_TIGHT, 0);
+    lv_obj_set_flex_flow(hero, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(hero, APP_UI_GAP_TIGHT, 0);
 
-    music_ui_cover_create(&state->cover, hero, LV_SYMBOL_AUDIO,
+    lv_obj_t *summary = lv_obj_create(hero);
+    lv_obj_remove_style_all(summary);
+    lv_obj_set_width(summary, LV_PCT(100));
+    lv_obj_set_height(summary, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(summary, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(summary, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(summary, APP_UI_GAP_TIGHT, 0);
+    app_ui_make_passive(summary, false);
+
+    music_ui_cover_create(&state->cover, summary, LV_SYMBOL_AUDIO,
                           MUSIC_PLAYLIST_COVER_SIZE);
-    lv_obj_t *details = lv_obj_create(hero);
+    lv_obj_t *details = lv_obj_create(summary);
     lv_obj_remove_style_all(details);
     lv_obj_set_width(details, 0);
     lv_obj_set_flex_grow(details, 1);
@@ -815,20 +839,17 @@ static lv_obj_t *_playlist_build_hero_area(music_playlist_state_t *state)
     lv_obj_set_style_pad_row(details, 4, 0);
     app_ui_make_passive(details, false);
     state->details = details;
-    state->title_label = music_ui_row_label(details, "歌单", APP_THEME_FONT_HEAD,
-                                            APP_UI_COLOR_TEXT, LV_PCT(100));
-    state->creator_label = app_ui_add_body_label(details, "QQ 音乐");
-    lv_obj_set_style_text_font(state->creator_label,
-                               app_ui_font(APP_THEME_FONT_SMALL), 0);
-    state->track_count_label = app_ui_add_body_label(details, "共 0 首");
-    lv_obj_set_style_text_font(state->track_count_label,
-                               app_ui_font(APP_THEME_FONT_SMALL), 0);
-    app_ui_set_status_text(state->track_count_label, "共 0 首",
-                           APP_UI_STATUS_ACCENT);
+    state->title_label = music_ui_scroll_label(details, "",
+        APP_THEME_FONT_HEAD, APP_UI_COLOR_TEXT, LV_PCT(100));
+    state->creator_label = music_ui_scroll_label(details, "",
+        APP_THEME_FONT_SMALL, APP_UI_COLOR_MUTED, LV_PCT(100));
     state->status_label = app_ui_add_body_label(details, "");
     lv_obj_set_style_text_font(state->status_label,
                                app_ui_font(APP_THEME_FONT_SMALL), 0);
     lv_obj_set_hidden(state->status_label, true);
+    state->track_count_label = music_ui_scroll_label(hero, "共 0 首",
+        APP_THEME_FONT_SMALL, APP_UI_COLOR_RAIN, LV_PCT(100));
+    lv_obj_set_hidden(state->track_count_label, true);
     lv_obj_set_hidden(details, true);
     return hero;
 }
@@ -932,6 +953,8 @@ static void _playlist_new_intent(const app_manager_page_context_t *context)
     if (state->page.root != NULL)
     {
         lv_obj_set_hidden(state->details, true);
+        lv_obj_set_hidden(state->track_count_label, true);
+        _playlist_set_scroll_active(state, false);
         _playlist_build_page(state);
         _playlist_schedule(state);
     }
@@ -940,6 +963,7 @@ static void _playlist_new_intent(const app_manager_page_context_t *context)
 static esp_err_t _playlist_pause(const app_manager_page_context_t *context)
 {
     music_playlist_state_t *state = context->state;
+    _playlist_set_scroll_active(state, false);
     if (state->timer != NULL)
     {
         lv_timer_delete(state->timer);

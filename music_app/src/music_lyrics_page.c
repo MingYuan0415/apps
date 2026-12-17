@@ -238,9 +238,8 @@ static void _lyrics_play_clicked(lv_event_t *event)
 
 static lv_obj_t *_lyrics_summary(lv_obj_t *parent, app_theme_font_id_t font, uint32_t color)
 {
-    lv_obj_t *label = music_ui_row_label(parent, "", font, color, LV_PCT(100));
-    lv_obj_set_height(label, lv_font_get_line_height(app_ui_font(font)));
-    lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+    lv_obj_t *label = music_ui_scroll_label(parent, "", font, color,
+                                            LV_PCT(100));
     lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
     return label;
 }
@@ -310,11 +309,15 @@ static void _lyrics_resume(const app_manager_page_context_t *context)
     }
     state->timer = lv_timer_create(_lyrics_timer_cb, 250U, state);
     _lyrics_poll(state);
+    music_ui_scroll_label_set_active(state->title, true);
+    music_ui_scroll_label_set_active(state->artist, true);
 }
 
 static esp_err_t _lyrics_pause(const app_manager_page_context_t *context)
 {
     music_lyrics_state_t *state = context->state;
+    music_ui_scroll_label_set_active(state->title, false);
+    music_ui_scroll_label_set_active(state->artist, false);
     if (state->timer != NULL)
     {
         lv_timer_delete(state->timer);

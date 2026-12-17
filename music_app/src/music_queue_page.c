@@ -67,8 +67,7 @@ static void _queue_release(music_queue_state_t *state)
 }
 
 static lv_obj_t *_queue_label(lv_obj_t *parent, const char *text,
-                              app_theme_font_id_t font, uint32_t color,
-                              bool one_line)
+                              app_theme_font_id_t font, uint32_t color)
 {
     lv_obj_t *label = lv_label_create(parent);
     if (label == NULL)
@@ -76,14 +75,10 @@ static lv_obj_t *_queue_label(lv_obj_t *parent, const char *text,
         return NULL;
     }
     lv_obj_set_width(label, LV_PCT(100));
-    lv_label_set_long_mode(label, one_line ? LV_LABEL_LONG_DOT :
-                           LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
     const lv_font_t *font_ptr = app_ui_font(font);
     lv_obj_set_style_text_font(label, font_ptr, 0);
-    if (one_line)
-    {
-        lv_obj_set_height(label, lv_font_get_line_height(font_ptr));
-    }
+    lv_obj_set_height(label, lv_font_get_line_height(font_ptr));
     lv_obj_set_style_text_color(label, lv_color_hex(color), 0);
     lv_label_set_text(label, text != NULL ? text : "");
     app_ui_make_passive(label, false);
@@ -437,7 +432,7 @@ static void _queue_build_page(music_queue_state_t *state)
                                (unsigned)(global_index + 1U));
                 lv_obj_t *number = _queue_label(main, ordinal,
                                                 APP_THEME_FONT_SMALL,
-                                                APP_UI_COLOR_FAINT, true);
+                                                APP_UI_COLOR_FAINT);
                 lv_obj_set_width(number, 30);
                 lv_obj_set_style_text_align(number, LV_TEXT_ALIGN_CENTER, 0);
             }
@@ -453,11 +448,10 @@ static void _queue_build_page(music_queue_state_t *state)
             lv_obj_set_style_pad_row(text, 1, 0);
             app_ui_make_passive(text, false);
             _queue_label(text, song->title, APP_THEME_FONT_BODY,
-                         current ? APP_UI_COLOR_RAIN : APP_UI_COLOR_TEXT,
-                         false);
+                         current ? APP_UI_COLOR_RAIN : APP_UI_COLOR_TEXT);
             _queue_label(text, song->artist[0] == '\0' ? "未知歌手" :
                          song->artist, APP_THEME_FONT_SMALL,
-                         APP_UI_COLOR_MUTED, true);
+                         APP_UI_COLOR_MUTED);
 
             lv_obj_t *remove = music_ui_plain_icon_button(
                                    row, APP_IMAGE_UI_TRASH, LV_SYMBOL_TRASH,

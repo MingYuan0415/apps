@@ -40,6 +40,7 @@ typedef struct music_login_state
     bool auto_started;
     bool success;
     bool routed_player;
+    bool success_scroll_active;
 } music_login_state_t;
 
 _Static_assert(sizeof(music_login_state_t) <= APP_MANAGER_PAGE_STATE_BYTES,
@@ -118,6 +119,26 @@ static void _login_set_retry(music_login_state_t *state, bool visible)
     }
 }
 
+static void _login_set_success_scroll_active(music_login_state_t *state,
+        bool active)
+{
+    if (state->success_scroll_active != active)
+    {
+        state->success_scroll_active = active;
+        music_ui_scroll_label_set_active(state->success_subtitle, active);
+    }
+}
+
+static void _login_set_success_visible(music_login_state_t *state,
+                                       bool visible)
+{
+    if (state->success_view != NULL)
+    {
+        lv_obj_set_hidden(state->success_view, !visible);
+    }
+    _login_set_success_scroll_active(state, visible);
+}
+
 static void _login_show_qr(music_login_state_t *state,
                            const music_service_status_t *status)
 {
@@ -173,16 +194,13 @@ static void _login_show_success(music_login_state_t *state,
     lv_obj_set_hidden(state->login_title, true);
     lv_obj_set_hidden(state->status_label, true);
     _login_set_bottom_visible(state, false);
-    if (state->success_view != NULL)
-    {
-        lv_obj_set_hidden(state->success_view, false);
-    }
     app_ui_label_set_text_if(state->success_title,
                              just_logged_in ? "登录成功" : "已登录");
     app_ui_label_set_text_if(state->success_subtitle,
                              just_logged_in ? "开启你的音乐之旅吧" :
                              (status->user_name[0] == '\0' ?
                               "账号已登录，可直接使用" : status->user_name));
+    _login_set_success_visible(state, true);
 }
 
 static void _login_update(music_login_state_t *state)
@@ -209,7 +227,7 @@ static void _login_update(music_login_state_t *state)
         state->success = false;
         state->success_ticks = 0U;
         state->routed_player = false;
-        lv_obj_set_hidden(state->success_view, true);
+        _login_set_success_visible(state, false);
     }
     if (ready)
     {
@@ -224,7 +242,7 @@ static void _login_update(music_login_state_t *state)
         return;
     }
 
-    lv_obj_set_hidden(state->success_view, true);
+    _login_set_success_visible(state, false);
     _login_set_bottom_visible(state, false);
     const bool shows_qr = _login_shows_qr(status.state);
     if (status.state == MUSIC_SERVICE_STATE_QR_EXPIRED)
@@ -407,7 +425,7 @@ static void _login_start(music_login_state_t *state,
     _login_release_qr(state);
     lv_obj_set_hidden(state->qr_frame, false);
     lv_obj_set_hidden(state->login_title, false);
-    lv_obj_set_hidden(state->success_view, true);
+    _login_set_success_visible(state, false);
     _login_set_bottom_visible(state, false);
     _login_set_retry(state, false);
     _login_set_status(state, "正在获取二维码…", APP_UI_STATUS_NEUTRAL);
@@ -664,12 +682,13 @@ static void _login_mount(const app_manager_page_context_t *context)
                                         APP_THEME_FONT_BIGL,
                                         APP_UI_COLOR_TEXT,
                                         LV_TEXT_ALIGN_CENTER, false);
-    state->success_subtitle = _login_label(state->success_view,
-                                           "开启你的音乐之旅吧",
-                                           APP_THEME_FONT_BODY,
-                                           APP_UI_COLOR_MUTED,
-                                           LV_TEXT_ALIGN_CENTER, false);
-    lv_obj_set_hidden(state->success_view, true);
+    state->success_subtitle = music_ui_scroll_label(
+                                  state->success_view, "开启你的音乐之旅吧",
+                                  APP_THEME_FONT_BODY, APP_UI_COLOR_MUTED,
+                                  LV_PCT(100));
+    lv_obj_set_style_text_align(state->success_subtitle,
+                                LV_TEXT_ALIGN_CENTER, 0);
+    _login_set_success_visible(state, false);
 
 }
 
@@ -689,11 +708,13 @@ static void _login_resume(const app_manager_page_context_t *context)
     {
         _login_start(state, state->login_type);
     }
+    _login_set_success_visible(state, state->success);
 }
 
 static esp_err_t _login_pause(const app_manager_page_context_t *context)
 {
     music_login_state_t *state = context->state;
+    _login_set_success_scroll_active(state, false);
     if (state->timer != NULL)
     {
         lv_timer_delete(state->timer);

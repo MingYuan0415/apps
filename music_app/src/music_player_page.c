@@ -59,6 +59,7 @@ typedef struct music_player_state
     bool service_retry;
     bool requested_home;
     bool routed_login;
+    bool scroll_active;
 } music_player_state_t;
 
 _Static_assert(sizeof(music_player_state_t) <= APP_MANAGER_PAGE_STATE_BYTES,
@@ -90,12 +91,32 @@ static lv_obj_t *_player_button(lv_obj_t *parent, lv_flex_flow_t flow,
     return button;
 }
 
-static lv_obj_t *_player_summary(lv_obj_t *parent, app_theme_font_id_t font,
-                                 uint32_t color, lv_text_align_t align)
+static lv_obj_t *_player_scroll_summary(lv_obj_t *parent,
+                                        app_theme_font_id_t font,
+                                        uint32_t color, lv_text_align_t align)
 {
-    lv_obj_t *label = music_ui_row_label(parent, "", font, color, LV_PCT(100));
-    lv_obj_set_height(label, lv_font_get_line_height(app_ui_font(font)));
-    lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+    lv_obj_t *label = music_ui_scroll_label(parent, "", font, color,
+                                            LV_PCT(100));
+    lv_obj_set_style_text_align(label, align, 0);
+    return label;
+}
+
+static void _player_set_scroll_active(music_player_state_t *state, bool active)
+{
+    if (state->scroll_active == active)
+    {
+        return;
+    }
+    state->scroll_active = active;
+    music_ui_scroll_label_set_active(state->title_label, active);
+    music_ui_scroll_label_set_active(state->artist_label, active);
+}
+
+static lv_obj_t *_player_lyric_summary(lv_obj_t *parent,
+                                       app_theme_font_id_t font,
+                                       uint32_t color, lv_text_align_t align)
+{
+    lv_obj_t *label = music_ui_line_label(parent, "", font, color, LV_PCT(100));
     lv_obj_set_style_text_align(label, align, 0);
     return label;
 }
@@ -214,6 +235,7 @@ static void _player_browse_update(music_player_state_t *state, const music_playe
     const bool unavailable = status == NULL;
     const bool failed = !unavailable && status->state == MUSIC_PLAYBACK_ERROR;
     state->service_retry = unavailable;
+    _player_set_scroll_active(state, false);
     lv_obj_set_hidden(state->browse, false);
     lv_obj_set_hidden(state->play_view, true);
     if (state->cover_token != 0U)
@@ -318,6 +340,7 @@ static void _player_update(music_player_state_t *state)
     app_ui_label_set_text_if(state->title_label, loading ? "正在加载歌曲" : status.title);
     app_ui_label_set_text_if(state->artist_label, loading ? "" :
                              status.artist[0] == '\0' ? "未知歌手" : status.artist);
+    _player_set_scroll_active(state, true);
     if (loading)
     {
         _player_meta(state, "QQ 音乐", APP_UI_STATUS_NEUTRAL);
@@ -634,20 +657,20 @@ static void _player_create_track(music_player_state_t *state, lv_obj_t *parent)
     lv_obj_set_width(details, 0);
     lv_obj_set_flex_grow(details, 1);
     lv_obj_set_style_pad_row(details, 4, 0);
-    state->title_label = _player_summary(details, APP_THEME_FONT_HEAD, APP_UI_COLOR_TEXT,
-                                         LV_TEXT_ALIGN_LEFT);
-    state->artist_label = _player_summary(details, APP_THEME_FONT_SMALL, APP_UI_COLOR_MUTED,
-                                          LV_TEXT_ALIGN_LEFT);
+    state->title_label = _player_scroll_summary(details, APP_THEME_FONT_HEAD,
+        APP_UI_COLOR_TEXT, LV_TEXT_ALIGN_LEFT);
+    state->artist_label = _player_scroll_summary(details, APP_THEME_FONT_SMALL,
+        APP_UI_COLOR_MUTED, LV_TEXT_ALIGN_LEFT);
     lv_obj_t *lyrics = _player_button(parent, LV_FLEX_FLOW_COLUMN, _player_lyrics_clicked, state);
     lv_obj_set_height(lyrics, 0);
     lv_obj_set_flex_grow(lyrics, 1);
     lv_obj_set_style_pad_row(lyrics, 4, 0);
-    state->lyric_previous = _player_summary(lyrics, APP_THEME_FONT_SMALL, APP_UI_COLOR_FAINT,
-                                            LV_TEXT_ALIGN_CENTER);
-    state->lyric_current = _player_summary(lyrics, APP_THEME_FONT_BODY, APP_UI_COLOR_RAIN,
-                                           LV_TEXT_ALIGN_CENTER);
-    state->lyric_next = _player_summary(lyrics, APP_THEME_FONT_SMALL, APP_UI_COLOR_MUTED,
-                                        LV_TEXT_ALIGN_CENTER);
+    state->lyric_previous = _player_lyric_summary(lyrics, APP_THEME_FONT_SMALL,
+        APP_UI_COLOR_FAINT, LV_TEXT_ALIGN_CENTER);
+    state->lyric_current = _player_lyric_summary(lyrics, APP_THEME_FONT_BODY,
+        APP_UI_COLOR_RAIN, LV_TEXT_ALIGN_CENTER);
+    state->lyric_next = _player_lyric_summary(lyrics, APP_THEME_FONT_SMALL,
+        APP_UI_COLOR_MUTED, LV_TEXT_ALIGN_CENTER);
 
     lv_obj_t *time = _player_box(parent, LV_FLEX_FLOW_ROW, LV_SIZE_CONTENT);
     lv_obj_set_style_pad_column(time, APP_UI_GAP, 0);
@@ -764,6 +787,7 @@ static void _player_resume(const app_manager_page_context_t *context)
 static esp_err_t _player_pause(const app_manager_page_context_t *context)
 {
     music_player_state_t *state = context->state;
+    _player_set_scroll_active(state, false);
     if (state->timer != NULL)
     {
         lv_timer_delete(state->timer);

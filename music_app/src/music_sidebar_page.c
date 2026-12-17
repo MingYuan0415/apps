@@ -224,11 +224,12 @@ static lv_obj_t *_sidebar_card(lv_obj_t *parent, uint32_t image_id,
     {
         app_ui_icon_set_color(icon, APP_UI_COLOR_RAIN);
     }
-    (void)music_ui_row_label(card, title, title_font, APP_UI_COLOR_TEXT, LV_PCT(100));
+    (void)music_ui_line_label(card, title, title_font, APP_UI_COLOR_TEXT,
+                              LV_PCT(100));
     if (subtitle != NULL && subtitle[0] != '\0')
     {
-        (void)music_ui_row_label(card, subtitle, APP_THEME_FONT_SMALL,
-                                 APP_UI_COLOR_MUTED, LV_PCT(100));
+        (void)music_ui_line_label(card, subtitle, APP_THEME_FONT_SMALL,
+                                  APP_UI_COLOR_MUTED, LV_PCT(100));
     }
     if (callback != NULL)
     {
@@ -696,9 +697,8 @@ static void _sidebar_mount(const app_manager_page_context_t *context)
     lv_obj_set_style_pad_top(title, 0, 0);
     lv_obj_set_style_text_font(title, app_ui_font(APP_THEME_FONT_BIGL), 0);
     lv_obj_set_style_text_color(title, lv_color_hex(APP_UI_COLOR_RAIN), 0);
-    state->account_label = app_ui_add_body_label(text, "正在连接…");
-    lv_obj_set_style_text_font(state->account_label,
-                               app_ui_font(APP_THEME_FONT_SMALL), 0);
+    state->account_label = music_ui_scroll_label(text, "正在连接…",
+        APP_THEME_FONT_SMALL, APP_UI_COLOR_MUTED, LV_PCT(100));
     (void)music_ui_plain_icon_button(identity, APP_IMAGE_UI_CLOSE,
                                      LV_SYMBOL_CLOSE, MUSIC_UI_CONTROL_SIZE,
                                      26, APP_UI_COLOR_MUTED,
@@ -742,6 +742,7 @@ static void _sidebar_resume(const app_manager_page_context_t *context)
     state->timer = lv_timer_create(_sidebar_timer_cb, 1000U, state);
     _sidebar_update_service(state);
     _sidebar_refresh(state);
+    music_ui_scroll_label_set_active(state->account_label, true);
     state->refresh_request_ms = lv_tick_get();
     (void)music_service_refresh_home(false);
 }
@@ -749,6 +750,7 @@ static void _sidebar_resume(const app_manager_page_context_t *context)
 static esp_err_t _sidebar_pause(const app_manager_page_context_t *context)
 {
     music_sidebar_state_t *state = context->state;
+    music_ui_scroll_label_set_active(state->account_label, false);
     if (state->timer != NULL)
     {
         lv_timer_delete(state->timer);

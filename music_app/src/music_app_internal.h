@@ -148,13 +148,47 @@ lv_obj_t *music_ui_add_header_back(app_ui_page_t *page);
 lv_obj_t *music_ui_row_label(lv_obj_t *parent, const char *text,
                              app_theme_font_id_t font, uint32_t color, int32_t width);
 
-/** @brief Add an icon-led navigation/command row with a wrapped title. */
+/**
+ * @brief Create a passive, single-line label with ellipsis.
+ * @param parent Container for the label.
+ * @param text Initial label text.
+ * @param font Theme font role.
+ * @param color Text color.
+ * @param width Label width, or zero to fill the remaining flex row space.
+ * @return The label, or NULL on allocation failure.
+ */
+lv_obj_t *music_ui_line_label(lv_obj_t *parent, const char *text,
+                              app_theme_font_id_t font, uint32_t color,
+                              int32_t width);
+
+/**
+ * @brief Create a passive, single-line label that scrolls when constrained.
+ * @param parent Container for the label.
+ * @param text Initial label text.
+ * @param font Theme font role.
+ * @param color Text color.
+ * @param width Label width, or zero to fill the remaining flex row space.
+ * @return The label, or NULL on allocation failure.
+ */
+lv_obj_t *music_ui_scroll_label(lv_obj_t *parent, const char *text,
+                                app_theme_font_id_t font, uint32_t color,
+                                int32_t width);
+
+/**
+ * @brief Start or stop scrolling while keeping a single-line fallback.
+ *
+ * @param label Label created by music_ui_scroll_label().
+ * @param active True starts circular scrolling; false switches to ellipsis.
+ */
+void music_ui_scroll_label_set_active(lv_obj_t *label, bool active);
+
+/** @brief Add an icon-led navigation row with single-line text. */
 lv_obj_t *music_ui_add_nav_row(lv_obj_t *parent, uint32_t image_id,
                                const char *fallback_symbol, const char *title,
                                const char *subtitle, lv_event_cb_t callback,
                                void *user_data, bool danger);
 
-/** @brief Create a song row with ordinal, wrapped title, artist, album and duration. */
+/** @brief Create a song row with ordinal, single-line metadata and duration. */
 lv_obj_t *music_ui_add_song_row(lv_obj_t *parent, const music_song_t *song,
                                 uint16_t index, lv_event_cb_t callback,
                                 void *user_data);
