@@ -32,10 +32,10 @@ bool notes_editor_arg_read(const app_manager_typed_blob_t *arguments,
     return true;
 }
 
-esp_err_t notes_open_editor(uint32_t note_id)
+esp_err_t notes_open_editor(uint32_t note_id, uint32_t draft_flags)
 {
-    const notes_editor_arg_t argument = {.note_id = note_id};
-    const app_manager_nav_request_t request =
+    const notes_editor_arg_t argument = {.note_id = note_id, .draft_flags = draft_flags};
+    app_manager_nav_request_t request =
     {
         .operation = APP_MANAGER_NAV_OP_OPEN_PAGE,
         .app_id = APP_MANAGER_ID_NOTES,
@@ -49,9 +49,8 @@ esp_err_t notes_open_editor(uint32_t note_id)
         },
         .transition = {.effect = APP_MANAGER_TRANSITION_DEFAULT},
     };
-    app_manager_nav_request_t mutable_request = request;
-    memcpy(mutable_request.arguments.payload, &argument, sizeof(argument));
-    return app_manager_navigate_async(&mutable_request,
+    memcpy(request.arguments.payload, &argument, sizeof(argument));
+    return app_manager_navigate_async(&request,
                                       _notes_navigation_complete, NULL);
 }
 

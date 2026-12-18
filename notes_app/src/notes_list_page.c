@@ -22,6 +22,8 @@
 typedef struct notes_list_state
 {
     app_ui_page_t page;
+    lv_obj_t *filters;
+    lv_obj_t *footer;
     lv_obj_t *action_sheet;
     lv_obj_t *delete_sheet;
     lv_obj_t *clear_sheet;
@@ -38,14 +40,18 @@ typedef struct notes_list_state
     bool resumed;
     bool timer_scheduled;
     bool rebuild_pending;
+    bool pending_only;
+    bool filter_changed;
+    bool creating_todo;
+    int32_t scroll_y[2];
+    size_t count_before_create;
 } notes_list_state_t;
 
 _Static_assert(sizeof(notes_list_state_t) <= APP_MANAGER_PAGE_STATE_BYTES,
                "Notes list state exceeds the lifecycle arena slot");
 
 static void _notes_list_rebuild(notes_list_state_t *state, bool preserve_scroll);
-static void _notes_list_schedule(notes_list_state_t *state, bool rebuild,
-                                 uint32_t delete_id);
+static void _notes_list_schedule(notes_list_state_t *state, uint32_t delete_id);
 static void _notes_list_request_load(notes_list_state_t *state);
 static void _notes_list_apply_job_result(notes_list_state_t *state,
         const notes_job_result_t *result);
@@ -91,7 +97,7 @@ static void _notes_list_request_load(notes_list_state_t *state)
     }
     state->job_active = true;
     state->job_kind = NOTES_JOB_KIND_LOAD;
-    _notes_list_schedule(state, false, 0U);
+    _notes_list_schedule(state, 0U);
 }
 
 static void _notes_list_apply_job_result(notes_list_state_t *state,
@@ -106,7 +112,6 @@ static void _notes_list_apply_job_result(notes_list_state_t *state,
     case NOTES_JOB_KIND_LOAD:
         state->loading = false;
         state->load_failed = result->status != ESP_OK;
-        state->storage_ok = result->status == ESP_OK;
         state->rebuild_pending = true;
         break;
     case NOTES_JOB_KIND_UPDATE:
@@ -267,7 +272,7 @@ static lv_obj_t *_notes_list_text_column(lv_obj_t *row,
     lv_obj_set_flex_flow(column, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(column, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_START);
-    lv_obj_set_style_pad_row(column, 2, 0);
+    lv_obj_set_style_pad_row(column, 4, 0);
     app_ui_make_passive(column, false);
 
     const char *cursor = record->text;
@@ -360,11 +365,11 @@ static lv_obj_t *_notes_list_todo_toggle(lv_obj_t *row,
     }
     lv_obj_remove_style_all(box);
     lv_obj_set_size(box, 28, 28);
-    lv_obj_set_style_radius(box, 6, 0);
+    lv_obj_set_style_radius(box, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_border_width(box, done ? 0 : 2, 0);
     lv_obj_set_style_border_color(box,
                                   lv_color_hex(done ? APP_UI_COLOR_SUCCESS :
-                                          APP_UI_COLOR_MUTED), 0);
+                                          APP_UI_COLOR_RAIN), 0);
     lv_obj_set_style_bg_color(box, lv_color_hex(APP_UI_COLOR_SUCCESS), 0);
     lv_obj_set_style_bg_opa(box, done ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
     app_ui_make_passive(box, false);
@@ -380,35 +385,6 @@ static lv_obj_t *_notes_list_todo_toggle(lv_obj_t *row,
     }
     lv_obj_center(box);
     return toggle;
-}
-
-static lv_obj_t *_notes_list_leading(lv_obj_t *row,
-                                     const notes_record_t *record,
-                                     notes_list_state_t *state)
-{
-    const bool todo = (record->flags & NOTES_FLAG_TODO) != 0U;
-    if (todo)
-    {
-        return _notes_list_todo_toggle(row, record, state);
-    }
-    lv_obj_t *well = lv_obj_create(row);
-    if (well == NULL)
-    {
-        return NULL;
-    }
-    lv_obj_remove_style_all(well);
-    lv_obj_set_size(well, NOTES_LIST_ROW_TOUCH, NOTES_LIST_ROW_TOUCH);
-    lv_obj_set_flex_flow(well, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(well, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    app_ui_make_passive(well, false);
-    lv_obj_t *icon = app_ui_image(well, APP_IMAGE_UI_FILE, LV_SYMBOL_FILE, 20);
-    if (icon != NULL)
-    {
-        app_ui_icon_set_color(icon, APP_UI_COLOR_MUTED);
-        lv_obj_center(icon);
-    }
-    return well;
 }
 
 static lv_obj_t *_notes_list_more_button(lv_obj_t *row,
@@ -446,35 +422,38 @@ static lv_obj_t *_notes_list_more_button(lv_obj_t *row,
     return button;
 }
 
-static void _notes_list_add_row(notes_list_state_t *state, lv_obj_t *list,
-                                const notes_record_t *record)
+static lv_obj_t *_notes_list_add_row(notes_list_state_t *state, lv_obj_t *list,
+                                     const notes_record_t *record)
 {
     if (list == NULL)
     {
-        return;
+        return NULL;
     }
+    const bool divider = lv_obj_get_child_count(list) != 0U;
+    const bool todo = (record->flags & NOTES_FLAG_TODO) != 0U;
     lv_obj_t *row = lv_button_create(list);
     if (row == NULL)
     {
-        return;
+        return NULL;
     }
     lv_obj_remove_style_all(row);
     app_ui_click_only(row);
     lv_obj_set_width(row, LV_PCT(100));
     lv_obj_set_height(row, LV_SIZE_CONTENT);
     lv_obj_set_style_min_height(row, APP_UI_ROW_HEIGHT, 0);
-    lv_obj_set_style_radius(row, APP_UI_RADIUS_CARD, 0);
-    lv_obj_set_style_bg_color(row, lv_color_hex(APP_UI_COLOR_SURFACE), 0);
-    lv_obj_set_style_bg_color(row, lv_color_hex(APP_UI_COLOR_SURFACE_HI),
-                              LV_STATE_PRESSED);
-    lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(row, 0, 0);
-    lv_obj_set_style_shadow_width(row, 0, 0);
-    lv_obj_set_style_pad_left(row, 8, 0);
-    lv_obj_set_style_pad_right(row, 8, 0);
-    lv_obj_set_style_pad_top(row, 8, 0);
-    lv_obj_set_style_pad_bottom(row, 8, 0);
-    lv_obj_set_style_pad_column(row, 8, 0);
+    lv_obj_set_style_bg_color(row, lv_color_hex(APP_UI_COLOR_SURFACE_HI), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_PRESSED);
+    lv_obj_set_style_radius(row, APP_UI_RADIUS_CONTROL, LV_STATE_PRESSED);
+    if (divider)
+    {
+        lv_obj_set_style_border_side(row, LV_BORDER_SIDE_TOP, 0);
+        lv_obj_set_style_border_width(row, 1, 0);
+        lv_obj_set_style_border_color(row, lv_color_hex(APP_UI_COLOR_HAIRLINE), 0);
+    }
+    lv_obj_set_style_pad_left(row, todo ? 4 : APP_UI_GAP, 0);
+    lv_obj_set_style_pad_right(row, 4, 0);
+    lv_obj_set_style_pad_ver(row, APP_UI_GAP_TIGHT, 0);
+    lv_obj_set_style_pad_column(row, APP_UI_GAP_TIGHT, 0);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
@@ -482,38 +461,107 @@ static void _notes_list_add_row(notes_list_state_t *state, lv_obj_t *list,
     lv_obj_set_user_data(row, (void *)(uintptr_t)record->id);
     lv_obj_add_event_cb(row, _notes_list_row_event, LV_EVENT_CLICKED, state);
 
-    (void)_notes_list_leading(row, record, state);
+    if (todo)
+    {
+        (void)_notes_list_todo_toggle(row, record, state);
+    }
     const bool done = (record->flags & NOTES_FLAG_DONE) != 0U;
     (void)_notes_list_text_column(row, record,
                                   app_ui_font(APP_THEME_FONT_BODY), done);
-    if ((record->flags & NOTES_FLAG_PINNED) != 0U)
-    {
-        lv_obj_t *pin = app_ui_image(row, APP_IMAGE_UI_PIN, LV_SYMBOL_LIST,
-                                     18);
-        if (pin != NULL)
-        {
-            app_ui_icon_set_color(pin, APP_UI_COLOR_RAIN);
-        }
-    }
     (void)_notes_list_more_button(row, record, state);
+    return row;
 }
 
-static lv_obj_t *_notes_list_create_container(notes_list_state_t *state)
+static lv_obj_t *_notes_list_add_records(notes_list_state_t *state, bool created)
 {
-    lv_obj_t *list = lv_obj_create(state->page.content);
-    if (list == NULL)
+    lv_obj_t *new_row = NULL;
+    lv_obj_t *list = state->page.content;
+    lv_obj_t *group = NULL;
+    bool pinned_group = false;
+    uint32_t ids[NOTES_MAX_ITEMS];
+    const size_t ordered = notes_store_sorted_ids(ids, NOTES_MAX_ITEMS);
+    size_t pending = 0U;
+    for (size_t index = 0U; index < ordered; ++index)
     {
-        return NULL;
+        const notes_record_t *record = notes_store_find(ids[index]);
+        if (record == NULL)
+        {
+            continue;
+        }
+        const bool unfinished = (record->flags & (NOTES_FLAG_TODO | NOTES_FLAG_DONE)) == NOTES_FLAG_TODO;
+        if (unfinished)
+        {
+            ++pending;
+        }
+        else if (state->pending_only)
+        {
+            continue;
+        }
+        const bool pinned = (record->flags & NOTES_FLAG_PINNED) != 0U;
+        if (group == NULL || pinned != pinned_group)
+        {
+            if (pinned)
+            {
+                lv_obj_t *heading = app_ui_button_row_create(list,
+                    lv_font_get_line_height(app_ui_font(APP_THEME_FONT_SMALL)));
+                lv_obj_set_flex_align(heading, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                                      LV_FLEX_ALIGN_CENTER);
+                lv_obj_set_style_pad_column(heading, 4, 0);
+                lv_obj_t *icon = app_ui_image(heading, APP_IMAGE_UI_PIN, LV_SYMBOL_LIST, 20);
+                app_ui_icon_set_color(icon, APP_UI_COLOR_RAIN);
+                lv_obj_t *title = app_ui_add_section(heading, "置顶");
+                lv_obj_set_width(title, LV_SIZE_CONTENT);
+                lv_obj_set_style_pad_all(title, 0, 0);
+                lv_obj_set_style_text_color(title, lv_color_hex(APP_UI_COLOR_RAIN), 0);
+            }
+            group = app_ui_group_create(list);
+            lv_obj_set_gesture_bubble(group, true);
+            pinned_group = pinned;
+        }
+        lv_obj_t *row = _notes_list_add_row(state, group, record);
+        if (created && new_row == NULL && !pinned && unfinished == state->creating_todo)
+        {
+            new_row = row;
+        }
     }
-    lv_obj_remove_style_all(list);
-    lv_obj_set_width(list, LV_PCT(100));
-    lv_obj_set_height(list, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(list, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
-                          LV_FLEX_ALIGN_START);
-    lv_obj_set_style_pad_row(list, APP_UI_GAP_TIGHT, 0);
-    app_ui_make_passive(list, false);
-    return list;
+    char subtitle[48];
+    if (notes_store_is_full())
+    {
+        (void)snprintf(subtitle, sizeof(subtitle), "%u/%u 已满", (unsigned)ordered,
+                       (unsigned)NOTES_MAX_ITEMS);
+    }
+    else if (pending > 0U)
+    {
+        (void)snprintf(subtitle, sizeof(subtitle), "%u 条 · 待办 %u", (unsigned)ordered,
+                       (unsigned)pending);
+    }
+    else
+    {
+        (void)snprintf(subtitle, sizeof(subtitle), "%u 条", (unsigned)ordered);
+    }
+    app_ui_page_set_subtitle(&state->page, subtitle);
+    if (ordered == 0U || (state->pending_only && pending == 0U))
+    {
+        lv_obj_t *empty = app_ui_add_empty_state(list, ordered == 0U ? "还没有备忘录" :
+            "没有未完成的待办", ordered == 0U ? "记下想法，或添加待办" : "到“全部”查看所有记录");
+        lv_obj_set_style_pad_top(empty, APP_UI_GAP, 0);
+        lv_obj_set_flex_grow(empty, 1);
+        if (ordered == 0U)
+        {
+            lv_obj_t *icon = app_ui_image(empty, APP_IMAGE_NOTES_ICON, LV_SYMBOL_FILE, 64);
+            lv_obj_move_to_index(icon, 0);
+        }
+    }
+    const size_t completed = notes_store_completed_count();
+    if (!state->pending_only && completed > 0U)
+    {
+        char clear_text[40];
+        (void)snprintf(clear_text, sizeof(clear_text), "清理已完成 (%u)", (unsigned)completed);
+        lv_obj_t *row = app_ui_button_row_create(list, APP_UI_CHIP_HEIGHT);
+        lv_obj_set_gesture_bubble(row, true);
+        (void)app_ui_button_create(row, clear_text, _notes_list_clear_event, state);
+    }
+    return new_row;
 }
 
 static void _notes_list_add_warning(lv_obj_t *list, size_t corrupt)
@@ -527,17 +575,9 @@ static void _notes_list_add_warning(lv_obj_t *list, size_t corrupt)
     lv_obj_set_width(banner, LV_PCT(100));
     lv_obj_set_height(banner, LV_SIZE_CONTENT);
     lv_obj_set_style_radius(banner, APP_UI_RADIUS_CONTROL, 0);
-    lv_obj_set_style_bg_color(banner, lv_color_hex(APP_UI_COLOR_SURFACE), 0);
+    lv_obj_set_style_bg_color(banner, lv_color_hex(APP_UI_COLOR_SUN_TINT), 0);
     lv_obj_set_style_bg_opa(banner, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(banner, 1, 0);
-    lv_obj_set_style_border_color(banner,
-                                  lv_color_hex(APP_UI_COLOR_HAIRLINE), 0);
-    lv_obj_set_style_border_opa(banner, LV_OPA_COVER, 0);
-    lv_obj_set_style_shadow_width(banner, 0, 0);
-    lv_obj_set_style_pad_top(banner, APP_UI_GAP, 0);
-    lv_obj_set_style_pad_bottom(banner, APP_UI_GAP, 0);
-    lv_obj_set_style_pad_left(banner, APP_UI_GAP, 0);
-    lv_obj_set_style_pad_right(banner, APP_UI_GAP, 0);
+    lv_obj_set_style_pad_all(banner, APP_UI_GAP, 0);
     lv_obj_set_style_pad_column(banner, APP_UI_GAP_TIGHT, 0);
     lv_obj_set_flex_flow(banner, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(banner, LV_FLEX_ALIGN_START,
@@ -547,10 +587,10 @@ static void _notes_list_add_warning(lv_obj_t *list, size_t corrupt)
     lv_obj_t *icon = app_ui_image(banner, 0U, LV_SYMBOL_WARNING, 18);
     if (icon != NULL)
     {
-        app_ui_icon_set_color(icon, APP_UI_COLOR_WARNING);
+        app_ui_icon_set_color(icon, APP_UI_COLOR_SUN);
     }
     char text[96];
-    (void)snprintf(text, sizeof(text), "%u 条备忘录损坏，原文件保留",
+    (void)snprintf(text, sizeof(text), "%u 条损坏，原文件已保留",
                    (unsigned)corrupt);
     lv_obj_t *label = lv_label_create(banner);
     if (label == NULL)
@@ -562,32 +602,19 @@ static void _notes_list_add_warning(lv_obj_t *list, size_t corrupt)
     lv_obj_set_height(label, LV_SIZE_CONTENT);
     lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_font(label, app_ui_font(APP_THEME_FONT_SMALL), 0);
-    lv_obj_set_style_text_color(label, lv_color_hex(APP_UI_COLOR_WARNING), 0);
+    lv_obj_set_style_text_color(label, lv_color_hex(APP_UI_COLOR_SUN), 0);
     lv_label_set_text(label, text);
     app_ui_make_passive(label, false);
 }
 
-static lv_obj_t *_notes_list_show_action_state(lv_obj_t *list,
-        const char *title, const char *subtitle, const char *action_text,
-        lv_event_cb_t action_cb, notes_list_state_t *state)
+static void _notes_list_show_error(notes_list_state_t *state)
 {
-    lv_obj_t *block = app_ui_add_empty_state(list, title, subtitle);
-    if (block == NULL || action_text == NULL || action_cb == NULL)
-    {
-        return block;
-    }
+    lv_obj_t *block = app_ui_add_empty_state(state->page.content, "无法读取备忘录",
+        "存储暂时不可用，请重试");
     lv_obj_t *row = app_ui_button_row_create(block, APP_UI_BUTTON_HEIGHT);
-    if (row == NULL)
-    {
-        return block;
-    }
     lv_obj_set_style_pad_top(row, APP_UI_GAP_TIGHT, 0);
-    lv_obj_t *button = app_ui_button_create(row, action_text, action_cb, state);
-    if (button != NULL)
-    {
-        app_ui_button_set_kind(button, APP_UI_BUTTON_PRIMARY);
-    }
-    return block;
+    lv_obj_t *button = app_ui_button_create(row, "重试", _notes_list_retry_event, state);
+    app_ui_button_set_kind(button, APP_UI_BUTTON_PRIMARY);
 }
 
 static void _notes_list_retry_event(lv_event_t *event)
@@ -618,113 +645,84 @@ static void _notes_list_rebuild(notes_list_state_t *state, bool preserve_scroll)
         return;
     }
     state->rebuild_pending = false;
-    const int32_t scroll_y = preserve_scroll ?
-                             lv_obj_get_scroll_y(state->page.content) : 0;
-    lv_obj_clean(state->page.content);
-
-    if (!state->job_active && !state->loading && !state->load_failed &&
-            !notes_store_is_initialized())
+    lv_obj_t *new_row = NULL;
+    lv_obj_t *list = state->page.content;
+    if (preserve_scroll && state->storage_ok && !state->filter_changed)
     {
-        _notes_list_request_load(state);
+        state->scroll_y[state->pending_only] = lv_obj_get_scroll_y(list);
     }
-    const bool loading = state->loading ||
-                         (state->job_active && state->job_kind == NOTES_JOB_KIND_LOAD);
-    state->storage_ok = !loading && !state->load_failed &&
-                        notes_store_is_initialized();
-    const size_t count = state->storage_ok ? notes_store_count() : 0U;
-    if (loading)
-    {
-        app_ui_page_set_subtitle(&state->page, "加载中…");
-    }
-    else if (!state->storage_ok)
-    {
-        app_ui_page_set_subtitle(&state->page, "加载失败");
-    }
-    else
-    {
-        char subtitle[24];
-        if (notes_store_is_full())
-        {
-            (void)snprintf(subtitle, sizeof(subtitle), "%u/%u 条",
-                           (unsigned)count, (unsigned)NOTES_MAX_ITEMS);
-        }
-        else
-        {
-            (void)snprintf(subtitle, sizeof(subtitle), "%u 条",
-                           (unsigned)count);
-        }
-        app_ui_page_set_subtitle(&state->page, subtitle);
-    }
-
-    lv_obj_t *list = _notes_list_create_container(state);
-    if (list == NULL)
-    {
-        return;
-    }
+    state->filter_changed = false;
+    lv_obj_clean(list);
+    state->storage_ok = !state->job_active && !state->load_failed && notes_store_is_initialized();
+    const bool populated = state->storage_ok && notes_store_count() > 0U;
+    lv_obj_set_hidden(state->filters, !populated);
+    lv_obj_set_hidden(state->footer, !state->storage_ok || notes_store_is_full());
     if (!state->storage_ok)
     {
-        if (loading)
+        if (state->load_failed)
         {
-            (void)app_ui_add_empty_state(list, "正在加载备忘录…", NULL);
+            app_ui_page_set_subtitle(&state->page, "加载失败");
+            _notes_list_show_error(state);
         }
         else
         {
-            (void)_notes_list_show_action_state(list, "无法读取备忘录",
-                                                "存储暂时不可用，请重试",
-                                                "重试",
-                                                _notes_list_retry_event,
-                                                state);
+            app_ui_page_set_subtitle(&state->page, "加载中…");
+            (void)app_ui_add_empty_state(list, "正在加载备忘录…", NULL);
         }
     }
     else
     {
+        const bool created = state->count_before_create != 0U && notes_store_count() > state->count_before_create;
+        if (created)
+        {
+            state->pending_only = state->pending_only && state->creating_todo;
+            state->scroll_y[state->pending_only] = 0;
+        }
+        state->count_before_create = 0U;
+        state->pending_only = populated && state->pending_only;
+        app_ui_chip_set_selected(lv_obj_get_child(state->filters, 0), !state->pending_only);
+        app_ui_chip_set_selected(lv_obj_get_child(state->filters, 1), state->pending_only);
         if (notes_store_corrupt_count() > 0U)
         {
             _notes_list_add_warning(list, notes_store_corrupt_count());
         }
-        if (count == 0U)
-        {
-            (void)_notes_list_show_action_state(list, "还没有备忘录",
-                                                "记下想法，或添加待办",
-                                                "新建笔记或待办",
-                                                _notes_list_plus_event,
-                                                state);
-        }
-        else
-        {
-            uint32_t ids[NOTES_MAX_ITEMS];
-            const size_t ordered = notes_store_sorted_ids(ids,
-                NOTES_MAX_ITEMS);
-            for (size_t index = 0U; index < ordered; ++index)
-            {
-                const notes_record_t *record = notes_store_find(ids[index]);
-                if (record != NULL)
-                {
-                    _notes_list_add_row(state, list, record);
-                }
-            }
-            if (notes_store_completed_count() > 0U)
-            {
-                char clear_text[40];
-                (void)snprintf(clear_text, sizeof(clear_text),
-                               "清理已完成 (%u)",
-                               (unsigned)notes_store_completed_count());
-                lv_obj_t *row = app_ui_button_row_create(list,
-                    APP_UI_CHIP_HEIGHT);
-                if (row != NULL)
-                {
-                    (void)app_ui_button_create(row, clear_text,
-                                               _notes_list_clear_event,
-                                               state);
-                }
-            }
-        }
+        new_row = _notes_list_add_records(state, created);
     }
-    lv_obj_update_layout(state->page.content);
-    if (preserve_scroll)
+    lv_obj_update_layout(list);
+    const int32_t travel = lv_obj_get_scroll_y(list) + lv_obj_get_scroll_bottom(list);
+    if (travel <= 0)
     {
-        lv_obj_scroll_to_y(state->page.content, scroll_y, LV_ANIM_OFF);
+        state->scroll_y[state->pending_only] = 0;
     }
+    lv_obj_set_scrollable(list, travel > 0);
+    lv_obj_set_scroll_dir(list, travel > 0 ? LV_DIR_VER : LV_DIR_NONE);
+    lv_obj_scroll_to_y(list, state->storage_ok ? state->scroll_y[state->pending_only] : 0, LV_ANIM_OFF);
+    if (new_row != NULL)
+    {
+        lv_obj_scroll_to_view_recursive(new_row, LV_ANIM_OFF);
+    }
+}
+
+static void _notes_list_filter_event(lv_event_t *event)
+{
+    notes_list_state_t *state = lv_event_get_user_data(event);
+    const lv_event_code_t code = lv_event_get_code(event);
+    if (code == LV_EVENT_GESTURE)
+    {
+        lv_indev_wait_release(lv_indev_active());
+        return;
+    }
+    const bool pending = code == LV_EVENT_GESTURE_LEFT ||
+                         (code == LV_EVENT_CLICKED && lv_event_get_current_target(event) == lv_obj_get_child(state->filters, 1));
+    if (state->job_active || !state->storage_ok || notes_store_count() == 0U || state->pending_only == pending)
+    {
+        return;
+    }
+    state->scroll_y[state->pending_only] = lv_obj_get_scroll_y(state->page.content);
+    state->pending_only = pending;
+    state->filter_changed = true;
+    state->rebuild_pending = true;
+    _notes_list_schedule(state, 0U);
 }
 
 static void _notes_list_timer_callback(lv_timer_t *timer)
@@ -746,7 +744,7 @@ static void _notes_list_timer_callback(lv_timer_t *timer)
         const esp_err_t poll = notes_job_poll(&result);
         if (poll == ESP_ERR_NOT_FINISHED)
         {
-            _notes_list_schedule(state, false, 0U);
+            _notes_list_schedule(state, 0U);
             return;
         }
         state->job_active = false;
@@ -769,16 +767,11 @@ static void _notes_list_timer_callback(lv_timer_t *timer)
     }
 }
 
-static void _notes_list_schedule(notes_list_state_t *state, bool rebuild,
-                                 uint32_t delete_id)
+static void _notes_list_schedule(notes_list_state_t *state, uint32_t delete_id)
 {
     if (state == NULL)
     {
         return;
-    }
-    if (rebuild)
-    {
-        state->rebuild_pending = true;
     }
     if (delete_id != 0U)
     {
@@ -819,7 +812,7 @@ static void _notes_list_toggle_event(lv_event_t *event)
     {
         state->job_active = true;
         state->job_kind = NOTES_JOB_KIND_UPDATE;
-        _notes_list_schedule(state, false, 0U);
+        _notes_list_schedule(state, 0U);
     }
     else
     {
@@ -841,7 +834,7 @@ static void _notes_list_row_event(lv_event_t *event)
     {
         return;
     }
-    if (notes_open_editor(id) != ESP_OK)
+    if (notes_open_editor(id, 0U) != ESP_OK)
     {
         _notes_list_toast(state, "暂时无法打开");
     }
@@ -920,7 +913,7 @@ static void _notes_list_action_pin_event(lv_event_t *event)
     {
         state->job_active = true;
         state->job_kind = NOTES_JOB_KIND_UPDATE;
-        _notes_list_schedule(state, false, 0U);
+        _notes_list_schedule(state, 0U);
     }
     else
     {
@@ -961,7 +954,7 @@ static void _notes_list_action_todo_event(lv_event_t *event)
     {
         state->job_active = true;
         state->job_kind = NOTES_JOB_KIND_UPDATE;
-        _notes_list_schedule(state, false, 0U);
+        _notes_list_schedule(state, 0U);
     }
     else
     {
@@ -985,7 +978,7 @@ static void _notes_list_action_delete_event(lv_event_t *event)
     state->action_id = 0U;
     if (id != 0U)
     {
-        _notes_list_schedule(state, false, id);
+        _notes_list_schedule(state, id);
     }
 }
 
@@ -1016,7 +1009,7 @@ static void _notes_list_delete_confirm_event(lv_event_t *event)
     {
         state->job_active = true;
         state->job_kind = NOTES_JOB_KIND_DELETE;
-        _notes_list_schedule(state, false, 0U);
+        _notes_list_schedule(state, 0U);
     }
     else
     {
@@ -1045,7 +1038,7 @@ static void _notes_list_clear_confirm_event(lv_event_t *event)
     {
         state->job_active = true;
         state->job_kind = NOTES_JOB_KIND_CLEAR_COMPLETED;
-        _notes_list_schedule(state, false, 0U);
+        _notes_list_schedule(state, 0U);
     }
     else
     {
@@ -1161,8 +1154,8 @@ static void _notes_list_clear_event(lv_event_t *event)
     {
         return;
     }
-    char message[24];
-    (void)snprintf(message, sizeof(message), "共 %u 条",
+    char message[64];
+    (void)snprintf(message, sizeof(message), "共 %u 条，清理后无法恢复",
                    (unsigned)completed);
     state->clear_sheet = app_ui_sheet_open(state->page.root,
                                            "清理已完成事项？", message);
@@ -1183,40 +1176,57 @@ static void _notes_list_plus_event(lv_event_t *event)
         return;
     }
     notes_list_state_t *state = lv_event_get_user_data(event);
-    if (state == NULL || state->job_active || state->loading)
+    if (state == NULL || state->job_active || !state->storage_ok || notes_store_is_full())
     {
         return;
     }
-    if (!state->storage_ok)
-    {
-        _notes_list_toast(state, "存储不可用");
-        return;
-    }
-    if (notes_store_is_full())
-    {
-        _notes_list_toast(state, "最多保存 64 条备忘录");
-        return;
-    }
-    if (notes_open_editor(0U) != ESP_OK)
+    const bool todo = lv_event_get_current_target(event) == lv_obj_get_child(state->footer, 1);
+    if (notes_open_editor(0U, todo ? NOTES_FLAG_TODO : 0U) != ESP_OK)
     {
         _notes_list_toast(state, "暂时无法打开");
+        return;
     }
+    state->count_before_create = notes_store_count();
+    state->creating_todo = todo;
 }
 
 static void _notes_list_mount(const app_manager_page_context_t *context)
 {
     notes_list_state_t *state = context->state;
-    memset(state, 0, sizeof(*state));
     app_ui_page_create(&state->page, "备忘录", true);
     if (state->page.root == NULL || state->page.content == NULL)
     {
         return;
     }
-    app_ui_page_set_subtitle(&state->page, "0 条");
-    lv_obj_set_scroll_dir(state->page.content, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(state->page.content, LV_SCROLLBAR_MODE_AUTO);
-    (void)app_ui_page_set_action(&state->page, APP_IMAGE_UI_PLUS,
-                                 LV_SYMBOL_PLUS, _notes_list_plus_event, state);
+    app_ui_page_set_subtitle(&state->page, "加载中…");
+    lv_label_set_long_mode(state->page.title, LV_LABEL_LONG_WRAP);
+    state->filters = app_ui_chip_row_create(state->page.root);
+    lv_obj_move_to_index(state->filters, 1);
+    lv_obj_set_width(state->filters, LV_PCT(90));
+    lv_obj_set_flex_align(state->page.root, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(state->filters, 4, 0);
+    lv_obj_set_flex_flow(state->page.header_text, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(state->page.header_text, LV_FLEX_ALIGN_SPACE_BETWEEN,
+                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_width(state->page.title, LV_SIZE_CONTENT);
+    lv_obj_set_width(state->page.subtitle, LV_SIZE_CONTENT);
+    (void)app_ui_chip_create(state->filters, "全部", _notes_list_filter_event, state);
+    (void)app_ui_chip_create(state->filters, "待办", _notes_list_filter_event, state);
+    lv_obj_set_hidden(state->filters, true);
+    lv_obj_add_event_cb(state->page.content, _notes_list_filter_event, LV_EVENT_GESTURE, state);
+    lv_obj_add_event_cb(state->page.content, _notes_list_filter_event, LV_EVENT_GESTURE_LEFT, state);
+    lv_obj_add_event_cb(state->page.content, _notes_list_filter_event, LV_EVENT_GESTURE_RIGHT, state);
+    lv_obj_set_style_pad_bottom(state->page.content, APP_UI_GAP_TIGHT, 0);
+    lv_obj_set_style_pad_row(state->page.content, APP_UI_GAP_TIGHT, 0);
+    state->footer = app_ui_button_row_create(state->page.root, APP_UI_ROW_HEIGHT + 4 + APP_UI_PAGE_MARGIN);
+    lv_obj_set_style_pad_hor(state->footer, APP_UI_PAGE_MARGIN, 0);
+    lv_obj_set_style_pad_top(state->footer, 4, 0);
+    lv_obj_set_style_pad_bottom(state->footer, APP_UI_PAGE_MARGIN, 0);
+    lv_obj_t *note = app_ui_button_create(state->footer, "写笔记", _notes_list_plus_event, state);
+    app_ui_button_set_kind(note, APP_UI_BUTTON_PRIMARY);
+    (void)app_ui_button_create(state->footer, "加待办", _notes_list_plus_event, state);
+    lv_obj_set_hidden(state->footer, true);
     state->timer = app_ui_timer_create_passive(_notes_list_timer_callback,
         NOTES_LIST_POLL_PERIOD_MS, state);
     if (state->timer == NULL)
@@ -1228,7 +1238,6 @@ static void _notes_list_mount(const app_manager_page_context_t *context)
         return;
     }
     state->mounted = true;
-    _notes_list_rebuild(state, false);
 }
 
 static void _notes_list_resume(const app_manager_page_context_t *context)
@@ -1246,7 +1255,7 @@ static void _notes_list_resume(const app_manager_page_context_t *context)
     }
     if (state->job_active)
     {
-        _notes_list_schedule(state, false, 0U);
+        _notes_list_schedule(state, 0U);
         if (state->job_kind == NOTES_JOB_KIND_LOAD)
         {
             _notes_list_rebuild(state, true);
@@ -1266,6 +1275,10 @@ static esp_err_t _notes_list_pause(
 {
     notes_list_state_t *state = context->state;
     state->resumed = false;
+    if (state->storage_ok)
+    {
+        state->scroll_y[state->pending_only] = lv_obj_get_scroll_y(state->page.content);
+    }
     if (state->timer != NULL)
     {
         lv_timer_pause(state->timer);
@@ -1304,7 +1317,13 @@ static void _notes_list_unmount(const app_manager_page_context_t *context)
     _notes_list_dismiss(state, &state->delete_sheet);
     _notes_list_dismiss(state, &state->clear_sheet);
     app_ui_page_destroy(&state->page);
-    memset(state, 0, sizeof(*state));
+    *state = (notes_list_state_t)
+    {
+        .count_before_create = state->count_before_create,
+        .pending_only = state->pending_only,
+        .creating_todo = state->creating_todo,
+        .scroll_y = {state->scroll_y[0], state->scroll_y[1]},
+    };
 }
 
 static const app_manager_page_ops_t s_notes_list_ops =

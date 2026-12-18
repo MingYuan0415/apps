@@ -7,7 +7,10 @@ order `16`. It ships in `s3_reference` and `p4_reference`; `minimal` omits it.
 
 ## Pages and Data
 
-- `root`: list ordered by pinned records first, then non-pinned incomplete
+- `root` offers “写笔记” and “加待办” below the scrolling list when space is
+  available. Tap a filter or swipe left or right across the list to switch
+  views. Each view remembers its scroll position. “待办” shows only unfinished tasks. “全部” shows pinned records
+  in a separate group, followed by non-pinned incomplete
   to-dos, plain notes, and completed to-dos; within each group newer IDs come
   first. Rows toggle completion, open the record editor, or open the
   per-record action sheet (pin, convert between note and to-do, delete) with
@@ -19,8 +22,11 @@ order `16`. It ships in `s3_reference` and `p4_reference`; `minimal` omits it.
   retry. A corrupt-file warning banner states that the original files are
   preserved. The empty state offers a direct create action.
 - `editor`: one multiline UTF-8 text area with the shared Chinese T9 input
-  method. The header “确认” action commits the active input composition and hides
-  the keyboard. The IME bottom-right key is a labeled “换行” key (↵ on the
+  method. New drafts open with the keyboard ready. Existing records open at
+  the start of the text. Tap the text to edit in place or “编辑” to append.
+  A swipe back or a scroll while reading leaves the keyboard closed.
+  Tap “收起” to hide the keyboard. Hiding it or leaving commits the first
+  pending candidate; no separate save action is needed. The IME bottom-right key is a labeled “换行” key (↵ on the
   English keyboards) that commits the pending composition and inserts a newline
   without hiding the keyboard; when the text holds 2048 UTF-8 bytes or the
   pending candidate would overflow the byte budget, it shows “已达到长度上限”
@@ -81,7 +87,7 @@ the previous file remains valid.
   order, reload, partial cleanup failure, and `notes_job` worker dispatch,
   pre-mutation initialization, wait and cancellation release. Simulator
   scenarios `notes_flow.json` and `notes_actions.json` cover Chinese entry,
-  newlines, completion toggles, pinning, kind conversion, cleanup, delete
+  newlines, direct to-do creation, filtering, completion toggles, pinning, kind conversion, cleanup, delete
   confirmation and return to the list; `notes_pause.json` covers screen
   pause/unmount recovery of a new note session; `notes_clear_confirm.json`
   covers the empty-existing-note confirmation, cancel and delete-and-return;
