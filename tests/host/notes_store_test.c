@@ -141,6 +141,10 @@ static void _test_validation_limits_and_full(void)
     assert(notes_store_create("", 0U, &id) == ESP_ERR_INVALID_ARG);
     assert(notes_store_create("x", 0x08U, &id) == ESP_ERR_INVALID_ARG);
     assert(notes_store_create("\xC0\xAF", 0U, &id) == ESP_ERR_INVALID_ARG);
+    assert(notes_store_create(" \t\r\n", 0U, &id) ==
+           ESP_ERR_INVALID_ARG);
+    assert(notes_store_create("\xE3\x80\x80\n", 0U, &id) ==
+           ESP_ERR_INVALID_ARG);
 
     char *long_text = malloc(2050U);
     assert(long_text != NULL);
@@ -260,6 +264,53 @@ static void _test_corrupt_files(void)
     _finish_store();
 }
 
+static bool _cancel_always(void *context)
+{
+    (void)context;
+    return true;
+}
+
+static void _test_blank_record_and_cancel(void)
+{
+    _start_store();
+    const uint8_t blank_payload[] = {1U, 0U, 2U, 0U, ' ', '\n'};
+    assert(app_storage_write("notes", "00000020", blank_payload,
+                             sizeof(blank_payload)) == ESP_OK);
+    notes_store_deinit();
+    assert(notes_store_init() == ESP_OK);
+    assert(notes_store_count() == 0U);
+    assert(notes_store_corrupt_count() == 1U);
+    uint32_t completed_id = 0U;
+    assert(notes_store_create("已完成项",
+                              NOTES_FLAG_TODO | NOTES_FLAG_DONE,
+                              &completed_id) == ESP_OK);
+    size_t removed = 1U;
+    size_t failed = 1U;
+    assert(notes_store_clear_completed_ex(&removed, &failed,
+                                          _cancel_always, NULL) ==
+           ESP_ERR_INVALID_STATE);
+    assert(removed == 0U && failed == 0U);
+    assert(notes_store_find(completed_id) != NULL);
+    assert(notes_store_count() == 1U);
+    _finish_store();
+
+    char pattern[] = "/tmp/mt-notes-store-XXXXXX";
+    char *created = mkdtemp(pattern);
+    assert(created != NULL && strlen(created) < sizeof(s_base));
+    strcpy(s_base, created);
+    const int written = snprintf(s_root, sizeof(s_root), "%s/apps", s_base);
+    assert(written > 0 && (size_t)written < sizeof(s_root));
+    assert(app_storage_init(s_root) == ESP_OK);
+    _write_seed_record(1U, "取消测试");
+    assert(notes_store_init_ex(_cancel_always, NULL) ==
+           ESP_ERR_INVALID_STATE);
+    assert(!notes_store_is_initialized());
+    assert(notes_store_init() == ESP_OK);
+    assert(notes_store_count() == 1U);
+    assert(notes_store_find(1U) != NULL);
+    _finish_store();
+}
+
 static void _test_corrupt_id_is_not_reused(void)
 {
     _start_store();
@@ -320,6 +371,7 @@ int main(void)
     _test_validation_limits_and_full();
     _test_sorting_and_partial_clear();
     _test_corrupt_files();
+    _test_blank_record_and_cancel();
     _test_corrupt_id_is_not_reused();
     _test_hidden_valid_capacity();
     puts("notes_store tests passed");

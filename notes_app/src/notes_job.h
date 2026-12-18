@@ -109,6 +109,14 @@ esp_err_t notes_job_poll(notes_job_result_t *result);
  */
 esp_err_t notes_job_wait(notes_job_result_t *result);
 
+/**
+ * @brief Drain any pending job, release the completion semaphore and clear state.
+ *
+ * Call only from the UI worker during shutdown or test teardown after the
+ * chore worker no longer accepts notes jobs.
+ */
+void notes_job_deinit(void);
+
 #ifdef __cplusplus
 }
 #endif

@@ -614,6 +614,13 @@ void app_ui_make_passive(lv_obj_t *object, bool scrollable);
 /** @brief Queue navigation back from an LVGL event callback. */
 void app_ui_request_back(void);
 /**
+ * @brief Queue navigation back and report immediate admission.
+ *
+ * @return ESP_OK when the back request was queued; otherwise the navigation
+ *         admission error so the caller can roll back one-shot exit state.
+ */
+esp_err_t app_ui_request_back_checked(void);
+/**
  * @brief Queue navigation using an application identifier with stable storage.
  *
  * @note The identifier is copied before this function returns.

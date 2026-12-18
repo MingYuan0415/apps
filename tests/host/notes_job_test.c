@@ -18,6 +18,7 @@ static pthread_t s_worker;
 static esp_err_t s_submit_result;
 static unsigned s_submit_count;
 
+static bool s_cancel_requested;
 static esp_err_t s_store_init_result;
 static esp_err_t s_store_create_result;
 static esp_err_t s_store_update_result;
@@ -52,6 +53,7 @@ void _test_reset(void)
     s_submit_async = false;
     s_submit_result = ESP_OK;
     s_submit_count = 0U;
+    s_cancel_requested = false;
     s_store_init_result = ESP_OK;
     s_store_create_result = ESP_OK;
     s_store_update_result = ESP_OK;
@@ -113,13 +115,21 @@ bool chore_service_cancel_pending(
     const chore_service_cancel_token_t *cancel)
 {
     (void)cancel;
-    return false;
+    return s_cancel_requested;
 }
 
 esp_err_t notes_store_init(void)
 {
     ++s_store_init_calls;
     return s_store_init_result;
+}
+
+esp_err_t notes_store_init_ex(notes_store_cancel_fn_t cancelled,
+                              void *context)
+{
+    (void)cancelled;
+    (void)context;
+    return notes_store_init();
 }
 
 esp_err_t notes_store_create(const char *text, uint8_t flags, uint32_t *id_out)
@@ -164,6 +174,15 @@ esp_err_t notes_store_clear_completed(size_t *removed, size_t *failed)
         *failed = s_clear_failed;
     }
     return s_store_clear_result;
+}
+
+esp_err_t notes_store_clear_completed_ex(size_t *removed, size_t *failed,
+        notes_store_cancel_fn_t cancelled,
+        void *context)
+{
+    (void)cancelled;
+    (void)context;
+    return notes_store_clear_completed(removed, failed);
 }
 
 static void _run_job(void)
@@ -249,6 +268,14 @@ static void _test_cancel_release_and_submit_failure(void)
 {
     _test_reset();
     notes_job_result_t result = {0};
+    s_cancel_requested = true;
+    assert(notes_job_submit_load() == ESP_OK);
+    _run_job();
+    assert(s_store_init_calls == 0U);
+    assert(notes_job_poll(&result) == ESP_OK);
+    assert(result.kind == NOTES_JOB_KIND_LOAD);
+    assert(result.status == ESP_ERR_INVALID_STATE);
+    s_cancel_requested = false;
     s_store_init_result = ESP_ERR_NOT_FOUND;
     assert(notes_job_submit_load() == ESP_OK);
     assert(s_has_pending_job);
@@ -295,5 +322,7 @@ int main(void)
     _test_submit_and_poll();
     _test_cancel_release_and_submit_failure();
     _test_wait_for_worker();
+    notes_job_deinit();
+    assert(notes_job_pending() == false);
     return 0;
 }

@@ -6,6 +6,7 @@
 #include "app_manager.h"
 #include "app_ui.h"
 #include "app_ui_ime.h"
+#include "app_ui_theme.h"
 #include "lvgl.h"
 #include "notes_job.h"
 #include "notes_store.h"
@@ -15,7 +16,21 @@
 #include <string.h>
 
 #define NOTES_EDITOR_SAVE_DELAY_MS 600U
-#define NOTES_EDITOR_POLL_PERIOD_MS 10U
+#define NOTES_EDITOR_POLL_PERIOD_MS 20U
+#define NOTES_EDITOR_LIMIT_TEXT "已达到长度上限"
+#define NOTES_EDITOR_HEADER_ACTION_WIDTH 52
+#define NOTES_EDITOR_HEADER_ACTION_HEIGHT 42
+#define NOTES_EDITOR_HEADER_ACTION_EXT_CLICK 5
+#define NOTES_EDITOR_HEADER_ACTION_RESERVE \
+    (NOTES_EDITOR_HEADER_ACTION_WIDTH + APP_UI_GAP_TIGHT)
+
+typedef enum notes_editor_failure_kind
+{
+    NOTES_EDITOR_FAILURE_NONE = 0,
+    NOTES_EDITOR_FAILURE_LOAD,
+    NOTES_EDITOR_FAILURE_SAVE,
+    NOTES_EDITOR_FAILURE_DELETE,
+} notes_editor_failure_kind_t;
 
 typedef struct notes_editor_state
 {
@@ -24,25 +39,30 @@ typedef struct notes_editor_state
     lv_obj_t *textarea;
     lv_timer_t *save_timer;
     lv_timer_t *poll_timer;
-    lv_obj_t *save_sheet;
+    lv_obj_t *failure_sheet;
+    lv_obj_t *delete_sheet;
     uint32_t id;
     uint32_t pending_intent_id;
     uint32_t load_request_id;
     uint32_t job_generation;
     uint32_t text_generation;
     notes_job_kind_t job_kind;
+    notes_editor_failure_kind_t failure_kind;
     uint8_t flags;
     esp_err_t last_error;
     bool mounted;
     bool resumed;
-    bool loading;
+    bool syncing_text;
     bool dirty;
     bool abandon_edits;
     bool ever_focused;
     bool session_initialized;
     bool intent_pending;
+    bool intent_after_delete;
     bool load_pending;
+    bool load_failed;
     bool job_active;
+    bool delete_confirmed;
 } notes_editor_state_t;
 
 _Static_assert(sizeof(notes_editor_state_t) <= APP_MANAGER_PAGE_STATE_BYTES,
@@ -56,17 +76,32 @@ static esp_err_t _notes_editor_drain_job(notes_editor_state_t *state,
         bool reschedule);
 static void _notes_editor_apply_job_result(notes_editor_state_t *state,
         const notes_job_result_t *result, bool reschedule);
-static void _notes_editor_dismiss_save_sheet(notes_editor_state_t *state);
+static void _notes_editor_dismiss_failure_sheet(notes_editor_state_t *state);
+static void _notes_editor_dismiss_delete_sheet(notes_editor_state_t *state);
 static void _notes_editor_start_poll(notes_editor_state_t *state);
 static void _notes_editor_schedule_save(notes_editor_state_t *state,
                                         uint32_t delay_ms);
+static esp_err_t _notes_editor_leave(notes_editor_state_t *state,
+                                     bool allow_empty_delete,
+                                     bool *empty_confirm_out);
+static void _notes_editor_show_failure(notes_editor_state_t *state,
+                                       notes_editor_failure_kind_t kind);
+static void _notes_editor_enter_load_failure(notes_editor_state_t *state,
+        esp_err_t error);
+static bool _notes_editor_text_blank(const lv_obj_t *textarea);
+static void _notes_editor_insert_newline(notes_editor_state_t *state);
 
 static void _notes_editor_set_status(notes_editor_state_t *state,
-                                     const char *text)
+                                     const char *text,
+                                     app_ui_status_t status)
 {
     if (state->page.root != NULL && text != NULL)
     {
         app_ui_page_set_subtitle(&state->page, text);
+        if (state->page.subtitle != NULL)
+        {
+            app_ui_set_status_text(state->page.subtitle, text, status);
+        }
     }
 }
 
@@ -94,7 +129,8 @@ static void _notes_editor_schedule_save(notes_editor_state_t *state,
                                         uint32_t delay_ms)
 {
     if (state == NULL || state->save_timer == NULL || !state->resumed ||
-            !state->dirty || state->load_pending || state->job_active)
+            !state->dirty || state->load_pending || state->load_failed ||
+            state->job_active)
     {
         return;
     }
@@ -103,13 +139,66 @@ static void _notes_editor_schedule_save(notes_editor_state_t *state,
     lv_timer_resume(state->save_timer);
 }
 
-static void _notes_editor_dismiss_save_sheet(notes_editor_state_t *state)
+static void _notes_editor_dismiss_failure_sheet(notes_editor_state_t *state)
 {
-    if (state != NULL && state->save_sheet != NULL)
+    if (state != NULL && state->failure_sheet != NULL)
     {
-        app_ui_sheet_dismiss(state->save_sheet);
-        state->save_sheet = NULL;
+        app_ui_sheet_dismiss(state->failure_sheet);
+        state->failure_sheet = NULL;
     }
+}
+
+static void _notes_editor_dismiss_delete_sheet(notes_editor_state_t *state)
+{
+    if (state != NULL && state->delete_sheet != NULL)
+    {
+        app_ui_sheet_dismiss(state->delete_sheet);
+        state->delete_sheet = NULL;
+    }
+}
+
+static bool _notes_editor_text_blank(const lv_obj_t *textarea)
+{
+    return textarea == NULL ||
+           notes_text_is_blank(lv_textarea_get_text(textarea));
+}
+
+static void _notes_editor_enter_load_failure(notes_editor_state_t *state,
+        esp_err_t error)
+{
+    if (state == NULL)
+    {
+        return;
+    }
+    state->last_error = error != ESP_OK ? error : ESP_FAIL;
+    state->load_failed = true;
+    state->id = state->load_request_id;
+    state->flags = 0U;
+    state->load_pending = state->load_request_id != 0U;
+    state->syncing_text = true;
+    if (state->textarea != NULL)
+    {
+        lv_textarea_set_text(state->textarea, "");
+        lv_obj_add_state(state->textarea, LV_STATE_DISABLED);
+        lv_textarea_set_cursor_pos(state->textarea,
+                                   LV_TEXTAREA_CURSOR_LAST);
+    }
+    state->syncing_text = false;
+    state->dirty = false;
+    state->delete_confirmed = false;
+    state->abandon_edits = false;
+    state->ever_focused = false;
+    state->intent_after_delete = false;
+    state->text_generation = 0U;
+    state->job_generation = 0U;
+    if (state->save_timer != NULL)
+    {
+        lv_timer_pause(state->save_timer);
+    }
+    _notes_editor_set_title(state, state->load_request_id != 0U ?
+                            "编辑备忘录" : "新建备忘录");
+    _notes_editor_set_status(state, "加载失败", APP_UI_STATUS_ERROR);
+    _notes_editor_show_failure(state, NOTES_EDITOR_FAILURE_LOAD);
 }
 
 static esp_err_t _notes_editor_apply_id_sync(notes_editor_state_t *state,
@@ -121,7 +210,8 @@ static esp_err_t _notes_editor_apply_id_sync(notes_editor_state_t *state,
     }
     const notes_record_t *record = note_id != 0U ?
                                    notes_store_find(note_id) : NULL;
-    state->loading = true;
+    const bool missing = note_id != 0U && record == NULL;
+    state->syncing_text = true;
     lv_obj_remove_state(state->textarea, LV_STATE_DISABLED);
     if (record != NULL)
     {
@@ -129,7 +219,7 @@ static esp_err_t _notes_editor_apply_id_sync(notes_editor_state_t *state,
         state->flags = record->flags;
         lv_textarea_set_text(state->textarea, record->text);
         _notes_editor_set_title(state, "编辑备忘录");
-        _notes_editor_set_status(state, "已保存");
+        _notes_editor_set_status(state, "已保存", APP_UI_STATUS_SUCCESS);
     }
     else
     {
@@ -137,20 +227,28 @@ static esp_err_t _notes_editor_apply_id_sync(notes_editor_state_t *state,
         state->flags = 0U;
         lv_textarea_set_text(state->textarea, "");
         _notes_editor_set_title(state, "新建备忘录");
-        _notes_editor_set_status(state, "新备忘录");
+        _notes_editor_set_status(state, "空白草稿", APP_UI_STATUS_NEUTRAL);
     }
     lv_textarea_set_cursor_pos(state->textarea, LV_TEXTAREA_CURSOR_LAST);
-    state->loading = false;
+    state->syncing_text = false;
     state->load_pending = false;
-    state->last_error = ESP_OK;
+    state->load_failed = false;
+    state->last_error = missing ? ESP_ERR_NOT_FOUND : ESP_OK;
+    state->failure_kind = NOTES_EDITOR_FAILURE_NONE;
     state->dirty = false;
+    state->delete_confirmed = false;
     state->abandon_edits = false;
+    state->intent_after_delete = false;
     state->ever_focused = false;
     state->text_generation = 0U;
     state->job_generation = 0U;
     if (state->save_timer != NULL)
     {
         lv_timer_pause(state->save_timer);
+    }
+    if (missing && state->page.root != NULL)
+    {
+        (void)app_ui_toast_show(state->page.root, "备忘录不存在");
     }
     return ESP_OK;
 }
@@ -165,49 +263,20 @@ static void _notes_editor_apply_job_result(notes_editor_state_t *state,
     switch (result->kind)
     {
     case NOTES_JOB_KIND_LOAD:
-        state->loading = false;
+        state->syncing_text = false;
         if (result->status == ESP_OK)
         {
             state->last_error = ESP_OK;
+            state->load_failed = false;
+            if (state->failure_kind == NOTES_EDITOR_FAILURE_LOAD)
+            {
+                _notes_editor_dismiss_failure_sheet(state);
+            }
             (void)_notes_editor_apply_id_sync(state, state->load_request_id);
-            _notes_editor_dismiss_save_sheet(state);
         }
         else
         {
-            state->last_error = result->status;
-            state->loading = true;
-            if (state->load_request_id != 0U)
-            {
-                state->id = state->load_request_id;
-                state->flags = 0U;
-                state->load_pending = true;
-                lv_textarea_set_text(state->textarea, "");
-                lv_obj_add_state(state->textarea, LV_STATE_DISABLED);
-                _notes_editor_set_title(state, "编辑备忘录");
-                _notes_editor_set_status(state, "保存失败");
-            }
-            else
-            {
-                state->id = 0U;
-                state->flags = 0U;
-                state->load_pending = false;
-                lv_textarea_set_text(state->textarea, "");
-                lv_obj_remove_state(state->textarea, LV_STATE_DISABLED);
-                _notes_editor_set_title(state, "新建备忘录");
-                _notes_editor_set_status(state, "新备忘录");
-            }
-            lv_textarea_set_cursor_pos(state->textarea,
-                                       LV_TEXTAREA_CURSOR_LAST);
-            state->loading = false;
-            state->dirty = false;
-            state->abandon_edits = false;
-            state->ever_focused = false;
-            state->text_generation = 0U;
-            state->job_generation = 0U;
-            if (state->save_timer != NULL)
-            {
-                lv_timer_pause(state->save_timer);
-            }
+            _notes_editor_enter_load_failure(state, result->status);
         }
         break;
     case NOTES_JOB_KIND_CREATE:
@@ -220,17 +289,18 @@ static void _notes_editor_apply_job_result(notes_editor_state_t *state,
                 state->id = result->created_id;
             }
             _notes_editor_set_title(state, "编辑备忘录");
-            const char *text = lv_textarea_get_text(state->textarea);
-            const bool empty = text == NULL || text[0] == '\0';
+            const bool empty = _notes_editor_text_blank(state->textarea);
             if (!empty && state->text_generation == state->job_generation)
             {
                 state->dirty = false;
-                _notes_editor_set_status(state, "已保存");
+                _notes_editor_set_status(state, "已保存",
+                                         APP_UI_STATUS_SUCCESS);
             }
             else
             {
                 state->dirty = true;
-                _notes_editor_set_status(state, "未保存");
+                _notes_editor_set_status(state, "编辑中…",
+                                         APP_UI_STATUS_NEUTRAL);
                 if (reschedule && !empty)
                 {
                     _notes_editor_schedule_save(state,
@@ -241,7 +311,8 @@ static void _notes_editor_apply_job_result(notes_editor_state_t *state,
         else
         {
             state->dirty = true;
-            _notes_editor_set_status(state, "保存失败");
+            _notes_editor_set_status(state, "保存失败", APP_UI_STATUS_ERROR);
+            _notes_editor_show_failure(state, NOTES_EDITOR_FAILURE_SAVE);
         }
         break;
     case NOTES_JOB_KIND_DELETE:
@@ -252,13 +323,17 @@ static void _notes_editor_apply_job_result(notes_editor_state_t *state,
             state->flags = 0U;
             state->dirty = false;
             state->text_generation = 0U;
+            state->delete_confirmed = false;
+            state->failure_kind = NOTES_EDITOR_FAILURE_NONE;
             _notes_editor_set_title(state, "新建备忘录");
-            _notes_editor_set_status(state, "新备忘录");
+            _notes_editor_set_status(state, "空白草稿",
+                                     APP_UI_STATUS_NEUTRAL);
         }
         else
         {
             state->dirty = true;
-            _notes_editor_set_status(state, "保存失败");
+            _notes_editor_set_status(state, "删除失败", APP_UI_STATUS_ERROR);
+            _notes_editor_show_failure(state, NOTES_EDITOR_FAILURE_DELETE);
         }
         break;
     default:
@@ -283,7 +358,13 @@ static esp_err_t _notes_editor_drain_job(notes_editor_state_t *state,
     if (wait != ESP_OK)
     {
         state->dirty = true;
-        _notes_editor_set_status(state, "保存失败");
+        const notes_editor_failure_kind_t kind =
+            state->job_kind == NOTES_JOB_KIND_DELETE ?
+            NOTES_EDITOR_FAILURE_DELETE : NOTES_EDITOR_FAILURE_SAVE;
+        _notes_editor_set_status(state,
+                                 kind == NOTES_EDITOR_FAILURE_DELETE ? "删除失败" : "保存失败",
+                                 APP_UI_STATUS_ERROR);
+        _notes_editor_show_failure(state, kind);
         return wait;
     }
     _notes_editor_apply_job_result(state, &result, reschedule);
@@ -317,22 +398,23 @@ static void _notes_editor_save_timer_callback(lv_timer_t *timer)
     notes_editor_state_t *state = lv_timer_get_user_data(timer);
     lv_timer_pause(timer);
     if (state == NULL || !state->mounted || state->textarea == NULL ||
-            state->load_pending || state->job_active)
+            state->load_pending || state->load_failed || state->job_active)
     {
         return;
     }
     const char *text = lv_textarea_get_text(state->textarea);
-    if (text == NULL || text[0] == '\0')
+    if (notes_text_is_blank(text))
     {
         if (state->id != 0U)
         {
             state->dirty = true;
-            _notes_editor_set_status(state, "未保存");
+            _notes_editor_set_status(state, "编辑中…", APP_UI_STATUS_NEUTRAL);
         }
         else
         {
             state->dirty = false;
-            _notes_editor_set_status(state, "新备忘录");
+            _notes_editor_set_status(state, "空白草稿",
+                                     APP_UI_STATUS_NEUTRAL);
         }
         return;
     }
@@ -355,12 +437,15 @@ static void _notes_editor_save_timer_callback(lv_timer_t *timer)
     if (result != ESP_OK)
     {
         state->dirty = true;
-        _notes_editor_set_status(state, "保存失败");
+        _notes_editor_set_status(state, "保存失败", APP_UI_STATUS_ERROR);
+        _notes_editor_show_failure(state, NOTES_EDITOR_FAILURE_SAVE);
         return;
     }
     state->job_active = true;
     state->job_kind = kind;
     state->job_generation = state->text_generation;
+    state->delete_confirmed = false;
+    _notes_editor_set_status(state, "保存中…", APP_UI_STATUS_ACCENT);
     _notes_editor_start_poll(state);
 }
 
@@ -377,64 +462,35 @@ static esp_err_t _notes_editor_request_apply_id(notes_editor_state_t *state,
     }
     if (!notes_store_is_initialized())
     {
-        const esp_err_t submit = notes_job_submit_load();
         state->load_request_id = note_id;
+        state->load_failed = false;
+        state->failure_kind = NOTES_EDITOR_FAILURE_NONE;
+        const esp_err_t submit = notes_job_submit_load();
         if (submit != ESP_OK)
         {
-            state->last_error = submit;
-            state->loading = true;
-            if (note_id != 0U)
-            {
-                state->id = note_id;
-                state->flags = 0U;
-                state->load_pending = true;
-                lv_textarea_set_text(state->textarea, "");
-                lv_obj_add_state(state->textarea, LV_STATE_DISABLED);
-                _notes_editor_set_title(state, "编辑备忘录");
-                _notes_editor_set_status(state, "保存失败");
-            }
-            else
-            {
-                state->id = 0U;
-                state->flags = 0U;
-                state->load_pending = false;
-                lv_textarea_set_text(state->textarea, "");
-                lv_obj_remove_state(state->textarea, LV_STATE_DISABLED);
-                _notes_editor_set_title(state, "新建备忘录");
-                _notes_editor_set_status(state, "新备忘录");
-            }
-            lv_textarea_set_cursor_pos(state->textarea,
-                                       LV_TEXTAREA_CURSOR_LAST);
-            state->loading = false;
-            state->dirty = false;
-            state->abandon_edits = false;
-            state->ever_focused = false;
-            state->text_generation = 0U;
-            state->job_generation = 0U;
-            if (state->save_timer != NULL)
-            {
-                lv_timer_pause(state->save_timer);
-            }
+            _notes_editor_enter_load_failure(state, submit);
             return submit;
         }
         state->job_active = true;
         state->job_kind = NOTES_JOB_KIND_LOAD;
         state->last_error = ESP_OK;
-        state->loading = true;
+        state->syncing_text = true;
         lv_textarea_set_text(state->textarea, "");
         lv_obj_add_state(state->textarea, LV_STATE_DISABLED);
         _notes_editor_set_title(state, note_id != 0U ?
                                 "编辑备忘录" : "新建备忘录");
-        _notes_editor_set_status(state, "加载中…");
+        _notes_editor_set_status(state, "加载中…", APP_UI_STATUS_ACCENT);
         lv_textarea_set_cursor_pos(state->textarea,
                                    LV_TEXTAREA_CURSOR_LAST);
-        state->loading = false;
+        state->syncing_text = false;
         state->dirty = false;
         state->abandon_edits = false;
         state->ever_focused = false;
+        state->intent_after_delete = false;
         state->load_pending = false;
         state->text_generation = 0U;
         state->job_generation = 0U;
+        state->delete_confirmed = false;
         if (state->save_timer != NULL)
         {
             lv_timer_pause(state->save_timer);
@@ -445,11 +501,23 @@ static esp_err_t _notes_editor_request_apply_id(notes_editor_state_t *state,
     return _notes_editor_apply_id_sync(state, note_id);
 }
 
-static esp_err_t _notes_editor_leave(notes_editor_state_t *state)
+static esp_err_t _notes_editor_leave(notes_editor_state_t *state,
+                                     bool allow_empty_delete,
+                                     bool *empty_confirm_out)
 {
+    if (empty_confirm_out != NULL)
+    {
+        *empty_confirm_out = false;
+    }
     if (state == NULL || !state->mounted || state->textarea == NULL)
     {
         return ESP_OK;
+    }
+    if (state->load_failed)
+    {
+        _notes_editor_set_status(state, "加载失败", APP_UI_STATUS_ERROR);
+        _notes_editor_show_failure(state, NOTES_EDITOR_FAILURE_LOAD);
+        return state->last_error != ESP_OK ? state->last_error : ESP_FAIL;
     }
     if (state->job_active)
     {
@@ -459,46 +527,30 @@ static esp_err_t _notes_editor_leave(notes_editor_state_t *state)
             return drain;
         }
     }
-    if (state->load_pending)
-    {
-        const esp_err_t request = _notes_editor_request_apply_id(state,
-            state->id);
-        if (request != ESP_OK)
-        {
-            state->dirty = true;
-            _notes_editor_set_status(state, "保存失败");
-            return request;
-        }
-        if (state->job_active)
-        {
-            const esp_err_t drain = _notes_editor_drain_job(state, false);
-            if (drain != ESP_OK)
-            {
-                return drain;
-            }
-        }
-        if (state->load_pending)
-        {
-            state->dirty = true;
-            _notes_editor_set_status(state, "保存失败");
-            return state->last_error != ESP_OK ?
-                   state->last_error : ESP_FAIL;
-        }
-    }
     const char *text = lv_textarea_get_text(state->textarea);
-    if (text == NULL)
-    {
-        text = "";
-    }
-    if (text[0] == '\0')
+    if (notes_text_is_blank(text))
     {
         if (state->id != 0U)
         {
+            if (!allow_empty_delete)
+            {
+                if (empty_confirm_out != NULL)
+                {
+                    *empty_confirm_out = true;
+                }
+                state->dirty = true;
+                _notes_editor_set_status(state, "编辑中…",
+                                         APP_UI_STATUS_NEUTRAL);
+                return ESP_OK;
+            }
             const esp_err_t submit = notes_job_submit_delete(state->id);
             if (submit != ESP_OK)
             {
                 state->dirty = true;
-                _notes_editor_set_status(state, "保存失败");
+                _notes_editor_set_status(state, "删除失败",
+                                         APP_UI_STATUS_ERROR);
+                _notes_editor_show_failure(state,
+                                           NOTES_EDITOR_FAILURE_DELETE);
                 return submit;
             }
             state->job_active = true;
@@ -513,7 +565,10 @@ static esp_err_t _notes_editor_leave(notes_editor_state_t *state)
             if (wait != ESP_OK)
             {
                 state->dirty = true;
-                _notes_editor_set_status(state, "保存失败");
+                _notes_editor_set_status(state, "删除失败",
+                                         APP_UI_STATUS_ERROR);
+                _notes_editor_show_failure(state,
+                                           NOTES_EDITOR_FAILURE_DELETE);
                 return wait;
             }
             _notes_editor_apply_job_result(state, &result, false);
@@ -539,12 +594,14 @@ static esp_err_t _notes_editor_leave(notes_editor_state_t *state)
     if (submit != ESP_OK)
     {
         state->dirty = true;
-        _notes_editor_set_status(state, "保存失败");
+        _notes_editor_set_status(state, "保存失败", APP_UI_STATUS_ERROR);
+        _notes_editor_show_failure(state, NOTES_EDITOR_FAILURE_SAVE);
         return submit;
     }
     state->job_active = true;
     state->job_kind = kind;
     state->job_generation = state->text_generation;
+    _notes_editor_set_status(state, "保存中…", APP_UI_STATUS_ACCENT);
     if (state->poll_timer != NULL)
     {
         lv_timer_pause(state->poll_timer);
@@ -555,7 +612,8 @@ static esp_err_t _notes_editor_leave(notes_editor_state_t *state)
     if (wait != ESP_OK)
     {
         state->dirty = true;
-        _notes_editor_set_status(state, "保存失败");
+        _notes_editor_set_status(state, "保存失败", APP_UI_STATUS_ERROR);
+        _notes_editor_show_failure(state, NOTES_EDITOR_FAILURE_SAVE);
         return wait;
     }
     _notes_editor_apply_job_result(state, &result, false);
@@ -572,7 +630,7 @@ static void _notes_editor_text_event(lv_event_t *event)
     const lv_event_code_t code = lv_event_get_code(event);
     if (code == LV_EVENT_READY)
     {
-        app_ui_ime_hide(&state->ime);
+        _notes_editor_insert_newline(state);
         return;
     }
     if (code == LV_EVENT_FOCUSED || code == LV_EVENT_CLICKED)
@@ -580,7 +638,7 @@ static void _notes_editor_text_event(lv_event_t *event)
         state->ever_focused = true;
         return;
     }
-    if (code != LV_EVENT_VALUE_CHANGED || state->loading ||
+    if (code != LV_EVENT_VALUE_CHANGED || state->syncing_text ||
             !state->mounted)
     {
         return;
@@ -588,7 +646,8 @@ static void _notes_editor_text_event(lv_event_t *event)
     ++state->text_generation;
     state->dirty = true;
     state->abandon_edits = false;
-    _notes_editor_set_status(state, "未保存");
+    state->delete_confirmed = false;
+    _notes_editor_set_status(state, "编辑中…", APP_UI_STATUS_NEUTRAL);
     if (state->save_timer != NULL && state->resumed)
     {
         lv_timer_set_period(state->save_timer, NOTES_EDITOR_SAVE_DELAY_MS);
@@ -597,19 +656,44 @@ static void _notes_editor_text_event(lv_event_t *event)
     }
 }
 
-static void _notes_editor_newline_event(lv_event_t *event)
+static void _notes_editor_insert_newline(notes_editor_state_t *state)
 {
-    if (lv_event_get_code(event) != LV_EVENT_CLICKED)
+    if (state == NULL || !state->mounted || state->textarea == NULL ||
+            state->job_active || state->load_failed || state->load_pending ||
+            lv_obj_has_state(state->textarea, LV_STATE_DISABLED))
     {
         return;
     }
-    notes_editor_state_t *state = lv_event_get_user_data(event);
-    if (state == NULL || !state->mounted || state->textarea == NULL)
+    const char *text = lv_textarea_get_text(state->textarea);
+    const size_t length = text != NULL ? strlen(text) : 0U;
+    const size_t pending = app_ui_ime_pending_commit_bytes(&state->ime);
+    if (pending > 0U && (length > NOTES_TEXT_MAX_BYTES ||
+                         pending > NOTES_TEXT_MAX_BYTES - length))
     {
+        if (state->page.root != NULL)
+        {
+            (void)app_ui_toast_show(state->page.root,
+                                    NOTES_EDITOR_LIMIT_TEXT);
+        }
         return;
     }
     if (!app_ui_ime_commit(&state->ime))
     {
+        if (length >= NOTES_TEXT_MAX_BYTES && state->page.root != NULL)
+        {
+            (void)app_ui_toast_show(state->page.root,
+                                    NOTES_EDITOR_LIMIT_TEXT);
+        }
+        return;
+    }
+    text = lv_textarea_get_text(state->textarea);
+    if (text == NULL || strlen(text) >= NOTES_TEXT_MAX_BYTES)
+    {
+        if (state->page.root != NULL)
+        {
+            (void)app_ui_toast_show(state->page.root,
+                                    NOTES_EDITOR_LIMIT_TEXT);
+        }
         return;
     }
     if (!state->ever_focused)
@@ -620,26 +704,220 @@ static void _notes_editor_newline_event(lv_event_t *event)
     lv_textarea_add_text(state->textarea, "\n");
 }
 
+static void _notes_editor_confirm_event(lv_event_t *event)
+{
+    if (lv_event_get_code(event) != LV_EVENT_CLICKED)
+    {
+        return;
+    }
+    notes_editor_state_t *state = lv_event_get_user_data(event);
+    if (state == NULL || !state->mounted || state->textarea == NULL ||
+            state->job_active || state->load_failed || state->load_pending ||
+            lv_obj_has_state(state->textarea, LV_STATE_DISABLED))
+    {
+        return;
+    }
+    if (!app_ui_ime_commit(&state->ime))
+    {
+        /* Keep the composition and keyboard open so the user can shorten the
+         * text or edit the pending candidate, and explain why nothing closed. */
+        if (state->page.root != NULL)
+        {
+            (void)app_ui_toast_show(state->page.root,
+                                    NOTES_EDITOR_LIMIT_TEXT);
+        }
+        return;
+    }
+    app_ui_ime_hide(&state->ime);
+}
+
+static lv_obj_t *_notes_editor_create_confirm_action(
+    notes_editor_state_t *state)
+{
+    if (state == NULL || state->page.header == NULL ||
+            state->page.header_text == NULL)
+    {
+        return NULL;
+    }
+    lv_obj_set_style_pad_right(state->page.header_text,
+                               NOTES_EDITOR_HEADER_ACTION_RESERVE, 0);
+    lv_obj_t *button = lv_button_create(state->page.header);
+    if (button == NULL)
+    {
+        return NULL;
+    }
+    app_ui_click_only(button);
+    lv_obj_set_size(button, NOTES_EDITOR_HEADER_ACTION_WIDTH,
+                    NOTES_EDITOR_HEADER_ACTION_HEIGHT);
+    lv_obj_set_ext_click_area(button, NOTES_EDITOR_HEADER_ACTION_EXT_CLICK);
+    lv_obj_set_ignore_layout(button, true);
+    lv_obj_align(button, LV_ALIGN_BOTTOM_RIGHT, 0, 2);
+    lv_obj_set_style_radius(button, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(button, lv_color_hex(APP_UI_COLOR_RAIN_TINT),
+                              0);
+    lv_obj_set_style_bg_opa(button, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(button, 0, 0);
+    lv_obj_set_style_shadow_width(button, 0, 0);
+    lv_obj_set_style_bg_color(button,
+                              lv_color_hex(APP_UI_COLOR_SURFACE_HI),
+                              LV_STATE_PRESSED);
+    lv_obj_add_event_cb(button, _notes_editor_confirm_event,
+                        LV_EVENT_CLICKED, state);
+    lv_obj_t *label = lv_label_create(button);
+    if (label != NULL)
+    {
+        lv_obj_set_style_text_font(label,
+                                   app_ui_font(APP_THEME_FONT_SMALL), 0);
+        lv_obj_set_style_text_color(label, lv_color_hex(APP_UI_COLOR_RAIN), 0);
+        lv_label_set_text(label, "确认");
+        app_ui_make_passive(label, false);
+        lv_obj_center(label);
+    }
+    return button;
+}
+
 static void _notes_editor_retry_event(lv_event_t *event);
 static void _notes_editor_discard_event(lv_event_t *event);
+static void _notes_editor_delete_confirm_event(lv_event_t *event);
+static void _notes_editor_delete_cancel_event(lv_event_t *event);
 
-static void _notes_editor_show_save_failure(notes_editor_state_t *state)
+static void _notes_editor_show_failure(notes_editor_state_t *state,
+                                       notes_editor_failure_kind_t kind)
 {
-    if (state == NULL || state->save_sheet != NULL || !state->mounted ||
+    if (state == NULL || state->failure_sheet != NULL || !state->mounted ||
             state->page.root == NULL)
     {
         return;
     }
-    state->save_sheet = app_ui_sheet_open(state->page.root, "保存失败",
-                                          "无法写入备忘录存储");
-    if (state->save_sheet == NULL)
+    const char *title = "保存失败";
+    const char *message = "无法写入设备存储，内容仍保留";
+    if (kind == NOTES_EDITOR_FAILURE_LOAD)
+    {
+        title = "加载失败";
+        message = "无法读取备忘录存储，请重试";
+    }
+    else if (kind == NOTES_EDITOR_FAILURE_DELETE)
+    {
+        title = "删除失败";
+        message = "无法删除备忘录，原记录仍保留";
+    }
+    else
+    {
+        kind = NOTES_EDITOR_FAILURE_SAVE;
+    }
+    state->failure_kind = kind;
+    state->failure_sheet = app_ui_sheet_open(state->page.root, title, message);
+    if (state->failure_sheet == NULL)
     {
         return;
     }
-    (void)app_ui_sheet_add_action(state->save_sheet, "重试", false,
-                                  _notes_editor_retry_event, state);
-    (void)app_ui_sheet_add_action(state->save_sheet, "放弃并返回", true,
+    lv_obj_t *retry = app_ui_sheet_add_action(state->failure_sheet, "重试",
+        false, _notes_editor_retry_event, state);
+    if (retry != NULL)
+    {
+        app_ui_button_set_kind(retry, APP_UI_BUTTON_PRIMARY);
+    }
+    (void)app_ui_sheet_add_action(state->failure_sheet, "放弃并返回", true,
                                   _notes_editor_discard_event, state);
+}
+
+static void _notes_editor_show_delete_confirmation(
+    notes_editor_state_t *state)
+{
+    if (state == NULL || state->delete_sheet != NULL || !state->mounted ||
+            state->page.root == NULL)
+    {
+        return;
+    }
+    state->delete_sheet = app_ui_sheet_open(
+                              state->page.root, "删除这条备忘录？",
+                              "内容已清空，返回将删除备忘录");
+    if (state->delete_sheet == NULL)
+    {
+        return;
+    }
+    (void)app_ui_sheet_add_action(state->delete_sheet, "删除并返回", true,
+                                  _notes_editor_delete_confirm_event, state);
+    (void)app_ui_sheet_add_action(state->delete_sheet, "继续编辑", false,
+                                  _notes_editor_delete_cancel_event, state);
+}
+
+static void _notes_editor_continue_pending_intent(
+    notes_editor_state_t *state)
+{
+    if (state == NULL || !state->intent_after_delete)
+    {
+        return;
+    }
+    const uint32_t next_id = state->pending_intent_id;
+    state->pending_intent_id = 0U;
+    state->intent_after_delete = false;
+    state->session_initialized = true;
+    (void)_notes_editor_request_apply_id(state, next_id);
+}
+
+static void _notes_editor_delete_confirm_event(lv_event_t *event)
+{
+    if (lv_event_get_code(event) != LV_EVENT_CLICKED)
+    {
+        return;
+    }
+    notes_editor_state_t *state = lv_event_get_user_data(event);
+    if (state == NULL || !state->mounted)
+    {
+        return;
+    }
+    _notes_editor_dismiss_delete_sheet(state);
+    if (state->intent_after_delete)
+    {
+        state->delete_confirmed = true;
+        const esp_err_t result = _notes_editor_leave(state, true, NULL);
+        state->delete_confirmed = false;
+        if (result == ESP_OK)
+        {
+            _notes_editor_continue_pending_intent(state);
+        }
+        return;
+    }
+    state->delete_confirmed = true;
+    if (app_ui_request_back_checked() != ESP_OK)
+    {
+        state->delete_confirmed = false;
+        if (state->page.root != NULL)
+        {
+            (void)app_ui_toast_show(state->page.root, "暂时无法返回");
+        }
+    }
+}
+
+static void _notes_editor_delete_cancel_event(lv_event_t *event)
+{
+    if (lv_event_get_code(event) != LV_EVENT_CLICKED)
+    {
+        return;
+    }
+    notes_editor_state_t *state = lv_event_get_user_data(event);
+    if (state == NULL)
+    {
+        return;
+    }
+    _notes_editor_dismiss_delete_sheet(state);
+    state->delete_confirmed = false;
+    if (state->intent_after_delete)
+    {
+        state->intent_after_delete = false;
+        state->pending_intent_id = 0U;
+        if (state->resumed && state->save_timer != NULL && state->dirty &&
+                !state->job_active && !state->load_failed &&
+                !_notes_editor_text_blank(state->textarea))
+        {
+            _notes_editor_schedule_save(state, NOTES_EDITOR_SAVE_DELAY_MS);
+        }
+        if (state->resumed && state->job_active)
+        {
+            _notes_editor_start_poll(state);
+        }
+    }
 }
 
 static void _notes_editor_retry_event(lv_event_t *event)
@@ -649,26 +927,35 @@ static void _notes_editor_retry_event(lv_event_t *event)
         return;
     }
     notes_editor_state_t *state = lv_event_get_user_data(event);
-    if (state == NULL || !state->mounted || state->save_sheet == NULL)
+    if (state == NULL || !state->mounted || state->failure_sheet == NULL)
     {
         return;
     }
-    if (state->load_pending)
+    if (state->job_active)
     {
-        if (state->job_active)
+        return;
+    }
+    if (state->load_failed || state->failure_kind == NOTES_EDITOR_FAILURE_LOAD)
+    {
+        const uint32_t target = state->load_request_id;
+        _notes_editor_dismiss_failure_sheet(state);
+        state->failure_kind = NOTES_EDITOR_FAILURE_NONE;
+        (void)_notes_editor_request_apply_id(state, target);
+        return;
+    }
+    if (state->failure_kind == NOTES_EDITOR_FAILURE_DELETE)
+    {
+        if (_notes_editor_leave(state, true, NULL) == ESP_OK)
         {
-            return;
-        }
-        if (_notes_editor_request_apply_id(state, state->id) == ESP_OK &&
-                !state->job_active)
-        {
-            _notes_editor_dismiss_save_sheet(state);
+            _notes_editor_dismiss_failure_sheet(state);
+            _notes_editor_continue_pending_intent(state);
         }
         return;
     }
-    if (_notes_editor_leave(state) == ESP_OK)
+    if (_notes_editor_leave(state, true, NULL) == ESP_OK)
     {
-        _notes_editor_dismiss_save_sheet(state);
+        _notes_editor_dismiss_failure_sheet(state);
+        state->failure_kind = NOTES_EDITOR_FAILURE_NONE;
     }
 }
 
@@ -683,9 +970,26 @@ static void _notes_editor_discard_event(lv_event_t *event)
     {
         return;
     }
+    const notes_editor_failure_kind_t kind = state->failure_kind;
     state->abandon_edits = true;
-    _notes_editor_dismiss_save_sheet(state);
-    app_ui_request_back();
+    state->delete_confirmed = false;
+    state->intent_after_delete = false;
+    state->pending_intent_id = 0U;
+    _notes_editor_dismiss_failure_sheet(state);
+    state->failure_kind = NOTES_EDITOR_FAILURE_NONE;
+    _notes_editor_dismiss_delete_sheet(state);
+    if (app_ui_request_back_checked() != ESP_OK)
+    {
+        state->abandon_edits = false;
+        if (kind != NOTES_EDITOR_FAILURE_NONE)
+        {
+            _notes_editor_show_failure(state, kind);
+        }
+        else if (state->page.root != NULL)
+        {
+            (void)app_ui_toast_show(state->page.root, "暂时无法返回");
+        }
+    }
 }
 
 static void _notes_editor_new_intent(
@@ -703,6 +1007,7 @@ static void _notes_editor_new_intent(
         state->intent_pending = true;
         return;
     }
+    const bool ime_was_visible = state->ime.visible;
     if (state->save_timer != NULL)
     {
         lv_timer_pause(state->save_timer);
@@ -712,20 +1017,65 @@ static void _notes_editor_new_intent(
         lv_timer_pause(state->poll_timer);
     }
     app_ui_ime_hide(&state->ime);
-    if (!state->abandon_edits &&
-            _notes_editor_leave(state) != ESP_OK)
+    if (!state->abandon_edits)
     {
-        if (state->page.root != NULL)
+        bool confirm_required = false;
+        const esp_err_t result = _notes_editor_leave(state, false,
+            &confirm_required);
+        if (result != ESP_OK)
         {
-            (void)app_ui_toast_show(state->page.root, "保存失败");
+            if (state->resumed)
+            {
+                if (state->job_active)
+                {
+                    _notes_editor_start_poll(state);
+                }
+                else if (state->dirty && state->failure_sheet == NULL &&
+                         state->save_timer != NULL &&
+                         !_notes_editor_text_blank(state->textarea))
+                {
+                    _notes_editor_schedule_save(state,
+                                                NOTES_EDITOR_SAVE_DELAY_MS);
+                }
+                if (ime_was_visible && state->textarea != NULL &&
+                        !lv_obj_has_state(state->textarea,
+                                          LV_STATE_DISABLED))
+                {
+                    app_ui_ime_show_for(&state->ime, state->textarea);
+                }
+            }
+            return;
         }
-        return;
+        if (confirm_required)
+        {
+            state->pending_intent_id = argument.note_id;
+            state->intent_after_delete = true;
+            if (state->resumed)
+            {
+                if (state->job_active)
+                {
+                    _notes_editor_start_poll(state);
+                }
+                if (ime_was_visible && state->textarea != NULL &&
+                        !lv_obj_has_state(state->textarea,
+                                          LV_STATE_DISABLED))
+                {
+                    app_ui_ime_show_for(&state->ime, state->textarea);
+                }
+            }
+            _notes_editor_show_delete_confirmation(state);
+            return;
+        }
     }
     if (state->abandon_edits && state->job_active)
     {
         (void)_notes_editor_drain_job(state, false);
     }
-    _notes_editor_dismiss_save_sheet(state);
+    _notes_editor_dismiss_failure_sheet(state);
+    state->failure_kind = NOTES_EDITOR_FAILURE_NONE;
+    _notes_editor_dismiss_delete_sheet(state);
+    state->intent_after_delete = false;
+    state->pending_intent_id = 0U;
     state->session_initialized = true;
     (void)_notes_editor_request_apply_id(state, argument.note_id);
 }
@@ -735,15 +1085,31 @@ static void _notes_editor_mount(const app_manager_page_context_t *context)
     notes_editor_state_t *state = context->state;
     state->mounted = false;
     state->resumed = false;
+    memset(&state->ime, 0, sizeof(state->ime));
     state->textarea = NULL;
     state->save_timer = NULL;
     state->poll_timer = NULL;
-    state->save_sheet = NULL;
+    state->failure_sheet = NULL;
+    state->delete_sheet = NULL;
     state->job_active = false;
-    state->loading = false;
+    state->job_kind = NOTES_JOB_KIND_LOAD;
+    state->syncing_text = false;
+    state->load_failed = false;
+    state->failure_kind = NOTES_EDITOR_FAILURE_NONE;
+    state->last_error = ESP_OK;
+    state->flags = 0U;
+    state->dirty = false;
+    state->ever_focused = false;
+    state->abandon_edits = false;
+    state->load_pending = false;
+    state->intent_after_delete = false;
+    state->delete_confirmed = false;
+    state->text_generation = 0U;
+    state->job_generation = 0U;
     app_ui_page_create(&state->page, "新建备忘录", true);
-    if (state->page.root == NULL)
+    if (state->page.root == NULL || state->page.content == NULL)
     {
+        LOG_E("notes editor page allocation failed");
         return;
     }
     lv_obj_set_scroll_dir(state->page.content, LV_DIR_NONE);
@@ -754,6 +1120,10 @@ static void _notes_editor_mount(const app_manager_page_context_t *context)
     if (app_ui_ime_create(&state->page, &state->ime) != ESP_OK)
     {
         LOG_E("notes editor IME allocation failed");
+        app_ui_page_set_subtitle(&state->page, "界面初始化失败");
+        (void)app_ui_add_empty_state(state->page.content, "无法打开备忘录",
+                                     "界面初始化失败");
+        state->mounted = true;
         return;
     }
     const app_ui_ime_textarea_config_t config =
@@ -766,6 +1136,7 @@ static void _notes_editor_mount(const app_manager_page_context_t *context)
         .allow_chinese = true,
         .default_language = APP_UI_IME_LANGUAGE_ZH,
         .multiline = true,
+        .enter_newline = true,
     };
     state->textarea = app_ui_ime_add_textarea(&state->ime,
         state->page.content,
@@ -773,7 +1144,10 @@ static void _notes_editor_mount(const app_manager_page_context_t *context)
     if (state->textarea == NULL)
     {
         LOG_E("notes editor textarea allocation failed");
-        app_ui_ime_destroy(&state->ime);
+        app_ui_page_set_subtitle(&state->page, "界面初始化失败");
+        (void)app_ui_add_empty_state(state->page.content, "无法打开备忘录",
+                                     "界面初始化失败");
+        state->mounted = true;
         return;
     }
     lv_obj_set_width(state->textarea, LV_PCT(100));
@@ -783,8 +1157,7 @@ static void _notes_editor_mount(const app_manager_page_context_t *context)
     lv_obj_set_scrollbar_mode(state->textarea, LV_SCROLLBAR_MODE_AUTO);
     lv_obj_add_event_cb(state->textarea, _notes_editor_text_event,
                         LV_EVENT_ALL, state);
-    (void)app_ui_page_set_action(&state->page, 0U, LV_SYMBOL_NEW_LINE,
-                                 _notes_editor_newline_event, state);
+    (void)_notes_editor_create_confirm_action(state);
 
     state->save_timer = app_ui_timer_create_passive(
                             _notes_editor_save_timer_callback,
@@ -830,13 +1203,11 @@ static void _notes_editor_resume(const app_manager_page_context_t *context)
         return;
     }
     if (state->dirty && state->textarea != NULL &&
-            state->save_timer != NULL)
+            state->save_timer != NULL && state->failure_sheet == NULL &&
+            !state->load_failed &&
+            !_notes_editor_text_blank(state->textarea))
     {
-        const char *text = lv_textarea_get_text(state->textarea);
-        if (text != NULL && text[0] != '\0')
-        {
-            _notes_editor_schedule_save(state, NOTES_EDITOR_SAVE_DELAY_MS);
-        }
+        _notes_editor_schedule_save(state, NOTES_EDITOR_SAVE_DELAY_MS);
     }
 }
 
@@ -859,11 +1230,46 @@ static esp_err_t _notes_editor_pause(
     {
         return ESP_OK;
     }
-    const esp_err_t result = _notes_editor_leave(state);
-    if (result != ESP_OK)
+    const bool suspend_gate_closed =
+        app_manager_navigation_is_suspend_gate_closed();
+    if (state->failure_sheet != NULL)
+    {
+        if (suspend_gate_closed)
+        {
+            return ESP_OK;
+        }
+        state->resumed = true;
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (state->delete_sheet != NULL)
+    {
+        if (suspend_gate_closed)
+        {
+            return ESP_OK;
+        }
+        state->resumed = true;
+        return ESP_ERR_INVALID_STATE;
+    }
+    bool confirm_required = false;
+    const esp_err_t result = _notes_editor_leave(
+                                 state, state->delete_confirmed,
+                                 &confirm_required);
+    if (confirm_required && !suspend_gate_closed)
     {
         state->resumed = true;
-        _notes_editor_show_save_failure(state);
+        _notes_editor_show_delete_confirmation(state);
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (result != ESP_OK)
+    {
+        if (suspend_gate_closed)
+        {
+            return ESP_OK;
+        }
+        state->resumed = true;
+        _notes_editor_show_failure(state,
+                                   state->failure_kind != NOTES_EDITOR_FAILURE_NONE ?
+                                   state->failure_kind : NOTES_EDITOR_FAILURE_SAVE);
     }
     return result;
 }
@@ -889,15 +1295,20 @@ static void _notes_editor_unmount(const app_manager_page_context_t *context)
         (void)notes_job_wait(&result);
         state->job_active = false;
     }
-    _notes_editor_dismiss_save_sheet(state);
+    _notes_editor_dismiss_failure_sheet(state);
+    _notes_editor_dismiss_delete_sheet(state);
     app_ui_ime_destroy(&state->ime);
     app_ui_page_destroy(&state->page);
     state->textarea = NULL;
-    state->loading = false;
+    state->syncing_text = false;
     state->dirty = false;
+    state->delete_confirmed = false;
     state->abandon_edits = false;
     state->ever_focused = false;
     state->load_pending = false;
+    state->load_failed = false;
+    state->failure_kind = NOTES_EDITOR_FAILURE_NONE;
+    state->intent_after_delete = false;
 }
 
 static const app_manager_page_ops_t s_notes_editor_ops =

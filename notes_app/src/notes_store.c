@@ -12,6 +12,7 @@
 #define NOTES_KEY_BYTES 8U
 #define NOTES_PAYLOAD_HEADER_BYTES 4U
 #define NOTES_RECORD_OVERHEAD (sizeof(notes_record_t) + 1U)
+#define NOTES_PAYLOAD_MAX_BYTES (NOTES_PAYLOAD_HEADER_BYTES + NOTES_TEXT_MAX_BYTES)
 #define NOTES_KNOWN_FLAGS \
     (NOTES_FLAG_TODO | NOTES_FLAG_DONE | NOTES_FLAG_PINNED)
 
@@ -154,6 +155,40 @@ static notes_record_t *_notes_record_alloc(uint32_t id, const char *text,
     return record;
 }
 
+static bool _notes_text_bytes_blank(const uint8_t *text, size_t length)
+{
+    size_t index = 0U;
+    while (index < length)
+    {
+        const uint8_t ch = text[index];
+        if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' ||
+                ch == '\f' || ch == '\v')
+        {
+            ++index;
+            continue;
+        }
+        if (length - index >= 2U && ch == 0xC2U && text[index + 1U] == 0xA0U)
+        {
+            index += 2U;
+            continue;
+        }
+        if (length - index >= 3U && ch == 0xE3U && text[index + 1U] == 0x80U &&
+                text[index + 2U] == 0x80U)
+        {
+            index += 3U;
+            continue;
+        }
+        return false;
+    }
+    return true;
+}
+
+bool notes_text_is_blank(const char *text)
+{
+    return text == NULL ||
+           _notes_text_bytes_blank((const uint8_t *)text, strlen(text));
+}
+
 static bool _notes_used_contains(uint32_t id)
 {
     for (size_t index = 0U; index < s_used_count; ++index)
@@ -171,6 +206,10 @@ static esp_err_t _notes_used_add(uint32_t id)
     if (_notes_used_contains(id))
     {
         return ESP_OK;
+    }
+    if (s_used_count >= NOTES_STORE_MAX_USED_IDS)
+    {
+        return ESP_ERR_NO_MEM;
     }
     if (s_used_count == s_used_capacity)
     {
@@ -256,6 +295,10 @@ static esp_err_t _notes_text_validate(const char *text, size_t *length)
     {
         return ESP_ERR_INVALID_SIZE;
     }
+    if (_notes_text_bytes_blank((const uint8_t *)text, text_len))
+    {
+        return ESP_ERR_INVALID_ARG;
+    }
     if (!_notes_utf8_valid((const uint8_t *)text, text_len))
     {
         return ESP_ERR_INVALID_ARG;
@@ -284,7 +327,9 @@ static esp_err_t _notes_record_decode(const uint8_t *payload, size_t payload_len
     if (text_len == 0U || text_len > NOTES_TEXT_MAX_BYTES ||
             payload_len != (size_t)NOTES_PAYLOAD_HEADER_BYTES + text_len ||
             !_notes_utf8_valid(&payload[NOTES_PAYLOAD_HEADER_BYTES],
-                               text_len))
+                               text_len) ||
+            _notes_text_bytes_blank(&payload[NOTES_PAYLOAD_HEADER_BYTES],
+                                    text_len))
     {
         return ESP_ERR_INVALID_ARG;
     }
@@ -313,9 +358,28 @@ static size_t _notes_smallest_visible_index(void)
     return smallest;
 }
 
+typedef struct notes_load_context
+{
+    notes_store_cancel_fn_t cancel_fn;
+    void *cancel_context;
+    uint8_t *payload;
+    bool cancel_requested;
+} notes_load_context_t;
+
 static bool _notes_load_visit(const char *key, void *context)
 {
-    (void)context;
+    notes_load_context_t *load = context;
+    if (load == NULL || load->payload == NULL)
+    {
+        s_load_error = ESP_ERR_INVALID_STATE;
+        return false;
+    }
+    if (load->cancel_fn != NULL &&
+            load->cancel_fn(load->cancel_context))
+    {
+        load->cancel_requested = true;
+        return false;
+    }
     uint32_t id = 0U;
     if (!_notes_key_parse(key, &id))
     {
@@ -327,34 +391,33 @@ static bool _notes_load_visit(const char *key, void *context)
         s_load_error = used_result;
         return false;
     }
-    size_t payload_len = 0U;
-    esp_err_t result = app_storage_read(NOTES_APP_ID, key, NULL, 0U,
-                                        &payload_len);
-    if (result != ESP_OK || payload_len < NOTES_PAYLOAD_HEADER_BYTES ||
-            payload_len > NOTES_PAYLOAD_HEADER_BYTES + NOTES_TEXT_MAX_BYTES)
+    size_t payload_len = NOTES_PAYLOAD_MAX_BYTES;
+    esp_err_t result = app_storage_read(NOTES_APP_ID, key, load->payload,
+                                        NOTES_PAYLOAD_MAX_BYTES, &payload_len);
+    if (result == ESP_ERR_NOT_FOUND)
+    {
+        return true;
+    }
+    if (result == ESP_ERR_INVALID_CRC || result == ESP_ERR_INVALID_RESPONSE ||
+            result == ESP_ERR_INVALID_SIZE)
     {
         ++s_corrupt_count;
         return true;
     }
-    uint8_t *payload = malloc(payload_len);
-    if (payload == NULL)
+    if (result != ESP_OK)
     {
-        s_load_error = ESP_ERR_NO_MEM;
+        s_load_error = result;
         return false;
     }
-    size_t read_len = payload_len;
-    result = app_storage_read(NOTES_APP_ID, key, payload, payload_len,
-                              &read_len);
-    if (result != ESP_OK || read_len != payload_len)
+    if (payload_len < NOTES_PAYLOAD_HEADER_BYTES ||
+            payload_len > NOTES_PAYLOAD_MAX_BYTES)
     {
-        free(payload);
         ++s_corrupt_count;
         return true;
     }
     notes_record_t *record = NULL;
-    const esp_err_t decoded = _notes_record_decode(payload, payload_len, id,
-        &record);
-    free(payload);
+    const esp_err_t decoded = _notes_record_decode(load->payload, payload_len,
+        id, &record);
     if (decoded == ESP_ERR_NO_MEM)
     {
         s_load_error = ESP_ERR_NO_MEM;
@@ -384,7 +447,8 @@ static bool _notes_load_visit(const char *key, void *context)
     return true;
 }
 
-esp_err_t notes_store_init(void)
+esp_err_t notes_store_init_ex(notes_store_cancel_fn_t cancelled,
+                              void *context)
 {
     if (atomic_load_explicit(&s_initialized, memory_order_acquire))
     {
@@ -392,18 +456,43 @@ esp_err_t notes_store_init(void)
     }
     _notes_store_clear_memory();
     s_load_error = ESP_OK;
-    const esp_err_t result = app_storage_list(NOTES_APP_ID,
-        _notes_load_visit, NULL);
-    if (result != ESP_OK || s_load_error != ESP_OK)
+    uint8_t *payload = malloc(NOTES_PAYLOAD_MAX_BYTES);
+    if (payload == NULL)
     {
-        const esp_err_t failure = result != ESP_OK ? result : s_load_error;
+        return ESP_ERR_NO_MEM;
+    }
+    notes_load_context_t load =
+    {
+        .cancel_fn = cancelled,
+        .cancel_context = context,
+        .payload = payload,
+        .cancel_requested = false,
+    };
+    const esp_err_t result = app_storage_list(NOTES_APP_ID,
+        _notes_load_visit, &load);
+    free(payload);
+    if (!load.cancel_requested && cancelled != NULL &&
+            cancelled(context))
+    {
+        load.cancel_requested = true;
+    }
+    if (result != ESP_OK || s_load_error != ESP_OK || load.cancel_requested)
+    {
+        const esp_err_t failure = load.cancel_requested ?
+                                  ESP_ERR_INVALID_STATE :
+                                  (result != ESP_OK ? result : s_load_error);
         _notes_store_clear_memory();
         s_load_error = ESP_OK;
-        return failure;
+        return failure != ESP_OK ? failure : ESP_ERR_INVALID_STATE;
     }
     s_load_error = ESP_OK;
     atomic_store_explicit(&s_initialized, true, memory_order_release);
     return ESP_OK;
+}
+
+esp_err_t notes_store_init(void)
+{
+    return notes_store_init_ex(NULL, NULL);
 }
 
 bool notes_store_is_initialized(void)
@@ -433,11 +522,15 @@ static uint32_t _notes_next_id(void)
     }
     /* Exhaustion is practically unreachable with 64 visible slots; retain a
      * deterministic lowest-free policy when the maximum reaches the end. */
-    for (uint32_t candidate = 1U; candidate < UINT32_MAX; ++candidate)
+    for (uint32_t candidate = 1U; ; ++candidate)
     {
         if (!_notes_used_contains(candidate))
         {
             return candidate;
+        }
+        if (candidate == UINT32_MAX)
+        {
+            break;
         }
     }
     return 0U;
@@ -600,7 +693,9 @@ esp_err_t notes_store_delete(uint32_t id)
     return ESP_OK;
 }
 
-esp_err_t notes_store_clear_completed(size_t *removed, size_t *failed)
+esp_err_t notes_store_clear_completed_ex(size_t *removed, size_t *failed,
+        notes_store_cancel_fn_t cancelled,
+        void *context)
 {
     if (removed != NULL)
     {
@@ -627,6 +722,10 @@ esp_err_t notes_store_clear_completed(size_t *removed, size_t *failed)
     }
     for (size_t index = 0U; index < completed_count; ++index)
     {
+        if (cancelled != NULL && cancelled(context))
+        {
+            return ESP_ERR_INVALID_STATE;
+        }
         if (notes_store_delete(completed[index]) == ESP_OK)
         {
             if (removed != NULL)
@@ -642,6 +741,11 @@ esp_err_t notes_store_clear_completed(size_t *removed, size_t *failed)
     return ESP_OK;
 }
 
+esp_err_t notes_store_clear_completed(size_t *removed, size_t *failed)
+{
+    return notes_store_clear_completed_ex(removed, failed, NULL, NULL);
+}
+
 size_t notes_store_count(void)
 {
     return notes_store_is_initialized() ? s_count : 0U;
@@ -651,12 +755,6 @@ bool notes_store_is_full(void)
 {
     return notes_store_is_initialized() &&
            s_total_valid >= NOTES_MAX_ITEMS;
-}
-
-const notes_record_t *notes_store_at(size_t index)
-{
-    return notes_store_is_initialized() && index < s_count ?
-           s_records[index] : NULL;
 }
 
 const notes_record_t *notes_store_find(uint32_t id)
@@ -700,36 +798,22 @@ size_t notes_store_sorted_ids(uint32_t *out, size_t capacity)
     {
         return 0U;
     }
+    const notes_record_t *ordered[NOTES_MAX_ITEMS];
+    for (size_t index = 0U; index < s_count; ++index)
+    {
+        const notes_record_t *current = s_records[index];
+        size_t slot = index;
+        while (slot > 0U && _notes_before(current, ordered[slot - 1U]))
+        {
+            ordered[slot] = ordered[slot - 1U];
+            --slot;
+        }
+        ordered[slot] = current;
+    }
     const size_t limit = s_count < capacity ? s_count : capacity;
     for (size_t index = 0U; index < limit; ++index)
     {
-        const notes_record_t *selected = NULL;
-        for (size_t candidate = 0U; candidate < s_count; ++candidate)
-        {
-            bool used = false;
-            for (size_t previous = 0U; previous < index; ++previous)
-            {
-                if (out[previous] == s_records[candidate]->id)
-                {
-                    used = true;
-                    break;
-                }
-            }
-            if (used)
-            {
-                continue;
-            }
-            if (selected == NULL || _notes_before(s_records[candidate],
-                                                  selected))
-            {
-                selected = s_records[candidate];
-            }
-        }
-        if (selected == NULL)
-        {
-            break;
-        }
-        out[index] = selected->id;
+        out[index] = ordered[index]->id;
     }
     return limit;
 }

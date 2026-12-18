@@ -17,6 +17,12 @@ extern "C" {
 /** @brief Maximum UTF-8 byte length of one record. */
 #define NOTES_TEXT_MAX_BYTES 2048U
 
+/** @brief Maximum legal key files retained as used IDs during one load. */
+#define NOTES_STORE_MAX_USED_IDS 256U
+
+/** @brief Cooperative cancellation callback for long store operations. */
+typedef bool (*notes_store_cancel_fn_t)(void *context);
+
 /** @brief Record is a to-do item instead of a plain note. */
 #define NOTES_FLAG_TODO 0x01U
 
@@ -39,12 +45,29 @@ typedef struct notes_record
  * @brief Load records from app_storage.
  *
  * Successful initialization stays active until notes_store_deinit(). A failed
- * call frees partial state and may be retried.
+ * call frees partial state and may be retried. Loading stops early when the
+ * cancellation callback returns true when provided.
+ *
+ * @note Store state is not internally locked. Call store mutations only from
+ *       the single chore worker and read the visible records only on the UI
+ *       worker after the corresponding notes_job result completes.
  *
  * @return ESP_OK on success; ESP_ERR_INVALID_STATE when app_storage is not
- *         initialized; another storage or allocation error on failure.
+ *         initialized or loading was cancelled; ESP_ERR_NO_MEM when legal key
+ *         files exceed NOTES_STORE_MAX_USED_IDS or memory; another storage
+ *         error when a file read fails.
  */
 esp_err_t notes_store_init(void);
+
+/**
+ * @brief Load records while polling a cooperative cancellation callback.
+ *
+ * @param cancelled optional callback polled between files; true aborts load.
+ * @param context passed to @p cancelled.
+ * @return As notes_store_init(), with ESP_ERR_INVALID_STATE when cancelled.
+ */
+esp_err_t notes_store_init_ex(notes_store_cancel_fn_t cancelled,
+                              void *context);
 
 /** @brief Report whether the store has loaded successfully. */
 bool notes_store_is_initialized(void);
@@ -55,12 +78,12 @@ void notes_store_deinit(void);
 /**
  * @brief Create and persist a new record.
  *
- * @param text is non-empty UTF-8 text of at most NOTES_TEXT_MAX_BYTES bytes.
+ * @param text is non-blank UTF-8 text of at most NOTES_TEXT_MAX_BYTES bytes.
  * @param flags is a combination of NOTES_FLAG_* bits.
  * @param id_out receives the allocated identifier when non-NULL.
  * @return ESP_OK on success; ESP_ERR_NO_MEM when the record limit is reached;
- *         ESP_ERR_INVALID_ARG for empty text or unknown flags; ESP_ERR_INVALID_SIZE
- *         for oversized text; storage errors otherwise.
+ *         ESP_ERR_INVALID_ARG for empty/blank text or unknown flags;
+ *         ESP_ERR_INVALID_SIZE for oversized text; storage errors otherwise.
  */
 esp_err_t notes_store_create(const char *text, uint8_t flags, uint32_t *id_out);
 
@@ -68,10 +91,10 @@ esp_err_t notes_store_create(const char *text, uint8_t flags, uint32_t *id_out);
  * @brief Replace one visible record after its write succeeds.
  *
  * @param id identifies the record.
- * @param text is non-empty UTF-8 text of at most NOTES_TEXT_MAX_BYTES bytes.
+ * @param text is non-blank UTF-8 text of at most NOTES_TEXT_MAX_BYTES bytes.
  * @param flags is a combination of NOTES_FLAG_* bits.
  * @return ESP_OK on success; ESP_ERR_NOT_FOUND for an unknown identifier;
- *         validation and storage errors otherwise.
+ *         invalid/blank text, size and storage errors otherwise.
  */
 esp_err_t notes_store_update(uint32_t id, const char *text, uint8_t flags);
 
@@ -94,6 +117,22 @@ esp_err_t notes_store_delete(uint32_t id);
  */
 esp_err_t notes_store_clear_completed(size_t *removed, size_t *failed);
 
+/**
+ * @brief Delete completed visible to-dos while polling cancellation.
+ *
+ * Polls @p cancelled before each deletion; true stops the pass and returns
+ * ESP_ERR_INVALID_STATE with counts reported so far.
+ *
+ * @param removed receives successful deletions when non-NULL.
+ * @param failed receives failed deletions when non-NULL.
+ * @param cancelled optional cancellation callback.
+ * @param context passed to @p cancelled.
+ * @return ESP_OK when the pass completes; ESP_ERR_INVALID_STATE when the store
+ *         is not initialized or cancellation stopped the pass.
+ */
+esp_err_t notes_store_clear_completed_ex(size_t *removed, size_t *failed,
+        notes_store_cancel_fn_t cancelled, void *context);
+
 /** @brief Number of records currently visible in memory. */
 size_t notes_store_count(void);
 
@@ -104,9 +143,6 @@ size_t notes_store_count(void);
  * capacity budget.
  */
 bool notes_store_is_full(void);
-
-/** @brief Return the record at an insertion-order slot, or NULL. */
-const notes_record_t *notes_store_at(size_t index);
 
 /** @brief Find one visible record by identifier, or NULL. */
 const notes_record_t *notes_store_find(uint32_t id);
@@ -125,6 +161,9 @@ size_t notes_store_completed_count(void);
 
 /** @brief Number of unreadable record files found during the last load. */
 size_t notes_store_corrupt_count(void);
+
+/** @brief Report whether text is empty or contains only whitespace. */
+bool notes_text_is_blank(const char *text);
 
 #ifdef __cplusplus
 }

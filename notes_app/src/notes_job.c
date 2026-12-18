@@ -33,6 +33,26 @@ static void _notes_job_run(const chore_service_cancel_token_t *cancel,
                            void *argument);
 static void _notes_job_release(void *argument);
 
+static bool _notes_job_cancel_requested(void *context)
+{
+    const chore_service_cancel_token_t *cancel = context;
+    return cancel != NULL && chore_service_cancel_pending(cancel);
+}
+
+static void _notes_job_clear_fields(void)
+{
+    s_job.text[0] = '\0';
+    s_job.kind = NOTES_JOB_KIND_LOAD;
+    s_job.id = 0U;
+    s_job.created_id = 0U;
+    s_job.flags = 0U;
+    s_job.removed = 0U;
+    s_job.failed = 0U;
+    s_job.status = ESP_OK;
+    s_job.ran = false;
+    atomic_store_explicit(&s_job.done, false, memory_order_relaxed);
+}
+
 static esp_err_t _notes_job_submit(notes_job_kind_t kind, uint32_t id,
                                    uint8_t flags, const char *text)
 {
@@ -86,6 +106,7 @@ static esp_err_t _notes_job_submit(notes_job_kind_t kind, uint32_t id,
     if (submitted != ESP_OK)
     {
         s_job.active = false;
+        _notes_job_clear_fields();
     }
     return submitted;
 }
@@ -106,7 +127,8 @@ static void _notes_job_run(const chore_service_cancel_token_t *cancel,
 
     if (s_job.kind != NOTES_JOB_KIND_LOAD)
     {
-        s_job.status = notes_store_init();
+        s_job.status = notes_store_init_ex(_notes_job_cancel_requested,
+                                           (void *)cancel);
         if (s_job.status != ESP_OK)
         {
             return;
@@ -115,7 +137,8 @@ static void _notes_job_run(const chore_service_cancel_token_t *cancel,
     switch (s_job.kind)
     {
     case NOTES_JOB_KIND_LOAD:
-        s_job.status = notes_store_init();
+        s_job.status = notes_store_init_ex(_notes_job_cancel_requested,
+                                           (void *)cancel);
         break;
     case NOTES_JOB_KIND_CREATE:
     {
@@ -131,8 +154,9 @@ static void _notes_job_run(const chore_service_cancel_token_t *cancel,
         s_job.status = notes_store_delete(s_job.id);
         break;
     case NOTES_JOB_KIND_CLEAR_COMPLETED:
-        s_job.status = notes_store_clear_completed(&s_job.removed,
-            &s_job.failed);
+        s_job.status = notes_store_clear_completed_ex(
+                           &s_job.removed, &s_job.failed, _notes_job_cancel_requested,
+                           (void *)cancel);
         break;
     default:
         s_job.status = ESP_ERR_INVALID_ARG;
@@ -239,4 +263,20 @@ esp_err_t notes_job_wait(notes_job_result_t *result)
         (void)xSemaphoreTake(semaphore, portMAX_DELAY);
     }
     return notes_job_poll(result);
+}
+
+void notes_job_deinit(void)
+{
+    if (s_job.active)
+    {
+        notes_job_result_t result;
+        (void)notes_job_wait(&result);
+    }
+    if (s_job.done_semaphore != NULL)
+    {
+        vSemaphoreDelete(s_job.done_semaphore);
+        s_job.done_semaphore = NULL;
+    }
+    s_job.active = false;
+    _notes_job_clear_fields();
 }

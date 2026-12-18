@@ -133,6 +133,29 @@ static const char *const s_ime_en_number_map[] =
     "+", "7", "8", "9", "@", "\n",
     "-", "#+=", "0", "ABC", LV_SYMBOL_OK, ""
 };
+static const char *const s_ime_en_lower_newline_map[] =
+{
+    "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "\n",
+    "q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "\n",
+    "a", "s", "d", "f", "g", "h", "j", "k", "l", "\n",
+    "ABC", "z", "x", "c", "v", "b", "n", "m", LV_SYMBOL_BACKSPACE, "\n",
+    LV_SYMBOL_KEYBOARD, "123", "SPACE", ",", ".", LV_SYMBOL_NEW_LINE, ""
+};
+static const char *const s_ime_en_upper_newline_map[] =
+{
+    "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "\n",
+    "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "\n",
+    "A", "S", "D", "F", "G", "H", "J", "K", "L", "\n",
+    "abc", "Z", "X", "C", "V", "B", "N", "M", LV_SYMBOL_BACKSPACE, "\n",
+    LV_SYMBOL_KEYBOARD, "123", "SPACE", ",", ".", LV_SYMBOL_NEW_LINE, ""
+};
+static const char *const s_ime_en_number_newline_map[] =
+{
+    "/", "1", "2", "3", LV_SYMBOL_BACKSPACE, "\n",
+    "*", "4", "5", "6", ".", "\n",
+    "+", "7", "8", "9", "@", "\n",
+    "-", "#+=", "0", "ABC", LV_SYMBOL_NEW_LINE, ""
+};
 static const lv_buttonmatrix_ctrl_t s_ime_en_number_ctrl[] =
 {
     APP_UI_IME_KEY_WIDTH(4), APP_UI_IME_KEY_WIDTH(4),
@@ -334,15 +357,41 @@ static void _ime_style_keyboard(lv_obj_t *keyboard)
     lv_obj_set_style_text_font(keyboard, LV_FONT_DEFAULT, LV_PART_ITEMS);
 }
 
-static void _ime_english_maps_install(lv_obj_t *keyboard)
+static void _ime_english_maps_apply(lv_obj_t *keyboard, bool enter_newline)
 {
     lv_keyboard_set_map(keyboard, LV_KEYBOARD_MODE_TEXT_LOWER,
+                        enter_newline ? s_ime_en_lower_newline_map :
                         s_ime_en_lower_map, s_ime_en_lower_ctrl);
     lv_keyboard_set_map(keyboard, LV_KEYBOARD_MODE_TEXT_UPPER,
+                        enter_newline ? s_ime_en_upper_newline_map :
                         s_ime_en_upper_map, s_ime_en_upper_ctrl);
     lv_keyboard_set_map(keyboard, LV_KEYBOARD_MODE_NUMBER,
+                        enter_newline ? s_ime_en_number_newline_map :
                         s_ime_en_number_map, s_ime_en_number_ctrl);
+}
+
+static void _ime_english_maps_install(lv_obj_t *keyboard)
+{
+    _ime_english_maps_apply(keyboard, false);
     lv_keyboard_set_mode(keyboard, LV_KEYBOARD_MODE_TEXT_LOWER);
+}
+
+static void _ime_action_key_apply(lv_obj_t *button, bool enter_newline)
+{
+    if (button == NULL)
+    {
+        return;
+    }
+    lv_obj_t *label = lv_obj_get_child(button, 0);
+    if (label == NULL)
+    {
+        return;
+    }
+    lv_obj_set_style_text_font(label,
+                               enter_newline ?
+                               app_ui_font(APP_THEME_FONT_SMALL) :
+                               LV_FONT_DEFAULT, 0);
+    lv_label_set_text(label, enter_newline ? "换行" : LV_SYMBOL_OK);
 }
 
 static void _ime_style_textarea(lv_obj_t *textarea)
@@ -824,11 +873,34 @@ static void _ime_t9_pop_digit(app_ui_ime_t *ime)
     _ime_refresh_composition(ime);
 }
 
+static bool _ime_can_insert_text(app_ui_ime_t *ime, lv_obj_t *textarea,
+                                 const char *text)
+{
+    if (ime == NULL || textarea == NULL || text == NULL)
+    {
+        return true;
+    }
+    app_ui_ime_binding_t *binding = _ime_find_binding(ime, textarea);
+    if (binding == NULL || binding->max_bytes == 0U)
+    {
+        return true;
+    }
+    const char *current = lv_textarea_get_text(textarea);
+    const size_t current_len = current != NULL ? strlen(current) : 0U;
+    const size_t add_len = strlen(text);
+    return add_len <= binding->max_bytes &&
+           current_len <= binding->max_bytes - add_len;
+}
+
 static bool _ime_commit_candidate_index(app_ui_ime_t *ime, size_t index)
 {
     char character[8];
     if (!_ime_text_char_at(ime->t9_candidates, index, character,
                            sizeof(character)) || ime->active_textarea == NULL)
+    {
+        return false;
+    }
+    if (!_ime_can_insert_text(ime, ime->active_textarea, character))
     {
         return false;
     }
@@ -854,6 +926,24 @@ static bool _ime_commit_or_clear(app_ui_ime_t *ime)
     return committed;
 }
 
+static void _ime_confirm_action(app_ui_ime_t *ime)
+{
+    app_ui_ime_binding_t *binding = _ime_active_binding(ime);
+    if (binding != NULL && binding->enter_newline)
+    {
+        if (ime->active_textarea != NULL)
+        {
+            (void)lv_obj_send_event(ime->active_textarea, LV_EVENT_READY,
+                                    NULL);
+        }
+        return;
+    }
+    if (_ime_commit_or_clear(ime) && ime->active_textarea != NULL)
+    {
+        (void)lv_obj_send_event(ime->active_textarea, LV_EVENT_READY, NULL);
+    }
+}
+
 static void _ime_insert_text(app_ui_ime_t *ime, const char *text)
 {
     if (ime == NULL || ime->active_textarea == NULL || text == NULL ||
@@ -862,6 +952,10 @@ static void _ime_insert_text(app_ui_ime_t *ime, const char *text)
         return;
     }
     if (!_ime_commit_or_clear(ime))
+    {
+        return;
+    }
+    if (!_ime_can_insert_text(ime, ime->active_textarea, text))
     {
         return;
     }
@@ -1098,7 +1192,14 @@ static void _ime_update_keyboards(app_ui_ime_t *ime)
     lv_obj_t *textarea = binding != NULL ? binding->textarea : NULL;
     const bool chinese = binding != NULL && binding->allow_chinese &&
                          binding->language == APP_UI_IME_LANGUAGE_ZH;
+    const bool enter_newline = binding != NULL && binding->enter_newline;
     ime->language_zh = chinese;
+    _ime_action_key_apply(ime->k9_ok_button, enter_newline);
+    _ime_action_key_apply(ime->symbol_ok_button, enter_newline);
+    if (ime->en_keyboard != NULL)
+    {
+        _ime_english_maps_apply(ime->en_keyboard, enter_newline);
+    }
     const bool k9_visible = chinese && ime->surface == IME_SURFACE_K9;
     const bool symbol_visible = !k9_visible &&
                                 ime->surface == IME_SURFACE_EN_SYMBOL;
@@ -1274,11 +1375,7 @@ static void _ime_k9_action_execute(app_ui_ime_t *ime,
         }
         break;
     case IME_K9_ACTION_OK:
-        if (_ime_commit_or_clear(ime) && ime->active_textarea != NULL)
-        {
-            (void)lv_obj_send_event(ime->active_textarea, LV_EVENT_READY,
-                                    NULL);
-        }
+        _ime_confirm_action(ime);
         break;
     case IME_K9_ACTION_SYMBOL:
         (void)_ime_commit_or_clear(ime);
@@ -1522,13 +1619,10 @@ static void _ime_symbol_action_event(lv_event_t *event)
             _ime_limit_textarea_bytes(ime, ime->active_textarea);
         }
     }
-    else if (strcmp(text, LV_SYMBOL_OK) == 0)
+    else if (strcmp(text, LV_SYMBOL_OK) == 0 ||
+             strcmp(text, "换行") == 0)
     {
-        if (_ime_commit_or_clear(ime) && ime->active_textarea != NULL)
-        {
-            (void)lv_obj_send_event(ime->active_textarea, LV_EVENT_READY,
-                                    NULL);
-        }
+        _ime_confirm_action(ime);
     }
 }
 
@@ -1602,6 +1696,20 @@ static void _ime_en_key_event(lv_event_t *event)
         lv_event_stop_processing(event);
         return;
     }
+    if ((strcmp(text, LV_SYMBOL_NEW_LINE) == 0 ||
+            strcmp(text, LV_SYMBOL_OK) == 0) &&
+            _ime_active_binding(ime) != NULL &&
+            _ime_active_binding(ime)->enter_newline)
+    {
+        _ime_confirm_action(ime);
+        lv_event_stop_processing(event);
+        return;
+    }
+    if (!_ime_is_symbol_text(text) &&
+            !_ime_can_insert_text(ime, ime->active_textarea, text))
+    {
+        lv_event_stop_processing(event);
+    }
 }
 
 static void _ime_textarea_event(lv_event_t *event)
@@ -1668,25 +1776,71 @@ static void _ime_limit_textarea_bytes(app_ui_ime_t *ime, lv_obj_t *textarea)
     {
         return;
     }
-    size_t length = strlen(text);
+    const size_t length = strlen(text);
     if (length <= binding->max_bytes)
     {
         return;
     }
-    size_t cut = binding->max_bytes;
-    while (cut > 0U && ((unsigned char)text[cut] & 0xC0U) == 0x80U)
+    /* Trim the edited region immediately before the cursor so an insertion
+     * that exceeds the byte budget cannot silently remove the tail. */
+    const uint32_t cursor = lv_textarea_get_cursor_pos(textarea);
+    size_t cursor_bytes = 0U;
+    uint32_t cursor_chars = 0U;
+    while (cursor_chars < cursor && text[cursor_bytes] != '\0')
     {
-        --cut;
+        ++cursor_chars;
+        ++cursor_bytes;
+        while (text[cursor_bytes] != '\0' &&
+                (((unsigned char)text[cursor_bytes] & 0xC0U) == 0x80U))
+        {
+            ++cursor_bytes;
+        }
     }
-    char *truncated = lv_malloc(cut + 1U);
-    if (truncated == NULL)
+    size_t start = cursor_bytes;
+    uint32_t removed_chars = 0U;
+    while (length - (cursor_bytes - start) > binding->max_bytes &&
+            start > 0U)
+    {
+        --start;
+        while (start > 0U &&
+                (((unsigned char)text[start] & 0xC0U) == 0x80U))
+        {
+            --start;
+        }
+        ++removed_chars;
+    }
+    size_t new_len = length - (cursor_bytes - start);
+    size_t suffix_offset = cursor_bytes;
+    uint32_t new_cursor = cursor_chars - removed_chars;
+    if (new_len > binding->max_bytes)
+    {
+        size_t cut = binding->max_bytes;
+        while (cut > 0U && ((unsigned char)text[cut] & 0xC0U) == 0x80U)
+        {
+            --cut;
+        }
+        start = cut;
+        suffix_offset = length;
+        new_len = cut;
+        new_cursor = LV_TEXTAREA_CURSOR_LAST;
+    }
+    char *trimmed = lv_malloc(new_len + 1U);
+    if (trimmed == NULL)
     {
         return;
     }
-    memcpy(truncated, text, cut);
-    truncated[cut] = '\0';
-    lv_textarea_set_text(textarea, truncated);
-    lv_free(truncated);
+    if (start > 0U)
+    {
+        memcpy(trimmed, text, start);
+    }
+    if (suffix_offset < length)
+    {
+        memcpy(trimmed + start, text + suffix_offset, length - suffix_offset);
+    }
+    trimmed[new_len] = '\0';
+    lv_textarea_set_text(textarea, trimmed);
+    lv_free(trimmed);
+    lv_textarea_set_cursor_pos(textarea, (int32_t)new_cursor);
 }
 
 static void _ime_activate(app_ui_ime_t *ime, lv_obj_t *textarea)
@@ -1881,6 +2035,10 @@ static bool _ime_k9_create(app_ui_ime_t *ime)
         if (bottom[index] == &s_k9_bottom_language)
         {
             ime->k9_language_button = button;
+        }
+        else if (bottom[index] == &s_k9_bottom_ok)
+        {
+            ime->k9_ok_button = button;
         }
     }
     return true;
@@ -2210,9 +2368,13 @@ static bool _ime_symbol_page_create(app_ui_ime_t *ime)
                     app_ui_font(APP_THEME_FONT_SMALL),
                     0, ime) == NULL ||
             _ime_symbol_action_button_create(bottom, LV_SYMBOL_BACKSPACE,
-                    LV_FONT_DEFAULT, 56, ime) == NULL ||
-            _ime_symbol_action_button_create(bottom, LV_SYMBOL_OK,
                     LV_FONT_DEFAULT, 56, ime) == NULL)
+    {
+        return false;
+    }
+    ime->symbol_ok_button = _ime_symbol_action_button_create(bottom,
+        LV_SYMBOL_OK, LV_FONT_DEFAULT, 56, ime);
+    if (ime->symbol_ok_button == NULL)
     {
         return false;
     }
@@ -2350,6 +2512,7 @@ lv_obj_t *app_ui_ime_add_textarea(app_ui_ime_t *ime, lv_obj_t *parent,
     app_ui_ime_binding_t *binding = &ime->bindings[ime->binding_count++];
     binding->textarea = textarea;
     binding->allow_chinese = config->allow_chinese;
+    binding->enter_newline = config->enter_newline;
     binding->max_bytes = config->max_bytes;
     binding->language = config->allow_chinese ? config->default_language :
                         APP_UI_IME_LANGUAGE_EN;
@@ -2378,6 +2541,21 @@ bool app_ui_ime_commit(app_ui_ime_t *ime)
         return true;
     }
     return _ime_commit_candidate_index(ime, 0U);
+}
+
+size_t app_ui_ime_pending_commit_bytes(const app_ui_ime_t *ime)
+{
+    if (ime == NULL || ime->t9_digit_count == 0U)
+    {
+        return 0U;
+    }
+    char character[8];
+    if (!_ime_text_char_at(ime->t9_candidates, 0U, character,
+                           sizeof(character)))
+    {
+        return 0U;
+    }
+    return strlen(character);
 }
 
 void app_ui_ime_hide(app_ui_ime_t *ime)

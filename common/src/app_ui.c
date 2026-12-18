@@ -398,9 +398,9 @@ static void _app_ui_navigation_complete(esp_err_t result, void *context)
     }
 }
 
-static void _app_ui_navigate(app_manager_nav_operation_t operation,
-                             const char *app_id, const char *page_id,
-                             const char *operation_name)
+static esp_err_t _app_ui_navigate(app_manager_nav_operation_t operation,
+                                  const char *app_id, const char *page_id,
+                                  const char *operation_name)
 {
     const app_manager_nav_request_t request =
     {
@@ -420,11 +420,17 @@ static void _app_ui_navigate(app_manager_nav_operation_t operation,
         LOG_W("failed to queue %s: %s", operation_name,
               esp_err_to_name(result));
     }
+    return result;
 }
 
 void app_ui_request_back(void)
 {
-    _app_ui_navigate(APP_MANAGER_NAV_OP_BACK, NULL, NULL, "back");
+    (void)_app_ui_navigate(APP_MANAGER_NAV_OP_BACK, NULL, NULL, "back");
+}
+
+esp_err_t app_ui_request_back_checked(void)
+{
+    return _app_ui_navigate(APP_MANAGER_NAV_OP_BACK, NULL, NULL, "back");
 }
 
 void app_ui_request_run(const char *app_id)
@@ -435,7 +441,7 @@ void app_ui_request_run(const char *app_id)
         return;
     }
 
-    _app_ui_navigate(APP_MANAGER_NAV_OP_RUN, app_id, NULL, "run app");
+    (void)_app_ui_navigate(APP_MANAGER_NAV_OP_RUN, app_id, NULL, "run app");
 }
 
 void app_ui_request_open_page(const char *app_id, const char *page_id)
@@ -446,8 +452,8 @@ void app_ui_request_open_page(const char *app_id, const char *page_id)
         return;
     }
 
-    _app_ui_navigate(APP_MANAGER_NAV_OP_OPEN_PAGE, app_id, page_id,
-                     "open page");
+    (void)_app_ui_navigate(APP_MANAGER_NAV_OP_OPEN_PAGE, app_id, page_id,
+                           "open page");
 }
 
 static void _app_ui_page_create_root(app_ui_page_t *page, bool with_header)

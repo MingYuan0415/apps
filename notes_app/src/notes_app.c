@@ -23,7 +23,8 @@ bool notes_editor_arg_read(const app_manager_typed_blob_t *arguments,
     if (arguments == NULL || out == NULL ||
             arguments->version != APP_MANAGER_TYPED_BLOB_VERSION ||
             arguments->type != NOTES_EDITOR_ARG_TYPE ||
-            arguments->size != sizeof(notes_editor_arg_t))
+            arguments->size != sizeof(notes_editor_arg_t) ||
+            arguments->reserved != 0U)
     {
         return false;
     }

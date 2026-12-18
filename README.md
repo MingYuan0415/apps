@@ -155,15 +155,18 @@ drivers directly.
  - `notes_app/`: notes and to-do list with `root` and `editor` routes. Records
   are stored one file each through `app_storage` under the injected data root;
   at most 64 records of 1 to 2048 UTF-8 bytes are retained, each with normalized
-  `TODO`, `DONE` and `PINNED` flags. Pinned records come first, followed by
-  non-pinned incomplete to-dos, plain notes and completed to-dos, newest ID
-  first within each group. Editor text auto-saves after 600 ms of idle input,
-  flushes on page pause, and keeps the page with retry/discard actions when a
-  save fails; empty drafts create no file and clearing an existing record
-  deletes it on leave. The list supports completion toggles, pin/kind changes,
-  confirmed deletion, and confirmed batch cleanup of completed to-dos that
-  continues past partial failures. Corrupt files are counted and preserved.
-  See [`notes_app/README.md`](notes_app/README.md).
+  `TODO`, `DONE` and `PINNED` flags; whitespace-only text is rejected. Pinned
+  records come first, followed by non-pinned incomplete to-dos, plain notes and
+  completed to-dos, newest ID first within each group. Loading and storage
+  failures show distinct loading/error states with retry; IO errors fail the
+  load instead of being reported as corrupt files. Editor text auto-saves after
+  600 ms of idle input, flushes on page pause, and keeps the page with a
+  load/save/delete failure sheet offering retry or discard; empty drafts create
+  no file, and clearing an existing record opens a delete confirmation on leave
+  while a screen-suspend pause preserves it. The list supports completion
+  toggles, pin/kind changes, confirmed deletion, and confirmed batch cleanup of
+  completed to-dos that continues past partial failures. Corrupt files are
+  counted and preserved. See [`notes_app/README.md`](notes_app/README.md).
 - `diagnostics_app/`: hardware self-test page, opened from the five-tap entry
   on the settings page; the `HIDDEN` flag keeps it out of the normal app
   catalog.

@@ -43,6 +43,7 @@ struct lv_obj_t
     void *user_data;
     char text[FAKE_TEXT_BYTES];
     char textarea_text[FAKE_TEXTAREA_BYTES];
+    uint32_t cursor_pos;
     uint32_t max_length;
     bool one_line;
     uint32_t selected_button;
@@ -551,11 +552,43 @@ const char *lv_label_get_text(const lv_obj_t *label)
     return label->text;
 }
 
+static uint32_t _fake_utf8_chars(const char *text)
+{
+    uint32_t count = 0U;
+    for (size_t offset = 0U; text[offset] != '\0'; ++count)
+    {
+        ++offset;
+        while (text[offset] != '\0' &&
+                (((unsigned char)text[offset] & 0xC0U) == 0x80U))
+        {
+            ++offset;
+        }
+    }
+    return count;
+}
+
+static size_t _fake_utf8_offset(const char *text, uint32_t char_pos)
+{
+    size_t offset = 0U;
+    for (uint32_t index = 0U; index < char_pos && text[offset] != '\0';
+            ++index)
+    {
+        ++offset;
+        while (text[offset] != '\0' &&
+                (((unsigned char)text[offset] & 0xC0U) == 0x80U))
+        {
+            ++offset;
+        }
+    }
+    return offset;
+}
+
 void lv_textarea_set_text(lv_obj_t *textarea, const char *text)
 {
     assert(textarea != NULL && textarea->textarea);
     (void)snprintf(textarea->textarea_text, sizeof(textarea->textarea_text),
                    "%s", text != NULL ? text : "");
+    textarea->cursor_pos = _fake_utf8_chars(textarea->textarea_text);
 }
 
 const char *lv_textarea_get_text(const lv_obj_t *textarea)
@@ -564,38 +597,92 @@ const char *lv_textarea_get_text(const lv_obj_t *textarea)
     return textarea->textarea_text;
 }
 
+void lv_textarea_set_cursor_pos(lv_obj_t *textarea, int32_t pos)
+{
+    assert(textarea != NULL && textarea->textarea);
+    const uint32_t length = _fake_utf8_chars(textarea->textarea_text);
+    if (pos < 0)
+    {
+        pos = (int32_t)length + pos;
+    }
+    if (pos > (int32_t)length ||
+            (uint32_t)pos == (uint32_t)LV_TEXTAREA_CURSOR_LAST)
+    {
+        pos = (int32_t)length;
+    }
+    textarea->cursor_pos = (uint32_t)pos;
+}
+
+uint32_t lv_textarea_get_cursor_pos(const lv_obj_t *textarea)
+{
+    assert(textarea != NULL && textarea->textarea);
+    return textarea->cursor_pos;
+}
+
 void lv_textarea_add_text(lv_obj_t *textarea, const char *text)
 {
     assert(textarea != NULL && textarea->textarea);
-    if (text != NULL)
+    if (text == NULL || text[0] == '\0')
     {
-        const size_t used = strlen(textarea->textarea_text);
-        if (used < sizeof(textarea->textarea_text) - 1U)
-        {
-            (void)snprintf(textarea->textarea_text + used,
-                           sizeof(textarea->textarea_text) - used, "%s", text);
-        }
+        return;
     }
+    const size_t used = strlen(textarea->textarea_text);
+    const size_t add = strlen(text);
+    if (used + add >= sizeof(textarea->textarea_text))
+    {
+        return;
+    }
+    const size_t offset = _fake_utf8_offset(textarea->textarea_text,
+                                            textarea->cursor_pos);
+    memmove(textarea->textarea_text + offset + add,
+            textarea->textarea_text + offset, used - offset + 1U);
+    memcpy(textarea->textarea_text + offset, text, add);
+    textarea->cursor_pos += _fake_utf8_chars(text);
 }
 
 void lv_textarea_delete_char(lv_obj_t *textarea)
 {
     assert(textarea != NULL && textarea->textarea);
-    const size_t length = strlen(textarea->textarea_text);
-    if (length > 0U)
+    if (textarea->cursor_pos == 0U)
     {
-        textarea->textarea_text[length - 1U] = '\0';
+        return;
     }
+    const uint32_t length = _fake_utf8_chars(textarea->textarea_text);
+    if (textarea->cursor_pos > length)
+    {
+        textarea->cursor_pos = length;
+    }
+    if (textarea->cursor_pos == 0U)
+    {
+        return;
+    }
+    const size_t start = _fake_utf8_offset(textarea->textarea_text,
+                                           textarea->cursor_pos - 1U);
+    const size_t end = _fake_utf8_offset(textarea->textarea_text,
+                                         textarea->cursor_pos);
+    memmove(textarea->textarea_text + start,
+            textarea->textarea_text + end,
+            strlen(textarea->textarea_text + end) + 1U);
+    --textarea->cursor_pos;
 }
 
 void lv_textarea_cursor_left(lv_obj_t *textarea)
 {
-    (void)textarea;
+    assert(textarea != NULL && textarea->textarea);
+    if (textarea->cursor_pos > 0U)
+    {
+        --textarea->cursor_pos;
+    }
 }
 
 void lv_textarea_cursor_right(lv_obj_t *textarea)
 {
-    (void)textarea;
+    assert(textarea != NULL && textarea->textarea);
+    const uint32_t length = _fake_utf8_chars(textarea->textarea_text);
+    if (textarea->cursor_pos < length)
+    {
+        ++textarea->cursor_pos;
+    }
 }
 
 void lv_textarea_set_one_line(lv_obj_t *textarea, bool one_line)
@@ -1134,6 +1221,7 @@ static void _test_ime(void)
         .allow_chinese = true,
         .default_language = APP_UI_IME_LANGUAGE_ZH,
         .multiline = true,
+        .enter_newline = true,
     };
     lv_obj_t *field_multi = app_ui_ime_add_textarea(&ime, field_parent,
         &multiline_config);
@@ -1142,8 +1230,17 @@ static void _test_ime(void)
     app_ui_ime_show_for(&ime, field_multi);
     assert(ime.visible && ime.language_zh &&
            ime.active_textarea == field_multi);
+    assert(_fake_find_label(ime.k9_bottom_bar, "换行") != NULL);
+    assert(_fake_find_label(ime.k9_bottom_bar, LV_SYMBOL_OK) == NULL);
     _fake_fire(two, LV_EVENT_CLICKED);
     assert(ime.t9_digit_count == 1U && ime.t9_candidate_count > 0U);
+    lv_obj_t *multi_newline = _fake_button_for_label(ime.k9_bottom_bar,
+        "换行");
+    s_last_sent_event = -1;
+    _fake_fire(multi_newline, LV_EVENT_CLICKED);
+    assert(s_last_sent_event == LV_EVENT_READY);
+    assert(ime.t9_digit_count == 1U);
+    assert(strcmp(lv_textarea_get_text(field_multi), "") == 0);
     assert(app_ui_ime_commit(&ime));
     assert(ime.t9_digit_count == 0U);
     assert(strcmp(lv_textarea_get_text(field_multi), candidate) == 0);
@@ -1172,10 +1269,42 @@ static void _test_ime(void)
            (unsigned char)capped[2047] == 0xADU);
     assert(capped[2048] == '\0');
     app_ui_ime_show_for(&ime, cap_field);
+    assert(_fake_find_label(ime.k9_bottom_bar, LV_SYMBOL_OK) != NULL);
+    assert(_fake_find_label(ime.k9_bottom_bar, "换行") == NULL);
     lv_obj_t *cap_space = _fake_button_for_label(ime.k9_bottom_bar, "空格");
     _fake_fire(cap_space, LV_EVENT_CLICKED);
     assert(strlen(lv_textarea_get_text(cap_field)) == 2048U);
     assert((unsigned char)capped[2047] == 0xADU);
+
+    char cap_before[2049];
+    memcpy(cap_before, lv_textarea_get_text(cap_field), 2049U);
+
+    /* A middle insertion that exceeds the byte budget must not remove the
+     * tail. Space, committed Chinese candidates and direct newline insertion
+     * all keep the original 2048 bytes intact. */
+    lv_textarea_set_cursor_pos(cap_field, 100);
+    _fake_fire(cap_space, LV_EVENT_CLICKED);
+    assert(strcmp(lv_textarea_get_text(cap_field), cap_before) == 0);
+    assert(lv_textarea_get_cursor_pos(cap_field) == 100U);
+
+    lv_obj_t *cap_two = _fake_button_for_label(ime.k9_pad, "2");
+    _fake_fire(cap_two, LV_EVENT_CLICKED);
+    assert(ime.t9_digit_count == 1U);
+    const size_t pending_bytes = app_ui_ime_pending_commit_bytes(&ime);
+    assert(pending_bytes > 0U && pending_bytes <= 4U);
+    lv_textarea_set_cursor_pos(cap_field, 100);
+    assert(!app_ui_ime_commit(&ime));
+    assert(app_ui_ime_pending_commit_bytes(&ime) == pending_bytes);
+    assert(ime.t9_digit_count == 1U);
+    assert(strcmp(lv_textarea_get_text(cap_field), cap_before) == 0);
+    app_ui_ime_hide(&ime);
+
+    lv_textarea_set_cursor_pos(cap_field, 100);
+    lv_textarea_add_text(cap_field, "\n");
+    _fake_fire(cap_field, LV_EVENT_VALUE_CHANGED);
+    assert(strcmp(lv_textarea_get_text(cap_field), cap_before) == 0);
+    assert(lv_textarea_get_cursor_pos(cap_field) == 100U);
+    assert((unsigned char)lv_textarea_get_text(cap_field)[2047] == 0xADU);
 
     lv_obj_t *host = ime.host;
     lv_obj_t *expanded = ime.candidate_expanded;

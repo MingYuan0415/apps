@@ -252,8 +252,13 @@ const char *lv_buttonmatrix_get_button_text(const lv_obj_t *object,
 void lv_textarea_set_text(lv_obj_t *textarea, const char *text);
 /** @brief Return fake text area text. */
 const char *lv_textarea_get_text(const lv_obj_t *textarea);
+#define LV_TEXTAREA_CURSOR_LAST (0x7FFFU)
 /** @brief Append fake text area text. */
 void lv_textarea_add_text(lv_obj_t *textarea, const char *text);
+/** @brief Set fake textarea cursor position. */
+void lv_textarea_set_cursor_pos(lv_obj_t *textarea, int32_t pos);
+/** @brief Return fake textarea cursor position. */
+uint32_t lv_textarea_get_cursor_pos(const lv_obj_t *textarea);
 /** @brief Delete one character from a fake text area. */
 void lv_textarea_delete_char(lv_obj_t *textarea);
 /** @brief Move the fake textarea cursor left. */

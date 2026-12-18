@@ -55,6 +55,7 @@ typedef struct app_ui_ime_textarea_config
     bool allow_chinese; /**< Allow the bottom-left language key to select pinyin. */
     app_ui_ime_language_t default_language; /**< Language used on first focus. */
     bool multiline; /**< Allow newlines and leave sizing to the caller. */
+    bool enter_newline; /**< Confirm key requests a newline instead of hiding. */
 } app_ui_ime_textarea_config_t;
 
 /** @brief One text area-to-IME binding. */
@@ -63,6 +64,7 @@ typedef struct app_ui_ime_binding
     lv_obj_t *textarea; /**< Bound text area, or NULL for an unused slot. */
     app_ui_ime_language_t language; /**< Language currently selected for this field. */
     bool allow_chinese; /**< True when the field may switch to pinyin. */
+    bool enter_newline; /**< True when the confirm key acts as a newline key. */
     uint32_t max_bytes; /**< UTF-8 byte limit for this field, or zero. */
 } app_ui_ime_binding_t;
 
@@ -100,6 +102,8 @@ typedef struct app_ui_ime
     lv_obj_t *k9_rail_buttons[4]; /**< Four rail keys. */
     lv_obj_t *k9_bottom_bar; /**< Language, cursor, space and commit row. */
     lv_obj_t *k9_language_button; /**< Chinese-to-English switch key. */
+    lv_obj_t *k9_ok_button; /**< K9 bottom-right confirm/newline key. */
+    lv_obj_t *symbol_ok_button; /**< Symbol page bottom-right confirm/newline key. */
     app_ui_ime_binding_t bindings[APP_UI_IME_MAX_TEXTAREAS];
     size_t binding_count;
     lv_obj_t *active_textarea;
@@ -134,7 +138,10 @@ esp_err_t app_ui_ime_create(app_ui_page_t *page, app_ui_ime_t *ime);
  * @brief Create one text area inside a page container and bind it to the IME.
  *
  * The created text area is fully styled by this component because app_theme
- * deliberately removes textarea from the default theme's widget mask.
+ * deliberately removes textarea from the default theme's widget mask. Fields
+ * with enter_newline set show the keyboard confirm key as a newline key and
+ * deliver LV_EVENT_READY without committing or hiding; the owning page still
+ * commits the active composition and inserts the newline.
  *
  * @param ime is the page-owned IME.
  * @param parent is the container that receives the text area.
@@ -162,6 +169,15 @@ void app_ui_ime_show_for(app_ui_ime_t *ime, lv_obj_t *textarea);
  *         the commit failed.
  */
 bool app_ui_ime_commit(app_ui_ime_t *ime);
+
+/**
+ * @brief Report the UTF-8 byte length of the candidate that commit() inserts.
+ *
+ * @param ime is the page-owned IME.
+ * @return Byte length of the first pending candidate, or zero when no
+ *         composition is pending or no candidate is available.
+ */
+size_t app_ui_ime_pending_commit_bytes(const app_ui_ime_t *ime);
 
 /** @brief Hide the keyboard and clear the active text area binding. */
 void app_ui_ime_hide(app_ui_ime_t *ime);
