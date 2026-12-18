@@ -347,7 +347,6 @@ static void _ime_english_maps_install(lv_obj_t *keyboard)
 
 static void _ime_style_textarea(lv_obj_t *textarea)
 {
-    lv_obj_set_height(textarea, APP_UI_ROW_HEIGHT);
     lv_obj_set_style_bg_color(textarea, lv_color_hex(APP_UI_COLOR_SURFACE), 0);
     lv_obj_set_style_bg_opa(textarea, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(textarea, 1, 0);
@@ -2328,9 +2327,12 @@ lv_obj_t *app_ui_ime_add_textarea(app_ui_ime_t *ime, lv_obj_t *parent,
         return NULL;
     }
     _ime_style_textarea(textarea);
-    lv_textarea_set_one_line(textarea, true);
-    lv_obj_set_width(textarea, LV_PCT(100));
-    lv_obj_set_height(textarea, APP_UI_ROW_HEIGHT);
+    lv_textarea_set_one_line(textarea, !config->multiline);
+    if (!config->multiline)
+    {
+        lv_obj_set_width(textarea, LV_PCT(100));
+        lv_obj_set_height(textarea, APP_UI_ROW_HEIGHT);
+    }
     if (config->max_length > 0U)
     {
         lv_textarea_set_max_length(textarea, config->max_length);
@@ -2367,6 +2369,15 @@ void app_ui_ime_show_for(app_ui_ime_t *ime, lv_obj_t *textarea)
         return;
     }
     _ime_activate(ime, textarea);
+}
+
+bool app_ui_ime_commit(app_ui_ime_t *ime)
+{
+    if (ime == NULL || ime->t9_digit_count == 0U)
+    {
+        return true;
+    }
+    return _ime_commit_candidate_index(ime, 0U);
 }
 
 void app_ui_ime_hide(app_ui_ime_t *ime)

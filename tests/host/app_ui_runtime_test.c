@@ -12,6 +12,7 @@
 #define FAKE_OBJECT_CAPACITY 768U
 #define FAKE_CALLBACK_CAPACITY 8U
 #define FAKE_TEXT_BYTES 128U
+#define FAKE_TEXTAREA_BYTES 2200U
 #define FAKE_TIMER_CAPACITY 16U
 #define FAKE_ANIM_CAPACITY 16U
 
@@ -41,8 +42,9 @@ struct lv_obj_t
     uint32_t user_flags;
     void *user_data;
     char text[FAKE_TEXT_BYTES];
-    char textarea_text[FAKE_TEXT_BYTES];
+    char textarea_text[FAKE_TEXTAREA_BYTES];
     uint32_t max_length;
+    bool one_line;
     uint32_t selected_button;
     const char *const *map;
     lv_obj_t *keyboard_target;
@@ -598,8 +600,8 @@ void lv_textarea_cursor_right(lv_obj_t *textarea)
 
 void lv_textarea_set_one_line(lv_obj_t *textarea, bool one_line)
 {
-    (void)textarea;
-    (void)one_line;
+    assert(textarea != NULL && textarea->textarea);
+    textarea->one_line = one_line;
 }
 
 void lv_textarea_set_max_length(lv_obj_t *textarea, uint32_t length)
@@ -1033,6 +1035,7 @@ static void _test_ime(void)
     };
     lv_obj_t *textarea = app_ui_ime_add_textarea(&ime, field_parent, &config);
     assert(textarea != NULL && ime.binding_count == 1U);
+    assert(textarea->one_line);
     lv_obj_add_state(textarea, LV_STATE_DISABLED);
     _fake_fire(textarea, LV_EVENT_FOCUSED);
     _fake_fire(textarea, LV_EVENT_CLICKED);
@@ -1076,6 +1079,104 @@ static void _test_ime(void)
     assert(_fake_callback_count(page.content, &ime) > 0U);
     assert(_fake_callback_count(textarea, &ime) > 0U);
 
+    /* Public commit commits the first Chinese candidate and keeps the
+     * keyboard open; failure retains the pending composition. */
+    app_ui_ime_show_for(&ime, textarea);
+    _fake_fire(two, LV_EVENT_CLICKED);
+    assert(ime.t9_digit_count == 1U && ime.t9_candidate_count > 0U);
+    char candidate[8];
+    const unsigned char lead = (unsigned char)ime.t9_candidates[0];
+    size_t candidate_bytes = 1U;
+    if ((lead & 0xE0U) == 0xC0U)
+    {
+        candidate_bytes = 2U;
+    }
+    else if ((lead & 0xF0U) == 0xE0U)
+    {
+        candidate_bytes = 3U;
+    }
+    else if ((lead & 0xF8U) == 0xF0U)
+    {
+        candidate_bytes = 4U;
+    }
+    assert(candidate_bytes < sizeof(candidate));
+    memcpy(candidate, ime.t9_candidates, candidate_bytes);
+    candidate[candidate_bytes] = '\0';
+
+    lv_obj_t *active = ime.active_textarea;
+    assert(active == textarea);
+    ime.active_textarea = NULL;
+    assert(!app_ui_ime_commit(&ime));
+    assert(ime.t9_digit_count == 1U && ime.t9_digits[0] == '2');
+    assert(ime.t9_candidate_count > 0U);
+    assert(ime.visible && (ime.host->flags & LV_OBJ_FLAG_HIDDEN) == 0U);
+    assert(strcmp(lv_textarea_get_text(textarea), "") == 0);
+    ime.active_textarea = active;
+
+    assert(app_ui_ime_commit(&ime));
+    assert(ime.t9_digit_count == 0U && ime.t9_candidate_count == 0U);
+    assert(strcmp(lv_textarea_get_text(textarea), candidate) == 0);
+    assert(ime.visible && (ime.host->flags & LV_OBJ_FLAG_HIDDEN) == 0U);
+    assert(app_ui_ime_commit(&ime));
+    assert(strcmp(lv_textarea_get_text(textarea), candidate) == 0);
+
+    /* Hide continues to discard an uncommitted composition. */
+    lv_textarea_set_text(textarea, "");
+    _fake_fire(two, LV_EVENT_CLICKED);
+    assert(ime.t9_digit_count == 1U);
+    app_ui_ime_hide(&ime);
+    assert(ime.t9_digit_count == 0U && !ime.visible);
+    assert(strcmp(lv_textarea_get_text(textarea), "") == 0);
+
+    app_ui_ime_textarea_config_t multiline_config =
+    {
+        .max_bytes = 2048U,
+        .allow_chinese = true,
+        .default_language = APP_UI_IME_LANGUAGE_ZH,
+        .multiline = true,
+    };
+    lv_obj_t *field_multi = app_ui_ime_add_textarea(&ime, field_parent,
+        &multiline_config);
+    assert(field_multi != NULL && ime.binding_count == 2U);
+    assert(!field_multi->one_line);
+    app_ui_ime_show_for(&ime, field_multi);
+    assert(ime.visible && ime.language_zh &&
+           ime.active_textarea == field_multi);
+    _fake_fire(two, LV_EVENT_CLICKED);
+    assert(ime.t9_digit_count == 1U && ime.t9_candidate_count > 0U);
+    assert(app_ui_ime_commit(&ime));
+    assert(ime.t9_digit_count == 0U);
+    assert(strcmp(lv_textarea_get_text(field_multi), candidate) == 0);
+
+    char long_text[2100];
+    memset(long_text, 'a', 2045U);
+    memcpy(long_text + 2045U, "中文", 6U);
+    long_text[2051U] = '\0';
+    app_ui_ime_textarea_config_t cap_config =
+    {
+        .initial_text = long_text,
+        .max_bytes = 2048U,
+        .allow_chinese = true,
+        .default_language = APP_UI_IME_LANGUAGE_ZH,
+        .multiline = true,
+    };
+    lv_obj_t *cap_field = app_ui_ime_add_textarea(&ime, field_parent,
+        &cap_config);
+    assert(cap_field != NULL && ime.binding_count == 3U);
+    assert(!cap_field->one_line);
+    const char *capped = lv_textarea_get_text(cap_field);
+    assert(strlen(capped) == 2048U);
+    assert(memcmp(capped, long_text, 2045U) == 0);
+    assert((unsigned char)capped[2045] == 0xE4U &&
+           (unsigned char)capped[2046] == 0xB8U &&
+           (unsigned char)capped[2047] == 0xADU);
+    assert(capped[2048] == '\0');
+    app_ui_ime_show_for(&ime, cap_field);
+    lv_obj_t *cap_space = _fake_button_for_label(ime.k9_bottom_bar, "空格");
+    _fake_fire(cap_space, LV_EVENT_CLICKED);
+    assert(strlen(lv_textarea_get_text(cap_field)) == 2048U);
+    assert((unsigned char)capped[2047] == 0xADU);
+
     lv_obj_t *host = ime.host;
     lv_obj_t *expanded = ime.candidate_expanded;
     app_ui_ime_destroy(&ime);
@@ -1083,6 +1184,8 @@ static void _test_ime(void)
            ime.binding_count == 0U);
     assert(_fake_callback_count(page.content, &ime) == 0U);
     assert(_fake_callback_count(textarea, &ime) == 0U);
+    assert(_fake_callback_count(field_multi, &ime) == 0U);
+    assert(_fake_callback_count(cap_field, &ime) == 0U);
     assert(!lv_obj_is_valid(host) && !lv_obj_is_valid(expanded));
     app_ui_page_destroy(&page);
 }

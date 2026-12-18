@@ -65,6 +65,7 @@
 #define APP_IMAGE_FILES_ICON                  0x576AU
 #define APP_IMAGE_FLYBIRDS_ICON               0x576BU
 #define APP_IMAGE_MUSIC_ICON                   0x576CU
+#define APP_IMAGE_NOTES_ICON                   0x576DU
 
 /* Home App owns the 0x5770-0x577F segment. The former 40 px card glyphs and
  * the 28 px clock-ring glyph are retired; the quick panel uses the shared app icons. */
@@ -87,6 +88,8 @@
 #define APP_IMAGE_UI_CHEVRON_RIGHT            0x578DU
 #define APP_IMAGE_UI_FOLDER                   0x578EU
 #define APP_IMAGE_UI_FILE                     0x578FU
+#define APP_IMAGE_UI_MORE                     0x5790U
+#define APP_IMAGE_UI_PIN                      0x5791U
 
 /* Music playback and navigation glyphs: 0x57C0-0x57CF reserved for
  * music_app-owned controls. Baked in neutral INK and recolored at runtime. */

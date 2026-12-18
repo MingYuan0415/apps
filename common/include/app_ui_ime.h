@@ -54,6 +54,7 @@ typedef struct app_ui_ime_textarea_config
     bool password; /**< Render the text area in password mode. */
     bool allow_chinese; /**< Allow the bottom-left language key to select pinyin. */
     app_ui_ime_language_t default_language; /**< Language used on first focus. */
+    bool multiline; /**< Allow newlines and leave sizing to the caller. */
 } app_ui_ime_textarea_config_t;
 
 /** @brief One text area-to-IME binding. */
@@ -149,6 +150,18 @@ lv_obj_t *app_ui_ime_add_textarea(app_ui_ime_t *ime, lv_obj_t *parent,
  * @param textarea is a text area previously returned by app_ui_ime_add_textarea.
  */
 void app_ui_ime_show_for(app_ui_ime_t *ime, lv_obj_t *textarea);
+
+/**
+ * @brief Commit any active composition into the active text area.
+ *
+ * A pending composition is committed as its selected candidate. The keyboard
+ * stays visible; on failure the composition is retained.
+ *
+ * @param ime is the page-owned IME.
+ * @return True when committed or when no composition was pending; false when
+ *         the commit failed.
+ */
+bool app_ui_ime_commit(app_ui_ime_t *ime);
 
 /** @brief Hide the keyboard and clear the active text area binding. */
 void app_ui_ime_hide(app_ui_ime_t *ime);

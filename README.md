@@ -44,7 +44,11 @@ drivers directly.
   functional keys remain ordinary key clicks. Showing the keyboard shrinks the
   page content through the existing page Flex layout; the component owns its
   styles because app_theme removes textarea/keyboard from the default theme
-  mask. Call `app_ui_ime_destroy()` before `app_ui_page_destroy()`: it removes
+  mask. A textarea configuration's trailing `multiline` flag keeps the default
+  single-line 60 px field when false and lets the caller size a multi-line
+  field when true. `app_ui_ime_commit()` commits the active composition and
+  returns false without hiding the keyboard when the commit fails. Call
+  `app_ui_ime_destroy()` before `app_ui_page_destroy()`: it removes
   bound textarea and content callbacks before deleting the keyboard host and
   floating candidate grid.
 - `home_app/`: a 60-tick ring sweeps to the current second around the local
@@ -148,6 +152,18 @@ drivers directly.
   With no card the hint points to storage management to remount, and busy
   versus media failure are hinted separately. The device status page treats
   both READY and BUSY as mounted, and BUSY keeps the warning color.
+ - `notes_app/`: notes and to-do list with `root` and `editor` routes. Records
+  are stored one file each through `app_storage` under the injected data root;
+  at most 64 records of 1 to 2048 UTF-8 bytes are retained, each with normalized
+  `TODO`, `DONE` and `PINNED` flags. Pinned records come first, followed by
+  non-pinned incomplete to-dos, plain notes and completed to-dos, newest ID
+  first within each group. Editor text auto-saves after 600 ms of idle input,
+  flushes on page pause, and keeps the page with retry/discard actions when a
+  save fails; empty drafts create no file and clearing an existing record
+  deletes it on leave. The list supports completion toggles, pin/kind changes,
+  confirmed deletion, and confirmed batch cleanup of completed to-dos that
+  continues past partial failures. Corrupt files are counted and preserved.
+  See [`notes_app/README.md`](notes_app/README.md).
 - `diagnostics_app/`: hardware self-test page, opened from the five-tap entry
   on the settings page; the `HIDDEN` flag keeps it out of the normal app
   catalog.

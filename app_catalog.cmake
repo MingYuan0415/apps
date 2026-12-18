@@ -22,6 +22,7 @@ set(MT_APP_CATALOG_IDS
     level
     flybirds
     music
+    notes
     diagnostics
 )
 

@@ -17,4 +17,6 @@ list(APPEND MICROTECH_APP_RESOURCE_RECORDS
     "${CMAKE_CURRENT_LIST_DIR}/assets/ui_standby.svg|ui_standby.png|APP_IMAGE_UI_STANDBY|28|28|SVG"
     "${CMAKE_CURRENT_LIST_DIR}/assets/ui_chevron_right.svg|ui_chevron_right.png|APP_IMAGE_UI_CHEVRON_RIGHT|28|28|SVG"
     "${CMAKE_CURRENT_LIST_DIR}/assets/ui_folder.svg|ui_folder.png|APP_IMAGE_UI_FOLDER|28|28|SVG"
-    "${CMAKE_CURRENT_LIST_DIR}/assets/ui_file.svg|ui_file.png|APP_IMAGE_UI_FILE|28|28|SVG")
+    "${CMAKE_CURRENT_LIST_DIR}/assets/ui_file.svg|ui_file.png|APP_IMAGE_UI_FILE|28|28|SVG"
+    "${CMAKE_CURRENT_LIST_DIR}/assets/ui_more.svg|ui_more.png|APP_IMAGE_UI_MORE|28|28|SVG"
+    "${CMAKE_CURRENT_LIST_DIR}/assets/ui_pin.svg|ui_pin.png|APP_IMAGE_UI_PIN|28|28|SVG")

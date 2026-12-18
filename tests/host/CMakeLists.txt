@@ -562,3 +562,45 @@ target_include_directories(clock_ui_format_test PRIVATE
 
 configure_apps_host_target(clock_ui_format_test)
 add_apps_host_test(clock_ui_format_test clock_ui_format_test)
+
+add_executable(notes_store_test
+    notes_store_test.c
+    ../../notes_app/src/notes_store.c
+    ../../../middleware/components/app_storage/src/app_storage.c
+    ../../../middleware/components/app_storage/tests/host/fakes/freertos_host.c
+)
+
+target_include_directories(notes_store_test PRIVATE
+    include
+    ../../notes_app/src
+    ../../../middleware/components/app_storage/include
+    ../../../middleware/components/app_storage/tests/host/fakes/include
+)
+
+target_compile_definitions(notes_store_test PRIVATE
+    _GNU_SOURCE
+    _DEFAULT_SOURCE
+    _POSIX_C_SOURCE=200809L
+)
+configure_apps_host_target(notes_store_test)
+target_link_libraries(notes_store_test PRIVATE Threads::Threads)
+
+add_apps_host_test(notes_store_test notes_store_test)
+
+add_executable(notes_job_test
+    notes_job_test.c
+    fakes/flybirds_freertos_fake.c
+    ../../notes_app/src/notes_job.c
+)
+
+target_include_directories(notes_job_test PRIVATE
+    include
+    ../../notes_app/src
+    fakes
+    ../../../middleware/components/chore_service/include
+)
+
+target_compile_definitions(notes_job_test PRIVATE _GNU_SOURCE)
+target_link_libraries(notes_job_test PRIVATE Threads::Threads)
+configure_apps_host_target(notes_job_test)
+add_apps_host_test(notes_job_test notes_job_test)

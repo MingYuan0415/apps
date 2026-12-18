@@ -38,6 +38,14 @@ generation 快照；库行直接提交行操作。
 恢复出厂后重载为零。
 - `files_app/`：存储卡分页浏览与详情。文件行按完整名称换行并由内容决定高度；目录点击进入，非根目录的「当前目录详情」支持显式删除空目录。每批 16 项，上一批通过有界重枚举恢复；目录、批次位置和版本化选择在 App 生命周期内保留，从详情返回或屏幕重挂载后恢复。页面使用独立堆缓冲接收结果副本，选择和删除绑定相对路径、挂载代次、内容修订号；读取/翻页期间旧行不可选择。详情展示完整路径、类型、大小与实际修改时间，删除二次确认且不递归；忙、过期、目录非空、权限、路径超限和介质故障分开提示。
   新列表请求立即使已显示批次失效，旧行由 poll timer 在点击回调结束后清除；提交拒绝和异步失败也不保留旧目录内容。无卡提示前往存储管理重新挂载，忙碌与介质故障分别提示。设备状态页将 READY/BUSY 均视为已挂载，BUSY 保持警示色。
+- `notes_app/`：备忘录与待办清单，含 `root` 与 `editor` 两页。每条记录经
+  `app_storage` 独立存于注入的数据根目录；内存最多保留 64 条 1 至 2048 字节
+  UTF-8 记录，flags 规范化为 `TODO`、`DONE`、`PINNED`。排序为置顶优先，其后
+  依次是未置顶的未完成待办、普通笔记、已完成待办，同组内较新 ID 在前。编辑文本
+  在 600 ms 空闲后自动保存，页面 PAUSE 时同步冲刷，保存失败保留页面并提供重试/
+  放弃；空草稿不建文件，清空已有记录在离开时删除文件。列表支持完成切换、置顶
+  与类型转换、确认删除，以及确认后成批清理已完成待办且单条失败继续处理。损坏
+  文件只计数并保留。详见 [`notes_app/README_ZH.md`](notes_app/README_ZH.md)。
 - `diagnostics_app/`：硬件自检页，由设置页五次点击入口打开，`HIDDEN` 标志使其不出现在普通应用目录。
 - `settings_app/`：首页固定一屏，点击亮度或音量读数进入「显示与电源」或「声音」。中间四行分别显示 Wi-Fi、蓝牙、电量和 SD 卡状态，底部提供「关于与维护」和已安装的「连接向导」。设备状态页也可进入存储管理和时间设置；时间页显示校时来源，可直接前往 Wi-Fi 联网校时。
   提供自动熄屏和设备支持的待机延迟选项、电源详情、连接管理、运行时固件信息、独立存储页（挂载状态、总量/剩余量、当前操作、重新挂载、刷新容量、安全卸载、二次确认的格式化与格式化恢复，占用时提示并拒绝破坏性操作）及恢复出厂设置确认页。
@@ -115,7 +123,7 @@ Setup 连接成功时使用共享的勾选图标。页头动作
 `app_ui_page_create_home()` 没有独立 content 层（root == content），因此下拉刷新忽略该
 页面，attach 后状态保持清零且未挂载。控制中心顶部 52 px 下拉仍归控制中心。
 
-IME 必须在 `app_ui_page_destroy()` 之前调用 `app_ui_ime_destroy()`：它先从绑定的
+文本框配置末尾的 `multiline` 字段为 false 时保持默认单行 60 px 输入框，为 true 时由调用方设置多行尺寸。`app_ui_ime_commit()` 提交当前候选组合，提交失败时返回 false 且不收起键盘。IME 必须在 `app_ui_page_destroy()` 之前调用 `app_ui_ime_destroy()`：它先从绑定的
 textarea 与页面内容移除回调，再删除键盘宿主和浮动候选网格。
 
 每个应用以普通 `const` Page definition 描述 typed ops 及私有内存大小，并在 App 私有 route 表中显式绑定 `page_id`、definition 和 route `user_data`。App descriptor（`APP_MANAGER_APP_EXPORT`、其 `APP_MANAGER_APP_EXPORT_META` 变体，以及 App 还需要控制中心卡片时使用的 `APP_MANAGER_APP_EXPORT_META_CARD`）进入 `.app_manager_apps` 链接段；`apps` 组件使用 `WHOLE_ARCHIVE`，App Manager 的链接脚本负责保留和发现该段。控制卡片 provider 归 App 所有：它只在控制中心传入的宿主下挂载，以服务快照实现 `is_active`，并在 `unmount` 中释放全部卡片状态。音乐、时钟与录音应用分别用它提供实时播放、计时与录音卡片，卡片视觉内容和控件仍由所属 App 独立控制。新增应用时应在独立目录中实现生命周期 ops，在 `app_catalog.cmake` 增加一项，并在该 App 的 `app.cmake` 中声明源文件、include、依赖服务与硬件 capability；当前产品清单决定该 App 是否参与编译、链接和资源打包。不要使用递归 glob；`tests/docs/test_app_registration.py` 会校验每条源文件都在 catalog 中，且消费方使用统一的产品展开。
