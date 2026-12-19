@@ -172,6 +172,11 @@ static void _settings_root_render(settings_root_state_t *state)
             bt = "切换失败";
             bt_status = APP_UI_STATUS_ERROR;
         }
+        else if (bluetooth.revoke_pending)
+        {
+            bt = "解绑中";
+            bt_status = APP_UI_STATUS_ACCENT;
+        }
         else if (!bluetooth.enabled)
         {
             bt = "已关闭";

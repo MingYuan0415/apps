@@ -31,6 +31,7 @@ typedef struct settings_bluetooth_state
     event_bus_sub_handle_t subscription;
     device_link_confirmation_token_t token;
     uint64_t rendered_generation;
+    bool unbind_requested;
 } settings_bluetooth_state_t;
 
 _Static_assert(sizeof(settings_bluetooth_state_t) <=
@@ -66,6 +67,10 @@ static const char *_bluetooth_status_text(
     {
         return "切换失败";
     }
+    if (status->revoke_pending)
+    {
+        return "解绑中";
+    }
     if (!status->enabled)
     {
         return "已关闭";
@@ -73,6 +78,10 @@ static const char *_bluetooth_status_text(
     if (status->bound)
     {
         return "已绑定";
+    }
+    if (status->binding_unknown)
+    {
+        return "待确认";
     }
     if (status->active)
     {
@@ -84,6 +93,18 @@ static const char *_bluetooth_status_text(
 static void _bluetooth_render(settings_bluetooth_state_t *state,
                               const device_link_service_status_t *status)
 {
+    const device_link_service_status_t unavailable = {0};
+    if (!status->available)
+    {
+        status = &unavailable;
+        memset(&state->window, 0, sizeof(state->window));
+        state->unbind_requested = false;
+        if (state->confirm_sheet != NULL)
+        {
+            app_ui_sheet_dismiss(state->confirm_sheet);
+            state->confirm_sheet = NULL;
+        }
+    }
     const char *progress = apps_pair_window_observe(&state->window, status);
     const bool toggle_locked = !status->available || status->transitioning;
     const bool target = status->transitioning ?
@@ -122,7 +143,11 @@ static void _bluetooth_render(settings_bluetooth_state_t *state,
     {
         status_kind = APP_UI_STATUS_ERROR;
     }
-    else if (status->bound)
+    else if (status->revoke_pending)
+    {
+        status_kind = APP_UI_STATUS_ACCENT;
+    }
+    else if (status->bound && status->enabled)
     {
         status_kind = APP_UI_STATUS_SUCCESS;
     }
@@ -134,7 +159,7 @@ static void _bluetooth_render(settings_bluetooth_state_t *state,
 
     const bool confirmation = status->pending_confirmation &&
                               status->confirmation_token != 0U;
-    const bool pairing = status->active && status->enabled;
+    const bool pairing = status->active && status->enabled && status->window_remaining_ms > 0U;
 
     lv_label_set_text(state->instruction, confirmation ? "核对手机上的数字后确认" : "在手机上选择此设备");
     if (confirmation)
@@ -184,9 +209,12 @@ static void _bluetooth_render(settings_bluetooth_state_t *state,
         {
             app_ui_set_status_text(state->detail_label,
                                    !status->available ? "蓝牙不可用" :
+                                   status->revoke_pending ? (status->enabled ?
+                                           "正在解除绑定" : "开启蓝牙完成解绑") :
+                                   status->binding_unknown ? "开启蓝牙查看绑定状态" :
                                    status->client_connected ? "手机已连接" :
                                    !status->bound ? "尚无配对" :
-                                   status->enabled ? "手机可随时连接" : "已暂停连接",
+                                   status->enabled ? "手机可随时连接" : "已绑定，已暂停连接",
                                    APP_UI_STATUS_NEUTRAL);
             lv_obj_set_hidden(state->ring_row, true);
         }
@@ -194,10 +222,33 @@ static void _bluetooth_render(settings_bluetooth_state_t *state,
 
     lv_obj_set_hidden(state->pair_panel, !(pairing || confirmation));
     lv_obj_set_hidden(state->switch_group, confirmation || pairing);
-    lv_obj_set_hidden(state->action_group, confirmation || pairing || status->bound);
+    lv_obj_set_hidden(state->action_group, !status->available || confirmation || pairing || status->bound ||
+                      status->revoke_pending || status->binding_unknown);
     lv_obj_set_hidden(state->danger_group, confirmation || pairing || !status->bound);
+    if (!status->available || status->revoke_pending || status->transitioning)
+    {
+        lv_obj_add_state(state->unbind_action, LV_STATE_DISABLED);
+    }
+    else
+    {
+        lv_obj_remove_state(state->unbind_action, LV_STATE_DISABLED);
+    }
+    const bool failed = status->revoke_error != ESP_OK;
+    const bool completed = state->unbind_requested && !status->revoke_pending &&
+                           !status->bound && !status->binding_unknown;
+    lv_obj_set_hidden(state->unbind_status, !(failed || completed) || confirmation || pairing);
+    if (failed || completed)
+    {
+        app_ui_set_status_text(state->unbind_status,
+                               failed ? (status->revoke_pending ? "解绑未完成，请重启" : "解绑失败，请重试") :
+                               "已解除绑定", failed ? APP_UI_STATUS_ERROR : APP_UI_STATUS_SUCCESS);
+    }
+    if (!status->revoke_pending && status->bound)
+    {
+        state->unbind_requested = false;
+    }
 
-    if (progress != NULL && !confirmation)
+    if (progress != NULL && !confirmation && !status->revoke_pending)
     {
         app_ui_set_status_text(state->detail_label, progress,
                                state->window.phase == APPS_PAIR_FAILED ? APP_UI_STATUS_ERROR : APP_UI_STATUS_ACCENT);
@@ -219,8 +270,12 @@ static void _bluetooth_refresh(settings_bluetooth_state_t *state)
     if (device_link_service_get_status(&status) == ESP_OK)
     {
         state->rendered_generation = status.generation;
-        _bluetooth_render(state, &status);
     }
+    else
+    {
+        memset(&status, 0, sizeof(status));
+    }
+    _bluetooth_render(state, &status);
 }
 
 static void _bluetooth_timer(lv_timer_t *timer)
@@ -278,6 +333,7 @@ static void _bluetooth_enable_event(lv_event_t *event)
 static void _bluetooth_pair_event(lv_event_t *event)
 {
     settings_bluetooth_state_t *state = lv_event_get_user_data(event);
+    state->unbind_requested = false;
     apps_pair_window_begin(&state->window);
     _bluetooth_refresh(state);
 }
@@ -317,7 +373,8 @@ static void _bluetooth_unbind_event(lv_event_t *event)
 {
     settings_bluetooth_state_t *state = lv_event_get_user_data(event);
     device_link_service_status_t status;
-    if (device_link_service_get_status(&status) != ESP_OK || !status.bound)
+    if (device_link_service_get_status(&status) != ESP_OK || !status.bound ||
+            status.revoke_pending || status.transitioning)
     {
         return;
     }
@@ -360,11 +417,11 @@ static void _bluetooth_unbind_confirm(lv_event_t *event)
         return;
     }
     const esp_err_t result = device_link_service_revoke_binding();
-    lv_obj_set_hidden(state->unbind_status, false);
-    app_ui_set_status_text(state->unbind_status,
-                           result == ESP_OK ? "已解除绑定" : "解绑失败",
-                           result == ESP_OK ? APP_UI_STATUS_SUCCESS :
-                           APP_UI_STATUS_ERROR);
+    state->unbind_requested = result == ESP_OK;
+    if (result != ESP_OK)
+    {
+        app_ui_toast_show(state->page.root, "解绑失败，请重试");
+    }
     app_ui_sheet_dismiss(state->confirm_sheet);
     state->confirm_sheet = NULL;
     _bluetooth_refresh(state);

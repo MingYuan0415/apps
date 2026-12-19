@@ -46,7 +46,7 @@ static inline void apps_pair_window_begin(apps_pair_window_t *window)
     device_link_service_status_t status;
     window->requested_at = 0U;
     if (device_link_service_get_status(&status) != ESP_OK || !status.available ||
-            status.bound || status.active)
+            status.bound || status.active || status.revoke_pending)
     {
         window->phase = APPS_PAIR_FAILED;
         return;
@@ -74,7 +74,8 @@ static inline const char *apps_pair_window_observe(apps_pair_window_t *window,
             return "正在开启蓝牙";
         }
         if (!status->available || !status->enabled || !status->desired_enabled ||
-                status->policy_error != ESP_OK || status->bound ||
+                status->policy_error != ESP_OK || status->bound || status->binding_unknown ||
+                status->revoke_pending ||
                 device_link_service_open_window() != ESP_OK)
         {
             window->phase = APPS_PAIR_FAILED;

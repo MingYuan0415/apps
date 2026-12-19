@@ -153,7 +153,7 @@ static void _phone_refresh(setup_phone_t *state)
         state->submitted = 0U;
     }
     state->token = 0U;
-    if (!available || !link.bound || !link.enabled || link.policy_error != ESP_OK ||
+    if (!available || !link.bound || link.revoke_pending || !link.enabled || link.policy_error != ESP_OK ||
             link.state == DEVICE_LINK_SERVICE_STATE_ERROR)
     {
         state->retry_ssid[0] = '\0';
@@ -167,6 +167,14 @@ static void _phone_refresh(setup_phone_t *state)
         return;
     }
     state->generation = link.generation;
+    if (link.revoke_pending)
+    {
+        _phone_hold(state, 0U);
+        _phone_show(state, "MT", link.revoke_error != ESP_OK ? "解绑未完成，请重启" :
+                    link.enabled ? "正在解除绑定" : "开启蓝牙完成解绑", "",
+                    !link.enabled && !link.transitioning ? "开启蓝牙" : NULL);
+        return;
+    }
     const char *progress = apps_pair_window_observe(&state->window, &link);
     const bool pairing = state->window.phase == APPS_PAIR_OPEN && link.active && !link.bound;
     _phone_hold(state, pairing ? link.window_remaining_ms : 0U);
@@ -214,7 +222,7 @@ static void _phone_refresh(setup_phone_t *state)
 static void _phone_begin(setup_phone_t *state)
 {
     device_link_service_status_t link;
-    if (device_link_service_get_status(&link) == ESP_OK && link.bound)
+    if (device_link_service_get_status(&link) == ESP_OK && (link.bound || link.revoke_pending))
     {
         if (!link.enabled || !link.desired_enabled || link.policy_error != ESP_OK)
         {

@@ -83,14 +83,16 @@ static void _diagnostics_render(diagnostics_page_state_t *state)
                          "Wi-Fi：不可用");
     }
     device_link_service_status_t bluetooth;
-    if (device_link_service_get_status(&bluetooth) == ESP_OK)
+    if (device_link_service_get_status(&bluetooth) == ESP_OK && bluetooth.available)
     {
+        const bool pending = bluetooth.revoke_pending || bluetooth.active;
         _diagnostics_set(&state->rows[5],
-                         bluetooth.bound ? APP_UI_COLOR_RAIN :
-                         (bluetooth.active ? APP_UI_COLOR_SUN :
-                          APP_UI_COLOR_MUTED),
+                         pending ? APP_UI_COLOR_SUN :
+                         bluetooth.bound ? APP_UI_COLOR_RAIN : APP_UI_COLOR_MUTED,
+                         bluetooth.revoke_pending ? "蓝牙：解绑中" :
+                         bluetooth.binding_unknown ? "蓝牙：待确认" :
                          bluetooth.bound ? "蓝牙：已绑定" :
-                         (bluetooth.active ? "蓝牙：绑定窗口" : "蓝牙：未绑定"));
+                         bluetooth.active ? "蓝牙：绑定窗口" : "蓝牙：未绑定");
     }
     else
     {
