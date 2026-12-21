@@ -11,6 +11,7 @@ set(MT_APP_SOURCES
     src/settings_factory_reset_page.c
     src/settings_storage_page.c
     src/settings_sound_page.c
+    src/settings_keys_page.c
 )
 set(MT_APP_INCLUDE_DIRS src)
 set(MT_APP_PRIVATE_REQUIRES

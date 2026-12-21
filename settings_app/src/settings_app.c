@@ -5,8 +5,8 @@
 #include "app_wifi_credentials.h"
 #include "app_wifi_settle.h"
 #include "audio_service.h"
-#include "file_service.h"
 #include "settings_factory_reset_page.h"
+#include "settings_keys_page.h"
 
 #include "esp_app_desc.h"
 #include "event_bus.h"
@@ -29,7 +29,6 @@ typedef struct settings_root_state
     lv_obj_t *wifi;
     lv_obj_t *bluetooth;
     lv_obj_t *device;
-    lv_obj_t *storage;
     lv_timer_t *refresh_timer;
 } settings_root_state_t;
 
@@ -198,15 +197,6 @@ static void _settings_root_render(settings_root_state_t *state)
     }
     _settings_root_status(state->bluetooth, bt, bt_status);
 
-    file_service_snapshot_t files;
-    const char *storage = "SD 未知";
-    if (file_service_get_snapshot(&files) == ESP_OK)
-    {
-        storage = files.volume == FILE_SERVICE_VOLUME_READY ? "SD 已挂载" :
-                  (files.volume == FILE_SERVICE_VOLUME_BUSY ? "SD 使用中" : "SD 未挂载");
-    }
-    app_ui_label_set_text_if(state->storage, storage);
-
     power_service_snapshot_t power;
     if (power_service_get_snapshot(&power) == ESP_OK && power.valid &&
             power.info.battery_percent >= 0)
@@ -230,6 +220,7 @@ static void _settings_root_mount(const app_manager_page_context_t *context)
 {
     settings_root_state_t *state = context->state;
     memset(state, 0, sizeof(*state));
+    settings_keys_reset_selection();
     app_ui_page_create(&state->page, "系统设置", true);
     lv_obj_t *root = state->page.content;
     lv_obj_set_scroll_dir(root, LV_DIR_NONE);
@@ -251,10 +242,10 @@ static void _settings_root_mount(const app_manager_page_context_t *context)
                                        "Wi-Fi", SETTINGS_PAGE_WIFI);
     state->bluetooth = settings_ui_add_link(group, APP_IMAGE_UI_BLUETOOTH, LV_SYMBOL_BLUETOOTH,
                                             "蓝牙", SETTINGS_PAGE_BLUETOOTH);
+    (void)settings_ui_add_link(group, 0, LV_SYMBOL_KEYBOARD,
+                               "按键设置", SETTINGS_PAGE_KEYS);
     state->device = settings_ui_add_link(group, APP_IMAGE_UI_POWER, LV_SYMBOL_POWER,
                                          "设备状态", SETTINGS_PAGE_DEVICE);
-    state->storage = settings_ui_add_link(group, APP_IMAGE_UI_FOLDER, LV_SYMBOL_SD_CARD,
-                                          "存储管理", SETTINGS_PAGE_STORAGE);
 
     lv_obj_t *footer = app_ui_button_row_create(root, APP_UI_CHIP_HEIGHT);
     lv_obj_set_style_pad_column(footer, APP_UI_GAP_TIGHT, 0);
@@ -573,6 +564,16 @@ static const app_manager_page_route_t s_settings_routes[] =
     {
         .page_id = SETTINGS_PAGE_SOUND,
         .definition = &settings_sound_page_definition,
+        .user_data = NULL,
+    },
+    {
+        .page_id = SETTINGS_PAGE_KEYS,
+        .definition = &settings_keys_page_definition,
+        .user_data = NULL,
+    },
+    {
+        .page_id = SETTINGS_PAGE_KEYS_PICKER,
+        .definition = &settings_keys_picker_page_definition,
         .user_data = NULL,
     },
 };

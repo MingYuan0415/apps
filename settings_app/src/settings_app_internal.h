@@ -26,6 +26,8 @@
 #define SETTINGS_PAGE_FACTORY_RESET "factory-reset"
 #define SETTINGS_PAGE_TIME          "time"
 #define SETTINGS_PAGE_STORAGE       "storage"
+#define SETTINGS_PAGE_KEYS          "keys"
+#define SETTINGS_PAGE_KEYS_PICKER   "keys-picker"
 #define SETTINGS_PAGE_SOUND         APP_MANAGER_ID_SETTINGS_SOUND
 
 extern const app_manager_page_definition_t settings_root_page_definition;
