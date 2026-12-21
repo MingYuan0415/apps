@@ -167,10 +167,6 @@ static void _weather_root_create_summary(weather_root_state_t *state, lv_obj_t *
 static void _weather_root_style_card_pressed(lv_obj_t *card,
         const weather_palette_t *palette)
 {
-    if (card == NULL || palette == NULL)
-    {
-        return;
-    }
     lv_obj_set_style_bg_color(card, lv_color_hex(palette->panel_pressed),
                               LV_STATE_PRESSED);
     lv_obj_set_style_bg_opa(card, LV_OPA_COVER, LV_STATE_PRESSED);
@@ -178,10 +174,6 @@ static void _weather_root_style_card_pressed(lv_obj_t *card,
 
 static void _weather_root_style_card(lv_obj_t *card, const weather_palette_t *palette)
 {
-    if (card == NULL || palette == NULL)
-    {
-        return;
-    }
     lv_obj_set_style_radius(card, APP_UI_RADIUS_CARD, 0);
     lv_obj_set_style_bg_color(card, lv_color_hex(palette->scrim), 0);
     lv_obj_set_style_bg_opa(card, WEATHER_SKY_CARD_OPA, 0);

@@ -226,13 +226,9 @@ static size_t _fitting_end(const char *text, size_t length, size_t start,
     {
         return fitted;
     }
-    if (cursor > start)
-    {
-        /* One unbreakable run (a long Latin word): overflow it rather than
-         * emit an empty line. */
-        return cursor;
-    }
-    return start + _cluster_bytes(text, start);
+    /* One unbreakable run (a long Latin word): overflow it rather than
+     * emit an empty line. */
+    return cursor;
 }
 
 /** @brief Apply the two kinsoku rules to a candidate break at `end`. */
@@ -280,10 +276,6 @@ size_t app_ui_wrap_prose(char *out, size_t out_size, const char *text,
                                   max_width);
 
         end = _pull_back(text, start, end, length);
-        if (end <= start)
-        {
-            end = start + _cluster_bytes(text, start);
-        }
         /* Reserve the terminator for the final segment and one extra byte for
          * the break that precedes a following segment. Reserving two bytes on
          * the final segment would reject a buffer that holds the text exactly. */

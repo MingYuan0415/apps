@@ -74,8 +74,7 @@ static uint16_t _home_shortcut_order(const app_manager_app_desc_t *app)
 
 static bool _home_shortcut_eligible(const app_manager_app_desc_t *app)
 {
-    if (app == NULL || app->id == NULL ||
-            (app->flags & APP_MANAGER_APP_FLAG_HIDDEN) != 0U)
+    if ((app->flags & APP_MANAGER_APP_FLAG_HIDDEN) != 0U)
     {
         return false;
     }

@@ -80,10 +80,6 @@ static void _flybirds_audio_task(void *argument)
                                      s_pcm + offset * FLYBIRDS_SYNTH_CHANNELS,
                                      FLYBIRDS_AUDIO_BLOCK_FRAMES - offset,
                                      &written);
-        if (written > FLYBIRDS_AUDIO_BLOCK_FRAMES - offset)
-        {
-            written = FLYBIRDS_AUDIO_BLOCK_FRAMES - offset;
-        }
 
         if (result == ESP_OK)
         {

@@ -200,8 +200,7 @@ static uint32_t _weather_background_dither_channel(uint32_t value,
     const uint32_t levels = (1U << bits) - 1U;
     const uint32_t numerator = value * levels * 32U +
                                255U * (2U * threshold + 1U);
-    const uint32_t quantized = numerator / (255U * 32U);
-    return quantized > levels ? levels : quantized;
+    return numerator / (255U * 32U);
 }
 
 static bool _weather_background_update_sky(weather_background_t *background, uint32_t tile_width)
@@ -378,10 +377,6 @@ static void _weather_background_draw_streak(lv_layer_t *layer,
         const lv_area_t *origin, unsigned index, int32_t width,
         int32_t height, uint32_t color, lv_opa_t opacity)
 {
-    if (index >= WEATHER_BACKGROUND_PARTICLE_COUNT)
-    {
-        return;
-    }
     _weather_background_draw_rect(layer, origin, s_particle_x[index],
                                   s_particle_y[index], width, height,
                                   width / 2, color, opacity);
@@ -391,10 +386,6 @@ static void _weather_background_draw_dot(lv_layer_t *layer,
         const lv_area_t *origin, unsigned index, int32_t size,
         uint32_t color, lv_opa_t opacity)
 {
-    if (index >= WEATHER_BACKGROUND_PARTICLE_COUNT)
-    {
-        return;
-    }
     _weather_background_draw_rect(layer, origin, s_particle_x[index],
                                   s_particle_y[index], size, size,
                                   LV_RADIUS_CIRCLE, color, opacity);

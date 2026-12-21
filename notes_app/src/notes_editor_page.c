@@ -186,11 +186,7 @@ static bool _notes_editor_text_blank(const lv_obj_t *textarea)
 static void _notes_editor_enter_load_failure(notes_editor_state_t *state,
         esp_err_t error)
 {
-    if (state == NULL)
-    {
-        return;
-    }
-    state->last_error = error != ESP_OK ? error : ESP_FAIL;
+    state->last_error = error;
     state->load_failed = true;
     state->id = state->load_request.note_id;
     state->flags = 0U;
@@ -530,7 +526,7 @@ static esp_err_t _notes_editor_leave(notes_editor_state_t *state,
     {
         _notes_editor_set_status(state, "加载失败", APP_UI_STATUS_ERROR);
         _notes_editor_show_failure(state, NOTES_EDITOR_FAILURE_LOAD);
-        return state->last_error != ESP_OK ? state->last_error : ESP_FAIL;
+        return state->last_error;
     }
     if (state->job_active)
     {
@@ -671,7 +667,7 @@ static void _notes_editor_text_event(lv_event_t *event)
 
 static void _notes_editor_insert_newline(notes_editor_state_t *state)
 {
-    if (state == NULL || !state->mounted || state->textarea == NULL ||
+    if (!state->mounted || state->textarea == NULL ||
             state->load_failed || state->load_pending ||
             lv_obj_has_state(state->textarea, LV_STATE_DISABLED))
     {

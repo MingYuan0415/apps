@@ -25,10 +25,6 @@ typedef struct home_shortcut_blob
 
 static bool _home_app_id_valid(const char *app_id)
 {
-    if (app_id == NULL)
-    {
-        return false;
-    }
     for (size_t index = 0U; index < APP_MANAGER_ID_BYTES; ++index)
     {
         if (app_id[index] == '\0')

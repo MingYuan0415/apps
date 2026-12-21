@@ -6,7 +6,6 @@
 #include <string.h>
 
 #define CLOCK_DURATION_HOURS 12U
-#define CLOCK_DURATION_MAX_MINUTES 779U
 
 static const uint32_t k_presets[4] = {5U, 10U, 25U, 45U};
 static const char *const k_preset_text[4] = {"5 分", "10 分", "25 分",
@@ -94,9 +93,7 @@ static void _duration_render_summary(clock_duration_state_t *state)
     else
     {
         (void)snprintf(text, sizeof(text), "共 %u 分钟", (unsigned)total);
-        lv_label_set_text(state->hint_label,
-                          total > CLOCK_DURATION_MAX_MINUTES ?
-                          "将按 12 小时 59 分截取" : "旋转滚轮，或选一个常用时长");
+        lv_label_set_text(state->hint_label, "旋转滚轮，或选一个常用时长");
     }
     lv_label_set_text(state->summary_label, text);
     for (size_t index = 0U; index < 4U; ++index)
@@ -141,10 +138,6 @@ static void _duration_confirm_event(lv_event_t *event)
     if (total == 0U)
     {
         total = 1U;
-    }
-    if (total > CLOCK_DURATION_MAX_MINUTES)
-    {
-        total = CLOCK_DURATION_MAX_MINUTES;
     }
     /* Confirming a duration always returns to an idle countdown so a finished
      * session cannot keep showing the old duration under a new preset. */

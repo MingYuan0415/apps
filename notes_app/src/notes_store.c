@@ -215,11 +215,6 @@ static esp_err_t _notes_used_add(uint32_t id)
     {
         const size_t capacity = s_used_capacity == 0U ?
                                 8U : s_used_capacity * 2U;
-        if (capacity < s_used_capacity ||
-                capacity > SIZE_MAX / sizeof(uint32_t))
-        {
-            return ESP_ERR_NO_MEM;
-        }
         uint32_t *resized = realloc(s_used_ids,
                                     capacity * sizeof(uint32_t));
         if (resized == NULL)
@@ -316,8 +311,7 @@ static esp_err_t _notes_flags_validate(uint8_t flags)
 static esp_err_t _notes_record_decode(const uint8_t *payload, size_t payload_len,
                                       uint32_t id, notes_record_t **record_out)
 {
-    if (payload == NULL || payload_len < NOTES_PAYLOAD_HEADER_BYTES ||
-            payload[0] != 1U ||
+    if (payload[0] != 1U ||
             (payload[1] & (uint8_t)~NOTES_KNOWN_FLAGS) != 0U)
     {
         return ESP_ERR_INVALID_ARG;
@@ -483,7 +477,7 @@ esp_err_t notes_store_init_ex(notes_store_cancel_fn_t cancelled,
                                   (result != ESP_OK ? result : s_load_error);
         _notes_store_clear_memory();
         s_load_error = ESP_OK;
-        return failure != ESP_OK ? failure : ESP_ERR_INVALID_STATE;
+        return failure;
     }
     s_load_error = ESP_OK;
     atomic_store_explicit(&s_initialized, true, memory_order_release);
@@ -686,10 +680,7 @@ esp_err_t notes_store_delete(uint32_t id)
     s_records[index] = s_records[s_count - 1U];
     s_records[--s_count] = NULL;
     _notes_used_remove(id);
-    if (s_total_valid > 0U)
-    {
-        --s_total_valid;
-    }
+    --s_total_valid;
     return ESP_OK;
 }
 

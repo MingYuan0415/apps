@@ -256,10 +256,6 @@ esp_err_t notes_job_wait(notes_job_result_t *result)
     const SemaphoreHandle_t semaphore = s_job.done_semaphore;
     while (!atomic_load_explicit(&s_job.done, memory_order_acquire))
     {
-        if (semaphore == NULL)
-        {
-            break;
-        }
         (void)xSemaphoreTake(semaphore, portMAX_DELAY);
     }
     return notes_job_poll(result);

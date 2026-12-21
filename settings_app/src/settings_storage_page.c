@@ -81,10 +81,6 @@ static void _storage_set_status(settings_storage_state_t *state,
 
 static void _storage_button_enabled(lv_obj_t *button, bool enabled)
 {
-    if (button == NULL)
-    {
-        return;
-    }
     if (enabled)
     {
         lv_obj_remove_state(button, LV_STATE_DISABLED);

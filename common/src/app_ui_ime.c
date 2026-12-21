@@ -378,10 +378,6 @@ static void _ime_english_maps_install(lv_obj_t *keyboard)
 
 static void _ime_action_key_apply(lv_obj_t *button, bool enter_newline)
 {
-    if (button == NULL)
-    {
-        return;
-    }
     lv_obj_t *label = lv_obj_get_child(button, 0);
     if (label == NULL)
     {
@@ -972,12 +968,8 @@ static void _ime_refresh_rail(app_ui_ime_t *ime)
     const bool pinyin_mode = ime->t9_digit_count > 0U &&
                              ime->t9_alternative_count > 1U;
     const size_t page_size = ime->t9_alternative_count <= 4U ? 4U : 3U;
-    size_t page_count = pinyin_mode ?
-                        (ime->t9_alternative_count + page_size - 1U) / page_size : 1U;
-    if (page_count == 0U)
-    {
-        page_count = 1U;
-    }
+    const size_t page_count = pinyin_mode ?
+                              (ime->t9_alternative_count + page_size - 1U) / page_size : 1U;
     if (ime->t9_rail_page >= page_count)
     {
         ime->t9_rail_page = 0U;
@@ -1086,11 +1078,8 @@ static void _ime_refresh_expanded(app_ui_ime_t *ime)
     }
     const size_t page_size = APP_UI_IME_CANDIDATE_ROWS *
                              APP_UI_IME_CANDIDATE_COLUMNS;
-    size_t page_count = (ime->t9_candidate_count + page_size - 1U) / page_size;
-    if (page_count == 0U)
-    {
-        page_count = 1U;
-    }
+    const size_t page_count = (ime->t9_candidate_count + page_size - 1U) /
+                              page_size;
     if (ime->t9_expanded_page >= page_count)
     {
         ime->t9_expanded_page = page_count - 1U;
