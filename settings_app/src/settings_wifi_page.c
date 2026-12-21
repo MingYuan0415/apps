@@ -25,7 +25,9 @@ typedef struct settings_wifi_state
     lv_obj_t *online_switch;
     lv_obj_t *status_value;
     lv_obj_t *attempt_name;
+    lv_obj_t *attempt_name_row;
     lv_obj_t *attempt_progress;
+    lv_obj_t *attempt_progress_row;
     lv_obj_t *notice;
     lv_obj_t *current;
     lv_obj_t *nearby;
@@ -469,8 +471,8 @@ static void _wifi_render_status(settings_wifi_state_t *state,
                           status->attempt_index < state->profiles.count;
     const bool connecting = status->state == CONNECTIVITY_MANAGER_STATE_CONNECTING ||
                             status->state == CONNECTIVITY_MANAGER_STATE_WAITING_IP;
-    lv_obj_set_hidden(lv_obj_get_parent(state->attempt_name), !sweeping && !connecting);
-    lv_obj_set_hidden(lv_obj_get_parent(state->attempt_progress), !sweeping);
+    lv_obj_set_hidden(state->attempt_name_row, !sweeping && !connecting);
+    lv_obj_set_hidden(state->attempt_progress_row, !sweeping);
     app_ui_label_set_text_if(state->attempt_name, sweeping || connecting ? status->attempt_ssid : "");
     if (sweeping)
     {
@@ -711,7 +713,9 @@ static void _wifi_mount(const app_manager_page_context_t *context)
     app_ui_group_add_switch(info, "Wi-Fi 开关", NULL, _wifi_power, state, &state->online_switch);
     app_ui_group_add_value(info, "状态", "读取中", &state->status_value);
     state->attempt_name = settings_ui_add_detail(info, "正在尝试", "");
+    state->attempt_name_row = lv_obj_get_parent(lv_obj_get_parent(state->attempt_name));
     state->attempt_progress = settings_ui_add_detail(info, "尝试进度", "");
+    state->attempt_progress_row = lv_obj_get_parent(lv_obj_get_parent(state->attempt_progress));
     state->notice = app_ui_add_body_label(content, "");
     lv_obj_set_hidden(state->notice, true);
     state->current = _wifi_column(content);
