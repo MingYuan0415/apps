@@ -24,7 +24,7 @@ static uint32_t *s_used_ids;
 static size_t s_used_count;
 static size_t s_used_capacity;
 static esp_err_t s_load_error;
-static atomic_bool s_initialized = ATOMIC_VAR_INIT(false);
+static atomic_bool s_initialized = false;
 
 static uint8_t _notes_normalize_flags(uint8_t flags)
 {
