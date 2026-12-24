@@ -100,6 +100,7 @@ static uint32_t s_storage_generation;
 static file_service_target_t s_delete_target;
 static unsigned s_delete_requests;
 static file_service_error_reason_t s_delete_reason;
+static bool s_reject_delete;
 
 static bool _fake_auto_complete = true;
 /* Scripted answer installed by a listing request; session_open clears the
@@ -231,6 +232,11 @@ esp_err_t file_service_session_delete(uint32_t session, const file_service_targe
 {
     ++s_delete_requests;
     s_delete_target = *target;
+    if (s_reject_delete)
+    {
+        result->reason = s_delete_reason;
+        return ESP_FAIL;
+    }
     esp_err_t accepted = _fake_submit(session, result,
                                       s_delete_reason == FILE_SERVICE_ERROR_NONE ?
                                       FILE_SERVICE_RESULT_DONE : FILE_SERVICE_RESULT_FAILED,
@@ -399,6 +405,24 @@ static lv_obj_t *_test_find_button_for_label(const char *text)
         }
     }
     return NULL;
+}
+
+static void _test_assert_sheet_identity(const char *title, const char *identity)
+{
+    lv_obj_t *heading = _test_find_live_label(title);
+    assert(heading != NULL);
+    /* The same name can also be visible in the covered detail page. */
+    for (size_t index = 0U; index < TEST_OBJECT_CAPACITY; ++index)
+    {
+        const lv_obj_t *line = &s_objects[index];
+        if (line->live && line->label && line->parent == heading->parent &&
+                (line->flags & LV_OBJ_FLAG_HIDDEN) == 0U &&
+                strcmp(line->text, identity) == 0)
+        {
+            return;
+        }
+    }
+    assert(false);
 }
 
 static void _test_dispatch(lv_obj_t *object, lv_event_code_t code)
@@ -1031,6 +1055,7 @@ static void _test_reset(void)
     s_snapshot.revision = 7U;
     s_delete_requests = 0U;
     s_delete_reason = FILE_SERVICE_ERROR_NONE;
+    s_reject_delete = false;
     s_list_reason = FILE_SERVICE_ERROR_NONE;
     s_scripted_batch_valid = false;
     files_app_clear_selection();
@@ -1200,7 +1225,7 @@ static void _test_detail_reads_and_deletes(void)
     lv_obj_t *delete_button = _test_find_button_for_label(LV_SYMBOL_TRASH);
     assert(delete_button != NULL);
     _test_click(delete_button);
-    assert(_test_has_live_label_containing("删除文件"));
+    _test_assert_sheet_identity("删除文件", "相册/照片一.jpg");
     _test_click_label("删除");
     _test_step_timers();
     assert(s_delete_requests == 1U);
@@ -1385,9 +1410,17 @@ static void _test_busy_delete_is_not_nonempty(void)
     files_detail_page_definition.ops->resume(&context);
     _test_step_timers();
     s_delete_reason = FILE_SERVICE_ERROR_BUSY;
+    s_reject_delete = true;
+    _test_click_label(LV_SYMBOL_TRASH);
+    _test_assert_sheet_identity("删除文件", "busy.txt");
+    _test_click_label("删除");
+    assert(_test_find_live_label("删除文件") == NULL);
+    assert(_test_has_live_label_containing("正在使用"));
+    s_reject_delete = false;
     _test_click_label(LV_SYMBOL_TRASH);
     _test_click_label("删除");
     _test_step_timers();
+    assert(s_delete_requests == 2U);
     assert(_test_has_live_label_containing("正在使用"));
     assert(!_test_has_live_label_containing("目录非空"));
     files_detail_page_definition.ops->unmount(&context);
@@ -1799,7 +1832,7 @@ static void _test_recorder_detail_delete_returns(void)
         recorder_detail_page_definition.ops->resume(&context);
         _test_step_timers();
         _test_click_label(LV_SYMBOL_TRASH);
-        assert(_test_has_live_label_containing("删除录音"));
+        _test_assert_sheet_identity("删除录音", "sample.wav");
         _test_click_label("删除");
         assert(s_recorder_deletes == 1U);
         assert(s_recorder_deleted_target.generation == 3U);
@@ -1912,6 +1945,31 @@ static void _recorder_seed_three_rows(void)
                    "/sdcard/Recordings/third.wav");
     s_recorder_extra[1].duration_ms = 4000U;
     s_recorder_snapshot.file_count = 3U;
+}
+
+static void _test_recorder_same_time_identity(void)
+{
+    _recorder_fixture();
+    strcpy(s_recorder_row.target.name, "/sdcard/Recordings/REC_20261019_215013.wav");
+    s_recorder_extra_count = 2U;
+    s_recorder_extra[0] = s_recorder_row;
+    s_recorder_extra[1] = s_recorder_row;
+    strcpy(s_recorder_extra[0].target.name, "/sdcard/Recordings/REC_20261019_215013-2.wav");
+    strcpy(s_recorder_extra[1].target.name, "/sdcard/Recordings/会议一二三四五六七八九.wav");
+    s_recorder_snapshot.file_count = 3U;
+    test_page_state_t state = {0};
+    const app_manager_page_context_t context = _context(&state);
+    recorder_files_page_definition.ops->mount(&context);
+    recorder_files_page_definition.ops->resume(&context);
+    _test_step_timers();
+    assert(_test_find_button_for_label("#215013") != NULL);
+    assert(_test_find_button_for_label("…一二三四五六七八九") != NULL);
+    _test_click_label("#215013-2");
+    recorder_service_file_t selected = {0};
+    assert(recorder_app_copy_selection(&selected) == ESP_OK);
+    assert(strcmp(selected.target.name, s_recorder_extra[0].target.name) == 0);
+    recorder_files_page_definition.ops->unmount(&context);
+    recorder_app_clear_selection();
 }
 
 /* A long press enters selection instead of opening the Page, and the release
@@ -2272,6 +2330,7 @@ int main(void)
     _test_recorder_root_limit_receipt();
     _test_recorder_root_error_is_retryable();
     _test_recorder_row_opens_detail();
+    _test_recorder_same_time_identity();
     _test_recorder_row_rejects_stale_epoch();
     _test_recorder_list_notices();
     _test_recorder_detail_plays_and_stops();

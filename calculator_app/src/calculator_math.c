@@ -54,7 +54,7 @@ static void _calculator_fail(calculator_math_t *math, const char *reason)
     _calculator_copy(math->expression, sizeof(math->expression), reason);
     math->accumulator = 0.0;
     math->pending = CALCULATOR_MATH_OP_NONE;
-    math->entry_active = false;
+    math->input = CALCULATOR_INPUT_NONE;
     math->error = true;
 }
 
@@ -96,23 +96,41 @@ static bool _calculator_evaluate(double lhs, double rhs,
     return true;
 }
 
-/* Promote the rendered result into an editable entry so sign and percent act
- * on what the user sees; formatted exponent notation cannot be edited. */
-static bool _calculator_adopt_display(calculator_math_t *math)
+static double _calculator_operand(const calculator_math_t *math)
 {
-    if (math->entry_active)
+    if (math->input == CALCULATOR_INPUT_DIGITS)
     {
-        return true;
+        return strtod(math->entry, NULL);
     }
-    if (strchr(math->display, 'e') != NULL ||
-            strchr(math->display, 'E') != NULL ||
-            strlen(math->display) >= sizeof(math->entry))
+    return math->input == CALCULATOR_INPUT_VALUE ? math->value : math->accumulator;
+}
+
+static void _calculator_begin_entry(calculator_math_t *math)
+{
+    if (math->error)
     {
-        return false;
+        calculator_math_init(math);
     }
-    _calculator_copy(math->entry, sizeof(math->entry), math->display);
-    math->entry_active = true;
-    return true;
+    if (math->input != CALCULATOR_INPUT_DIGITS)
+    {
+        _calculator_copy(math->entry, sizeof(math->entry), "0");
+        math->input = CALCULATOR_INPUT_DIGITS;
+        if (math->pending == CALCULATOR_MATH_OP_NONE)
+        {
+            math->expression[0] = '\0';
+        }
+    }
+}
+
+static void _calculator_set_value(calculator_math_t *math, double value)
+{
+    math->value = value;
+    math->input = CALCULATOR_INPUT_VALUE;
+    if (math->pending == CALCULATOR_MATH_OP_NONE)
+    {
+        math->expression[0] = '\0';
+    }
+    calculator_math_format(value, math->display, sizeof(math->display));
 }
 
 void calculator_math_format(double value, char *text, size_t size)
@@ -121,30 +139,23 @@ void calculator_math_format(double value, char *text, size_t size)
     {
         return;
     }
-    if (value == 0.0)
-    {
-        _calculator_copy(text, size, "0");
-        return;
-    }
     if (!isfinite(value))
     {
-        _calculator_copy(text, size, CALCULATOR_ERROR_TEXT);
+        _calculator_copy(text, size, size >= sizeof(CALCULATOR_ERROR_TEXT) ?
+                         CALCULATOR_ERROR_TEXT : "");
         return;
     }
-
-    /* Trade precision for width instead of truncating a magnitude: "%.2g"
-     * always fits CALCULATOR_MATH_DISPLAY_CHARS. */
-    (void)snprintf(text, size, "%.10g", value);
-    if (strlen(text) <= CALCULATOR_MATH_DISPLAY_CHARS)
+    /* Include the sign and decimal point. Check the full would-be length even
+     * when snprintf ran out of room inside an exponent. */
+    for (int precision = CALCULATOR_MATH_MAX_DIGITS; precision > 0; --precision)
     {
-        return;
+        const int length = snprintf(text, size, "%.*g", precision, value == 0.0 ? 0.0 : value);
+        if (length > 0 && (size_t)length < size && (size_t)length <= CALCULATOR_MATH_DISPLAY_CHARS)
+        {
+            return;
+        }
     }
-    (void)snprintf(text, size, "%.6g", value);
-    if (strlen(text) <= CALCULATOR_MATH_DISPLAY_CHARS)
-    {
-        return;
-    }
-    (void)snprintf(text, size, "%.2g", value);
+    text[0] = '\0';
 }
 
 const char *calculator_math_op_symbol(calculator_math_op_t op)
@@ -182,15 +193,7 @@ void calculator_math_digit(calculator_math_t *math, char digit)
     {
         return;
     }
-    if (math->error)
-    {
-        calculator_math_init(math);
-    }
-    if (!math->entry_active)
-    {
-        _calculator_copy(math->entry, sizeof(math->entry), "0");
-        math->entry_active = true;
-    }
+    _calculator_begin_entry(math);
 
     const bool leading_zero = strcmp(math->entry, "0") == 0 ||
                               strcmp(math->entry, "-0") == 0;
@@ -216,15 +219,7 @@ void calculator_math_decimal(calculator_math_t *math)
     {
         return;
     }
-    if (math->error)
-    {
-        calculator_math_init(math);
-    }
-    if (!math->entry_active)
-    {
-        _calculator_copy(math->entry, sizeof(math->entry), "0");
-        math->entry_active = true;
-    }
+    _calculator_begin_entry(math);
 
     const size_t length = strlen(math->entry);
     if (strchr(math->entry, '.') == NULL &&
@@ -243,8 +238,9 @@ void calculator_math_sign(calculator_math_t *math)
     {
         return;
     }
-    if (!_calculator_adopt_display(math))
+    if (math->input != CALCULATOR_INPUT_DIGITS)
     {
+        _calculator_set_value(math, -_calculator_operand(math));
         return;
     }
     if (strcmp(math->entry, "0") != 0 && strcmp(math->entry, "0.") != 0)
@@ -269,26 +265,17 @@ void calculator_math_percent(calculator_math_t *math)
     {
         return;
     }
-    if (!_calculator_adopt_display(math))
-    {
-        return;
-    }
-
-    char text[CALCULATOR_MATH_ENTRY_BYTES];
-    calculator_math_format(strtod(math->entry, NULL) / 100.0, text,
-                           sizeof(text));
-    _calculator_copy(math->entry, sizeof(math->entry), text);
-    _calculator_sync_display(math);
+    _calculator_set_value(math, _calculator_operand(math) / 100.0);
 }
 
 void calculator_math_backspace(calculator_math_t *math)
 {
-    if (math == NULL || math->error || !math->entry_active)
+    if (math == NULL || math->error || math->input == CALCULATOR_INPUT_NONE)
     {
         return;
     }
 
-    size_t length = strlen(math->entry);
+    size_t length = math->input == CALCULATOR_INPUT_DIGITS ? strlen(math->entry) : 0U;
     if (length > 0U)
     {
         math->entry[--length] = '\0';
@@ -296,7 +283,7 @@ void calculator_math_backspace(calculator_math_t *math)
     if (length == 0U || strcmp(math->entry, "-") == 0)
     {
         _calculator_copy(math->entry, sizeof(math->entry), "0");
-        math->entry_active = false;
+        math->input = CALCULATOR_INPUT_DIGITS;
     }
     _calculator_sync_display(math);
 }
@@ -314,12 +301,12 @@ void calculator_math_operator(calculator_math_t *math, calculator_math_op_t op)
         return;
     }
 
-    if (math->pending != CALCULATOR_MATH_OP_NONE && math->entry_active)
+    if (math->pending != CALCULATOR_MATH_OP_NONE && math->input != CALCULATOR_INPUT_NONE)
     {
         const char *reason = CALCULATOR_RANGE_TEXT;
         double result = 0.0;
         if (!_calculator_evaluate(math->accumulator,
-                                  strtod(math->entry, NULL), math->pending,
+                                  _calculator_operand(math), math->pending,
                                   &result, &reason))
         {
             _calculator_fail(math, reason);
@@ -327,15 +314,13 @@ void calculator_math_operator(calculator_math_t *math, calculator_math_op_t op)
         }
         math->accumulator = result;
     }
-    else if (math->pending == CALCULATOR_MATH_OP_NONE && math->entry_active)
+    else if (math->pending == CALCULATOR_MATH_OP_NONE && math->input != CALCULATOR_INPUT_NONE)
     {
-        /* Without an active entry the accumulator already holds the result of
-         * the previous equals, which becomes this operation's left operand. */
-        math->accumulator = strtod(math->entry, NULL);
+        math->accumulator = _calculator_operand(math);
     }
 
     math->pending = op;
-    math->entry_active = false;
+    math->input = CALCULATOR_INPUT_NONE;
     _calculator_copy(math->entry, sizeof(math->entry), "0");
     calculator_math_format(math->accumulator, math->display,
                            sizeof(math->display));
@@ -355,19 +340,18 @@ void calculator_math_equals(calculator_math_t *math)
 
     if (math->pending == CALCULATOR_MATH_OP_NONE)
     {
-        if (!math->entry_active)
+        if (math->input == CALCULATOR_INPUT_NONE)
         {
             return;
         }
-        math->accumulator = strtod(math->entry, NULL);
-        math->entry_active = false;
+        math->accumulator = _calculator_operand(math);
+        math->input = CALCULATOR_INPUT_NONE;
         calculator_math_format(math->accumulator, math->display,
                                sizeof(math->display));
         return;
     }
 
-    const double rhs = math->entry_active ? strtod(math->entry, NULL) :
-                       math->accumulator;
+    const double rhs = _calculator_operand(math);
     const char *reason = CALCULATOR_RANGE_TEXT;
     double result = 0.0;
     if (!_calculator_evaluate(math->accumulator, rhs, math->pending, &result,
@@ -389,7 +373,7 @@ void calculator_math_equals(calculator_math_t *math)
 
     math->accumulator = result;
     math->pending = CALCULATOR_MATH_OP_NONE;
-    math->entry_active = false;
+    math->input = CALCULATOR_INPUT_NONE;
     _calculator_copy(math->entry, sizeof(math->entry), "0");
     calculator_math_format(result, math->display, sizeof(math->display));
 }

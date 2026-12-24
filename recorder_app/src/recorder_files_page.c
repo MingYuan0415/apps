@@ -165,7 +165,7 @@ static void _files_add_row(recorder_files_state_t *state,
                            const recorder_service_file_t *file,
                            size_t file_index)
 {
-    char title[32];
+    char title[RECORDER_SERVICE_PATH_BYTES];
     char subtitle[32];
     recorder_ui_format_time(file, title, sizeof(title));
     recorder_ui_format_mmss(file->duration_ms, subtitle, sizeof(subtitle));
@@ -201,18 +201,57 @@ static void _files_add_row(recorder_files_state_t *state,
 
     lv_obj_t *name = lv_label_create(text);
     lv_obj_set_width(name, LV_PCT(100));
-    lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(name, LV_LABEL_LONG_SCROLL);
     lv_obj_set_style_text_color(name, lv_color_hex(APP_UI_COLOR_TEXT), 0);
     lv_obj_set_style_text_font(name, app_ui_font(APP_THEME_FONT_BODY), 0);
     lv_label_set_text(name, title);
     app_ui_make_passive(name, false);
 
-    lv_obj_t *duration = lv_label_create(text);
-    lv_obj_set_width(duration, LV_PCT(100));
+    lv_obj_t *metadata = lv_obj_create(text);
+    lv_obj_remove_style_all(metadata);
+    lv_obj_set_size(metadata, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(metadata, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(metadata, 12, 0);
+    app_ui_make_passive(metadata, false);
+    lv_obj_t *duration = lv_label_create(metadata);
     lv_obj_set_style_text_color(duration, lv_color_hex(APP_UI_COLOR_MUTED), 0);
     lv_obj_set_style_text_font(duration, app_ui_font(APP_THEME_FONT_SMALL), 0);
     lv_label_set_text(duration, subtitle);
     app_ui_make_passive(duration, false);
+
+    /* Files on a coarse clock can share both the timestamp and duration.
+     * Show the end of the stem, including any collision suffix. */
+    const char *base = recorder_ui_filename(file);
+    const char *end = strrchr(base, '.');
+    if (end == NULL)
+    {
+        end = base + strlen(base);
+    }
+    const char *stem = strrchr(base, '_');
+    if (stem != NULL && stem < end && strncmp(base, "REC_", 4U) == 0)
+    {
+        base = stem + 1;
+    }
+    const char *tail = end;
+    for (unsigned count = 0U; count < 9U && tail > base; ++count)
+    {
+        --tail;
+        while (tail > base && ((uint8_t) * tail & 0xC0U) == 0x80U)
+        {
+            --tail;
+        }
+    }
+    lv_obj_t *identity = lv_label_create(metadata);
+    lv_obj_set_width(identity, 0);
+    lv_obj_set_flex_grow(identity, 1);
+    lv_obj_set_style_text_font(identity, app_ui_font(APP_THEME_FONT_SMALL), 0);
+    lv_obj_set_style_text_color(identity, lv_color_hex(APP_UI_COLOR_MUTED), 0);
+    lv_obj_set_style_text_align(identity, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_label_set_long_mode(identity, LV_LABEL_LONG_SCROLL);
+    char tag[48];
+    (void)snprintf(tag, sizeof(tag), "%s%.*s", tail > base ? "…" : "#", (int)(end - tail), tail);
+    lv_label_set_text(identity, tag);
+    app_ui_make_passive(identity, false);
 
     lv_obj_t *mark = lv_obj_create(row);
     lv_obj_remove_style_all(mark);

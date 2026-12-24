@@ -1804,31 +1804,44 @@ lv_obj_t *app_ui_sheet_open(lv_obj_t *parent, const char *title,
     lv_obj_set_scrollbar_mode(panel, LV_SCROLLBAR_MODE_AUTO);
 
     lv_obj_t *title_label = lv_label_create(panel);
-    if (title_label != NULL)
+    if (title_label == NULL)
     {
-        lv_obj_set_width(title_label, LV_PCT(100));
-        lv_label_set_long_mode(title_label, LV_LABEL_LONG_WRAP);
-        lv_obj_add_style(title_label, &s_title_label, 0);
-        lv_obj_set_style_text_font(title_label, app_ui_font(APP_THEME_FONT_HEAD),
-                                   0);
-        lv_label_set_text(title_label, title != NULL ? title : "");
+        lv_obj_delete(scrim);
+        return NULL;
     }
-    if (message != NULL && message[0] != '\0')
+    lv_obj_set_width(title_label, LV_PCT(100));
+    lv_label_set_long_mode(title_label, LV_LABEL_LONG_WRAP);
+    lv_obj_add_style(title_label, &s_title_label, 0);
+    lv_obj_set_style_text_font(title_label, app_ui_font(APP_THEME_FONT_HEAD), 0);
+    lv_label_set_text(title_label, title != NULL ? title : "");
+    if (message != NULL && message[0] != '\0' &&
+            app_ui_sheet_add_message(scrim, message) == NULL)
     {
-        lv_obj_t *message_label = lv_label_create(panel);
-        if (message_label != NULL)
-        {
-            lv_obj_set_width(message_label, LV_PCT(100));
-            lv_label_set_long_mode(message_label, LV_LABEL_LONG_WRAP);
-            lv_obj_add_style(message_label, &s_subtitle_label, 0);
-            lv_obj_set_style_text_font(message_label,
-                                       app_ui_font(APP_THEME_FONT_SMALL), 0);
-            lv_obj_set_style_text_line_space(message_label, 4, 0);
-            lv_obj_set_style_pad_bottom(message_label, 8, 0);
-            lv_label_set_text(message_label, message);
-        }
+        lv_obj_delete(scrim);
+        return NULL;
     }
     return scrim;
+}
+
+lv_obj_t *app_ui_sheet_add_message(lv_obj_t *sheet, const char *message)
+{
+    if (sheet == NULL || message == NULL || message[0] == '\0')
+    {
+        return NULL;
+    }
+    lv_obj_t *panel = lv_obj_get_child(sheet, 0);
+    lv_obj_t *label = panel != NULL ? lv_label_create(panel) : NULL;
+    if (label != NULL)
+    {
+        lv_obj_set_width(label, LV_PCT(100));
+        lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+        lv_obj_add_style(label, &s_subtitle_label, 0);
+        lv_obj_set_style_text_font(label, app_ui_font(APP_THEME_FONT_SMALL), 0);
+        lv_obj_set_style_text_line_space(label, 4, 0);
+        lv_obj_set_style_pad_bottom(label, APP_UI_GAP_TIGHT, 0);
+        lv_label_set_text(label, message);
+    }
+    return label;
 }
 
 lv_obj_t *app_ui_options_open(lv_obj_t *parent, const char *title,

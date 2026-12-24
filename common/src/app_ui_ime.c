@@ -15,24 +15,20 @@
 #include <stdio.h>
 #include <string.h>
 
-#define APP_UI_IME_CANDIDATE_HEIGHT 44
+#define APP_UI_IME_KEY_ROW_HEIGHT 52
+#define APP_UI_IME_EXTRA_SLOTS (APP_UI_IME_CANDIDATE_ROWS * APP_UI_IME_CANDIDATE_COLUMNS)
+#define APP_UI_IME_PAGE_SIZE (APP_UI_IME_COMPACT_COLUMNS + APP_UI_IME_EXTRA_SLOTS)
 #define APP_UI_IME_COMPOSITION_HEIGHT 24
-#define APP_UI_IME_KEY_ROW_HEIGHT 44
 #define APP_UI_IME_KEY_ROWS 5
 #define APP_UI_IME_KEY_HEIGHT \
     (APP_UI_IME_KEY_ROW_HEIGHT * APP_UI_IME_KEY_ROWS)
 #define APP_UI_IME_K9_ROWS 3U
-#define APP_UI_IME_K9_ROW_HEIGHT 56
-#define APP_UI_IME_K9_PAD_HEIGHT (APP_UI_IME_K9_ROWS * APP_UI_IME_K9_ROW_HEIGHT)
-#define APP_UI_IME_K9_BOTTOM_HEIGHT 44
-/* The floating English language key replaces the bottom-left key; keep its
- * visible height at the 6 mm touch floor even though the keyboard row is 44. */
-#define APP_UI_IME_LANGUAGE_KEY_HEIGHT 52
+#define APP_UI_IME_ROW_GAP 4
+#define APP_UI_IME_K9_PAD_HEIGHT (APP_UI_IME_K9_ROWS * APP_UI_IME_KEY_ROW_HEIGHT + \
+                                  (APP_UI_IME_K9_ROWS - 1U) * APP_UI_IME_ROW_GAP)
 #define APP_UI_IME_K9_RAIL_WIDTH 64
 #define APP_UI_IME_SYMBOL_COLUMNS 6U
 #define APP_UI_IME_SYMBOL_ROWS 10U
-#define APP_UI_IME_SYMBOL_BUTTON_HEIGHT 44
-#define APP_UI_IME_ROW_GAP 4
 
 #define APP_UI_IME_RAIL_PAGE_SENTINEL 0xFFFFU
 
@@ -239,7 +235,6 @@ static const ime_k9_key_desc_t s_k9_punctuation[] =
     { "，", "", "，", IME_K9_ACTION_PUNCTUATION },
     { "。", "", "。", IME_K9_ACTION_PUNCTUATION },
     { "？", "", "？", IME_K9_ACTION_PUNCTUATION },
-    { "！", "", "！", IME_K9_ACTION_PUNCTUATION },
 };
 static const ime_k9_key_desc_t s_k9_bottom_symbol =
 {
@@ -282,7 +277,6 @@ static void _ime_k9_key_event(lv_event_t *event);
 static void _ime_rail_event(lv_event_t *event);
 static void _ime_candidate_event(lv_event_t *event);
 static void _ime_candidate_expand_event(lv_event_t *event);
-static void _ime_candidate_expanded_event(lv_event_t *event);
 static void _ime_candidate_expanded_page_event(lv_event_t *event);
 static void _ime_limit_textarea_bytes(app_ui_ime_t *ime, lv_obj_t *textarea);
 static void _ime_host_size_event(lv_event_t *event);
@@ -334,7 +328,9 @@ static void _ime_style_keyboard(lv_obj_t *keyboard)
     lv_obj_set_style_border_width(keyboard, 0, 0);
     lv_obj_set_style_radius(keyboard, 0, 0);
     lv_obj_set_style_pad_top(keyboard, 4, 0);
-    lv_obj_set_style_pad_bottom(keyboard, 4, 0);
+    /* The matrix rounds row edges down. Keep the last gap's hit boundary
+     * flush with the floating language key on the five-row map. */
+    lv_obj_set_style_pad_bottom(keyboard, 3, 0);
     lv_obj_set_style_pad_left(keyboard, 4, 0);
     lv_obj_set_style_pad_right(keyboard, 4, 0);
     lv_obj_set_style_pad_gap(keyboard, 4, 0);
@@ -513,18 +509,17 @@ static lv_obj_t *_ime_candidate_button_create(lv_obj_t *parent,
         return NULL;
     }
     _ime_style_button(button);
-    lv_obj_set_ext_click_area(button, 4);
     lv_obj_set_width(button, 0);
-    lv_obj_set_height(button, APP_UI_IME_CANDIDATE_HEIGHT - 8);
+    lv_obj_set_height(button, LV_PCT(100));
     lv_obj_set_flex_grow(button, 1);
     lv_obj_set_flex_flow(button, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(button, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_all(button, 0, 0);
     lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, ime);
-    _ime_label_create(button, "", app_ui_font(APP_THEME_FONT_SMALL),
-                      lv_color_hex(APP_UI_COLOR_TEXT));
-    return button;
+    lv_obj_t *label = _ime_label_create(button, "", app_ui_font(APP_THEME_FONT_SMALL),
+                                        lv_color_hex(APP_UI_COLOR_TEXT));
+    return label != NULL ? button : NULL;
 }
 
 static bool _ime_utf8_decode(const unsigned char *cursor, size_t *length)
@@ -802,11 +797,6 @@ static void _ime_t9_rebuild(app_ui_ime_t *ime)
         }
     }
     ime->t9_candidate_count = _ime_text_char_count(ime->t9_candidates);
-    if (ime->t9_candidate_page * APP_UI_IME_CANDIDATE_COLUMNS >=
-            ime->t9_candidate_count)
-    {
-        ime->t9_candidate_page = 0U;
-    }
 }
 
 static void _ime_t9_reset(app_ui_ime_t *ime)
@@ -818,7 +808,6 @@ static void _ime_t9_reset(app_ui_ime_t *ime)
     ime->t9_rail_page = 0U;
     ime->t9_candidates[0] = '\0';
     ime->t9_candidate_count = 0U;
-    ime->t9_candidate_page = 0U;
     ime->t9_expanded_page = 0U;
     ime->t9_expanded = false;
     _ime_refresh_composition(ime);
@@ -845,11 +834,17 @@ static void _ime_t9_append_digit(app_ui_ime_t *ime, char digit)
     ime->t9_digit_count++;
     ime->t9_alternative_index = 0U;
     ime->t9_rail_page = 0U;
-    ime->t9_candidate_page = 0U;
     ime->t9_expanded_page = 0U;
     ime->t9_expanded = false;
     _ime_t9_rebuild(ime);
     _ime_refresh_composition(ime);
+    /* The host size callback can precede flex shrinking the form. Scroll once
+     * the final viewport exists so the cursor stays above the candidate bar. */
+    if (ime->t9_digit_count == 1U && ime->active_textarea != NULL)
+    {
+        lv_obj_update_layout(ime->page->root);
+        lv_obj_scroll_to_view_recursive(ime->active_textarea, LV_ANIM_OFF);
+    }
 }
 
 static void _ime_t9_pop_digit(app_ui_ime_t *ime)
@@ -862,7 +857,6 @@ static void _ime_t9_pop_digit(app_ui_ime_t *ime)
     ime->t9_digits[ime->t9_digit_count] = '\0';
     ime->t9_alternative_index = 0U;
     ime->t9_rail_page = 0U;
-    ime->t9_candidate_page = 0U;
     ime->t9_expanded_page = 0U;
     ime->t9_expanded = false;
     _ime_t9_rebuild(ime);
@@ -959,6 +953,13 @@ static void _ime_insert_text(app_ui_ime_t *ime, const char *text)
     _ime_limit_textarea_bytes(ime, ime->active_textarea);
 }
 
+static size_t _ime_rail_page_size(const app_ui_ime_t *ime)
+{
+    /* Paginated alternatives reserve the last key for advancing. */
+    return ime->t9_alternative_count <= APP_UI_IME_RAIL_KEYS ?
+           APP_UI_IME_RAIL_KEYS : APP_UI_IME_RAIL_KEYS - 1U;
+}
+
 static void _ime_refresh_rail(app_ui_ime_t *ime)
 {
     if (ime->k9_rail == NULL)
@@ -967,14 +968,14 @@ static void _ime_refresh_rail(app_ui_ime_t *ime)
     }
     const bool pinyin_mode = ime->t9_digit_count > 0U &&
                              ime->t9_alternative_count > 1U;
-    const size_t page_size = ime->t9_alternative_count <= 4U ? 4U : 3U;
+    const size_t page_size = _ime_rail_page_size(ime);
     const size_t page_count = pinyin_mode ?
                               (ime->t9_alternative_count + page_size - 1U) / page_size : 1U;
     if (ime->t9_rail_page >= page_count)
     {
         ime->t9_rail_page = 0U;
     }
-    for (size_t index = 0U; index < 4U; ++index)
+    for (size_t index = 0U; index < APP_UI_IME_RAIL_KEYS; ++index)
     {
         lv_obj_t *button = ime->k9_rail_buttons[index];
         if (button == NULL)
@@ -983,11 +984,6 @@ static void _ime_refresh_rail(app_ui_ime_t *ime)
         }
         lv_obj_remove_state(button, LV_STATE_CHECKED);
         const size_t alternative_index = ime->t9_rail_page * page_size + index;
-        /* The fourth rail slot belongs to the paged alternative list only
-         * when the page actually has four slots. For five or more
-         * alternatives the page size is three; reserving slot 3 for the page
-         * control keeps every alternative reachable instead of silently
-         * showing the first entry of the next page. */
         const bool has_alternative = pinyin_mode && index < page_size &&
                                      alternative_index < ime->t9_alternative_count;
         const bool has_page = pinyin_mode && page_count > 1U &&
@@ -1025,44 +1021,58 @@ static void _ime_refresh_rail(app_ui_ime_t *ime)
     }
 }
 
+/* An empty flex slot still takes up space, but cannot receive a tap. */
+static void _ime_slot_set_available(lv_obj_t *button, bool available)
+{
+    lv_obj_set_clickable(button, available);
+    lv_obj_set_style_opa(button, available ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    lv_obj_set_hidden(lv_obj_get_child(button, 0), !available);
+}
+
+static void _ime_candidate_slot(app_ui_ime_t *ime, lv_obj_t *button, size_t index)
+{
+    char character[8];
+    const bool available = _ime_text_char_at(ime->t9_candidates, index, character,
+        sizeof(character));
+    _ime_slot_set_available(button, available);
+    lv_obj_set_user_data(button, (void *)(uintptr_t)(available ? index + 1U : 0U));
+    if (available)
+    {
+        _ime_label_set(lv_obj_get_child(button, 0), character);
+    }
+}
+
 static void _ime_refresh_candidate_buttons(app_ui_ime_t *ime)
 {
     if (ime->candidate_bar == NULL)
     {
         return;
     }
-    const bool visible = ime->t9_digit_count > 0U &&
-                         ime->t9_candidate_count > 0U;
+    const bool visible = ime->t9_digit_count > 0U && ime->t9_candidate_count > 0U;
     lv_obj_set_hidden(ime->candidate_bar, !visible);
     if (!visible)
     {
         return;
     }
-    for (size_t index = 0U; index < APP_UI_IME_CANDIDATE_COLUMNS; ++index)
+    const bool more = ime->t9_candidate_count > APP_UI_IME_COMPACT_COLUMNS;
+    if (!more)
     {
-        lv_obj_t *button = ime->candidate_buttons[index];
-        if (button == NULL)
-        {
-            continue;
-        }
-        char character[8];
-        const size_t candidate_index =
-            ime->t9_candidate_page * APP_UI_IME_CANDIDATE_COLUMNS + index;
-        const bool available = _ime_text_char_at(ime->t9_candidates,
-            candidate_index,
-            character,
-            sizeof(character));
-        lv_obj_set_hidden(button, !available);
-        if (available)
-        {
-            _ime_label_set(lv_obj_get_child(button, 0), character);
-            lv_obj_set_user_data(button, (void *)(uintptr_t)(candidate_index + 1U));
-        }
+        ime->t9_expanded = false;
     }
-    const size_t first = ime->t9_candidate_page * APP_UI_IME_CANDIDATE_COLUMNS;
-    const bool has_more = ime->t9_candidate_count >
-                          first + APP_UI_IME_CANDIDATE_COLUMNS;
-    lv_obj_set_hidden(ime->candidate_expand_button, !has_more);
+    const size_t pages = (ime->t9_candidate_count + APP_UI_IME_PAGE_SIZE - 1U) /
+                         APP_UI_IME_PAGE_SIZE;
+    if (!ime->t9_expanded || ime->t9_expanded_page >= pages)
+    {
+        ime->t9_expanded_page = 0U;
+    }
+    const size_t first = ime->t9_expanded_page * APP_UI_IME_PAGE_SIZE;
+    for (size_t index = 0U; index < APP_UI_IME_COMPACT_COLUMNS; ++index)
+    {
+        _ime_candidate_slot(ime, ime->candidate_buttons[index], first + index);
+    }
+    _ime_slot_set_available(ime->candidate_expand_button, more);
+    _ime_label_set(lv_obj_get_child(ime->candidate_expand_button, 0),
+                   ime->t9_expanded ? LV_SYMBOL_UP : LV_SYMBOL_DOWN);
 }
 
 static void _ime_refresh_expanded(app_ui_ime_t *ime)
@@ -1071,71 +1081,29 @@ static void _ime_refresh_expanded(app_ui_ime_t *ime)
     {
         return;
     }
-    if (!ime->t9_expanded || ime->t9_candidate_count == 0U)
+    const bool expanded = ime->t9_expanded && ime->t9_candidate_count > 0U;
+    lv_obj_set_hidden(ime->k9_pad, expanded);
+    if (!expanded)
     {
         lv_obj_set_hidden(ime->candidate_expanded, true);
         return;
     }
-    const size_t page_size = APP_UI_IME_CANDIDATE_ROWS *
-                             APP_UI_IME_CANDIDATE_COLUMNS;
-    const size_t page_count = (ime->t9_candidate_count + page_size - 1U) /
-                              page_size;
-    if (ime->t9_expanded_page >= page_count)
+    const size_t page_count = (ime->t9_candidate_count + APP_UI_IME_PAGE_SIZE - 1U) /
+                              APP_UI_IME_PAGE_SIZE;
+    const size_t first = ime->t9_expanded_page * APP_UI_IME_PAGE_SIZE +
+                         APP_UI_IME_COMPACT_COLUMNS;
+    for (size_t index = 0U; index < APP_UI_IME_EXTRA_SLOTS; ++index)
     {
-        ime->t9_expanded_page = page_count - 1U;
-    }
-    for (size_t index = 0U; index < page_size; ++index)
-    {
-        lv_obj_t *button = ime->candidate_expanded_buttons[index];
-        if (button == NULL)
-        {
-            continue;
-        }
-        char character[8];
-        const size_t candidate_index = ime->t9_expanded_page * page_size + index;
-        const bool available = _ime_text_char_at(ime->t9_candidates,
-            candidate_index,
-            character,
-            sizeof(character));
-        lv_obj_set_hidden(button, !available);
-        if (available)
-        {
-            _ime_label_set(lv_obj_get_child(button, 0), character);
-            lv_obj_set_user_data(button, (void *)(uintptr_t)(candidate_index + 1U));
-        }
+        _ime_candidate_slot(ime, ime->candidate_expanded_buttons[index], first + index);
     }
     char status[24];
     snprintf(status, sizeof(status), "%u/%u",
              (unsigned)(ime->t9_expanded_page + 1U),
              (unsigned)page_count);
     _ime_label_set(ime->candidate_expanded_status, status);
-    lv_obj_set_hidden(ime->candidate_expanded_prev,
-                      ime->t9_expanded_page == 0U);
-    lv_obj_set_hidden(ime->candidate_expanded_next,
-                      ime->t9_expanded_page + 1U >= page_count);
-    /* Measure the keyboard first, then size the floating grid so it stops
-     * exactly above the K9 bottom bar. The panel is a root child because it
-     * must be allowed to overlay the keypad rows. */
-    lv_obj_set_hidden(ime->candidate_expanded, true);
-    lv_obj_update_layout(ime->page->root);
-    const int32_t host_y = lv_obj_get_y(ime->host);
-    const int32_t bar_y = lv_obj_get_y(ime->candidate_bar);
-    const int32_t bar_height = lv_obj_get_height(ime->candidate_bar);
-    int32_t panel_height = APP_UI_IME_CANDIDATE_HEIGHT * 4U + 12U;
-    if (ime->k9_bottom_bar != NULL)
-    {
-        const int32_t bottom_y = lv_obj_get_y(ime->k9_bottom_bar);
-        const int32_t available =
-            bottom_y - bar_y - bar_height - APP_UI_IME_ROW_GAP;
-        if (available > 0)
-        {
-            panel_height = available;
-        }
-    }
-    lv_obj_set_height(ime->candidate_expanded, panel_height);
-    lv_obj_set_pos(ime->candidate_expanded, 0, host_y + bar_y + bar_height);
+    _ime_slot_set_available(ime->candidate_expanded_prev, ime->t9_expanded_page > 0U);
+    _ime_slot_set_available(ime->candidate_expanded_next, ime->t9_expanded_page + 1U < page_count);
     lv_obj_set_hidden(ime->candidate_expanded, false);
-    lv_obj_update_layout(ime->page->root);
 }
 
 static void _ime_refresh_composition(app_ui_ime_t *ime)
@@ -1447,7 +1415,7 @@ static void _ime_rail_event(lv_event_t *event)
                              ime->t9_alternative_count > 1U;
     if (pinyin_mode)
     {
-        const size_t page_size = ime->t9_alternative_count <= 4U ? 4U : 3U;
+        const size_t page_size = _ime_rail_page_size(ime);
         if (value == APP_UI_IME_RAIL_PAGE_SENTINEL)
         {
             const size_t page_count =
@@ -1458,7 +1426,6 @@ static void _ime_rail_event(lv_event_t *event)
         {
             ime->t9_alternative_index = value - 1U;
             ime->t9_rail_page = (value - 1U) / page_size;
-            ime->t9_candidate_page = 0U;
             ime->t9_expanded_page = 0U;
             _ime_t9_rebuild(ime);
         }
@@ -1499,11 +1466,6 @@ static void _ime_candidate_expand_event(lv_event_t *event)
     _ime_refresh_composition(ime);
 }
 
-static void _ime_candidate_expanded_event(lv_event_t *event)
-{
-    _ime_candidate_event(event);
-}
-
 static void _ime_candidate_expanded_page_event(lv_event_t *event)
 {
     app_ui_ime_t *ime = lv_event_get_user_data(event);
@@ -1513,8 +1475,7 @@ static void _ime_candidate_expanded_page_event(lv_event_t *event)
     {
         return;
     }
-    const uintptr_t delta = (uintptr_t)lv_obj_get_user_data(target);
-    if (delta == 1U)
+    if (target == ime->candidate_expanded_prev)
     {
         ime->t9_expanded_page = ime->t9_expanded_page == 0U ? 0U :
                                 ime->t9_expanded_page - 1U;
@@ -1523,7 +1484,7 @@ static void _ime_candidate_expanded_page_event(lv_event_t *event)
     {
         ++ime->t9_expanded_page;
     }
-    _ime_refresh_expanded(ime);
+    _ime_refresh_composition(ime);
 }
 
 static void _ime_language_event(lv_event_t *event)
@@ -1730,10 +1691,6 @@ static void _ime_host_size_event(lv_event_t *event)
         return;
     }
     lv_obj_scroll_to_view_recursive(ime->active_textarea, LV_ANIM_OFF);
-    if (ime->t9_expanded)
-    {
-        _ime_refresh_expanded(ime);
-    }
 }
 
 static void _ime_background_event(lv_event_t *event)
@@ -1943,7 +1900,7 @@ static bool _ime_k9_create(app_ui_ime_t *ime)
     lv_obj_set_style_pad_all(ime->k9_rail, 0, 0);
     lv_obj_set_style_pad_row(ime->k9_rail, APP_UI_IME_ROW_GAP, 0);
     _ime_make_passive(ime->k9_rail);
-    for (size_t index = 0U; index < 4U; ++index)
+    for (size_t index = 0U; index < APP_UI_IME_RAIL_KEYS; ++index)
     {
         lv_obj_t *button = lv_button_create(ime->k9_rail);
         if (button == NULL)
@@ -1955,7 +1912,6 @@ static bool _ime_k9_create(app_ui_ime_t *ime)
         lv_obj_set_flex_align(button, LV_FLEX_ALIGN_CENTER,
                               LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_all(button, 2, 0);
-        lv_obj_set_ext_click_area(button, 3);
         lv_obj_set_width(button, LV_PCT(100));
         lv_obj_set_height(button, 0);
         lv_obj_set_flex_grow(button, 1);
@@ -1996,7 +1952,7 @@ static bool _ime_k9_create(app_ui_ime_t *ime)
     }
     lv_obj_remove_style_all(ime->k9_bottom_bar);
     lv_obj_set_width(ime->k9_bottom_bar, LV_PCT(100));
-    lv_obj_set_height(ime->k9_bottom_bar, APP_UI_IME_K9_BOTTOM_HEIGHT);
+    lv_obj_set_height(ime->k9_bottom_bar, APP_UI_IME_KEY_ROW_HEIGHT);
     lv_obj_set_flex_flow(ime->k9_bottom_bar, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(ime->k9_bottom_bar, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -2031,6 +1987,26 @@ static bool _ime_k9_create(app_ui_ime_t *ime)
         }
     }
     return true;
+}
+
+static lv_obj_t *_ime_navigation_button(lv_obj_t *parent, const char *symbol,
+                                        int32_t width, lv_event_cb_t callback, app_ui_ime_t *ime)
+{
+    lv_obj_t *button = lv_button_create(parent);
+    if (button == NULL)
+    {
+        return NULL;
+    }
+    _ime_style_button(button);
+    lv_obj_set_style_pad_all(button, 0, 0);
+    lv_obj_set_size(button, width, LV_PCT(100));
+    lv_obj_set_flex_flow(button, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(button, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, ime);
+    lv_obj_t *icon = _ime_label_create(button, symbol, LV_FONT_DEFAULT,
+                                       lv_color_hex(APP_UI_COLOR_TEXT));
+    return icon != NULL ? button : NULL;
 }
 
 static bool _ime_candidate_ui_create(app_ui_ime_t *ime)
@@ -2070,17 +2046,17 @@ static bool _ime_candidate_ui_create(app_ui_ime_t *ime)
     }
     lv_obj_remove_style_all(ime->candidate_bar);
     lv_obj_set_width(ime->candidate_bar, LV_PCT(100));
-    lv_obj_set_height(ime->candidate_bar, APP_UI_IME_CANDIDATE_HEIGHT);
+    lv_obj_set_height(ime->candidate_bar, APP_UI_IME_KEY_ROW_HEIGHT);
     lv_obj_set_flex_flow(ime->candidate_bar, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(ime->candidate_bar, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_all(ime->candidate_bar, 4, 0);
+    lv_obj_set_style_pad_all(ime->candidate_bar, 0, 0);
     lv_obj_set_style_pad_column(ime->candidate_bar, 4, 0);
     lv_obj_set_style_bg_color(ime->candidate_bar,
                               lv_color_hex(APP_UI_COLOR_SHEET), 0);
     lv_obj_set_style_bg_opa(ime->candidate_bar, LV_OPA_COVER, 0);
     _ime_make_passive(ime->candidate_bar);
-    for (size_t index = 0U; index < APP_UI_IME_CANDIDATE_COLUMNS; ++index)
+    for (size_t index = 0U; index < APP_UI_IME_COMPACT_COLUMNS; ++index)
     {
         ime->candidate_buttons[index] = _ime_candidate_button_create(
                                             ime->candidate_bar,
@@ -2090,45 +2066,31 @@ static bool _ime_candidate_ui_create(app_ui_ime_t *ime)
             return false;
         }
     }
-    ime->candidate_expand_button = lv_button_create(ime->candidate_bar);
+    ime->candidate_expand_button = _ime_navigation_button(ime->candidate_bar, LV_SYMBOL_DOWN,
+        0, _ime_candidate_expand_event, ime);
     if (ime->candidate_expand_button == NULL)
     {
         return false;
     }
-    _ime_style_button(ime->candidate_expand_button);
-    lv_obj_set_ext_click_area(ime->candidate_expand_button, 6);
-    lv_obj_set_width(ime->candidate_expand_button, 32);
-    lv_obj_set_height(ime->candidate_expand_button,
-                      APP_UI_IME_CANDIDATE_HEIGHT - 8);
-    lv_obj_add_event_cb(ime->candidate_expand_button,
-                        _ime_candidate_expand_event, LV_EVENT_CLICKED, ime);
-    _ime_label_create(ime->candidate_expand_button, LV_SYMBOL_DOWN,
-                      LV_FONT_DEFAULT, lv_color_hex(APP_UI_COLOR_TEXT));
+    lv_obj_set_flex_grow(ime->candidate_expand_button, 1);
     lv_obj_set_hidden(ime->candidate_bar, true);
 
-    ime->candidate_expanded = lv_obj_create(ime->page->root);
+    ime->candidate_expanded = lv_obj_create(ime->host);
     if (ime->candidate_expanded == NULL)
     {
         return false;
     }
+    lv_obj_remove_style_all(ime->candidate_expanded);
     lv_obj_set_width(ime->candidate_expanded, LV_PCT(100));
     lv_obj_set_height(ime->candidate_expanded,
-                      APP_UI_IME_CANDIDATE_HEIGHT * 4U + 12U);
+                      APP_UI_IME_K9_PAD_HEIGHT);
     lv_obj_set_style_bg_color(ime->candidate_expanded,
                               lv_color_hex(APP_UI_COLOR_SHEET), 0);
     lv_obj_set_style_bg_opa(ime->candidate_expanded, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(ime->candidate_expanded, 1, 0);
-    lv_obj_set_style_border_color(ime->candidate_expanded,
-                                  lv_color_hex(APP_UI_COLOR_HAIRLINE), 0);
-    lv_obj_set_style_radius(ime->candidate_expanded, APP_UI_RADIUS_CARD, 0);
-    lv_obj_set_style_pad_all(ime->candidate_expanded, 6, 0);
+    lv_obj_set_style_pad_all(ime->candidate_expanded, 0, 0);
     lv_obj_set_style_pad_row(ime->candidate_expanded, 4, 0);
     lv_obj_set_flex_flow(ime->candidate_expanded, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_ignore_layout(ime->candidate_expanded, true);
-    lv_obj_set_floating(ime->candidate_expanded, true);
     _ime_make_passive(ime->candidate_expanded);
-    /* The panel must swallow taps over the keypad, but it is not a scroller. */
-    lv_obj_set_clickable(ime->candidate_expanded, true);
     for (size_t row = 0U; row < APP_UI_IME_CANDIDATE_ROWS; ++row)
     {
         lv_obj_t *row_object = lv_obj_create(ime->candidate_expanded);
@@ -2151,9 +2113,7 @@ static bool _ime_candidate_ui_create(app_ui_ime_t *ime)
         {
             const size_t index = row * APP_UI_IME_CANDIDATE_COLUMNS + column;
             ime->candidate_expanded_buttons[index] =
-                _ime_candidate_button_create(row_object,
-                                             _ime_candidate_expanded_event,
-                                             ime);
+                _ime_candidate_button_create(row_object, _ime_candidate_event, ime);
             if (ime->candidate_expanded_buttons[index] == NULL)
             {
                 return false;
@@ -2167,45 +2127,25 @@ static bool _ime_candidate_ui_create(app_ui_ime_t *ime)
     }
     lv_obj_remove_style_all(page_row);
     lv_obj_set_width(page_row, LV_PCT(100));
-    lv_obj_set_height(page_row, APP_UI_IME_CANDIDATE_HEIGHT - 8);
+    lv_obj_set_height(page_row, APP_UI_IME_KEY_ROW_HEIGHT);
     lv_obj_set_flex_flow(page_row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(page_row, LV_FLEX_ALIGN_SPACE_BETWEEN,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_all(page_row, 0, 0);
     _ime_make_passive(page_row);
-    ime->candidate_expanded_prev = lv_button_create(page_row);
+    ime->candidate_expanded_prev = _ime_navigation_button(page_row, LV_SYMBOL_LEFT, 80,
+        _ime_candidate_expanded_page_event, ime);
     ime->candidate_expanded_status = _ime_label_create(page_row, "",
         app_ui_font(APP_THEME_FONT_SMALL),
         lv_color_hex(APP_UI_COLOR_MUTED));
-    ime->candidate_expanded_next = lv_button_create(page_row);
+    ime->candidate_expanded_next = _ime_navigation_button(page_row, LV_SYMBOL_RIGHT, 80,
+        _ime_candidate_expanded_page_event, ime);
     if (ime->candidate_expanded_prev == NULL ||
             ime->candidate_expanded_next == NULL ||
             ime->candidate_expanded_status == NULL)
     {
         return false;
     }
-    _ime_style_button(ime->candidate_expanded_prev);
-    _ime_style_button(ime->candidate_expanded_next);
-    lv_obj_set_ext_click_area(ime->candidate_expanded_prev, 6);
-    lv_obj_set_ext_click_area(ime->candidate_expanded_next, 6);
-    lv_obj_set_width(ime->candidate_expanded_prev, 72);
-    lv_obj_set_width(ime->candidate_expanded_next, 72);
-    lv_obj_set_height(ime->candidate_expanded_prev, 32);
-    lv_obj_set_height(ime->candidate_expanded_next, 32);
-    lv_obj_set_user_data(ime->candidate_expanded_prev, (void *)(uintptr_t)1U);
-    lv_obj_set_user_data(ime->candidate_expanded_next, (void *)(uintptr_t)2U);
-    lv_obj_add_event_cb(ime->candidate_expanded_prev,
-                        _ime_candidate_expanded_page_event,
-                        LV_EVENT_CLICKED, ime);
-    lv_obj_add_event_cb(ime->candidate_expanded_next,
-                        _ime_candidate_expanded_page_event,
-                        LV_EVENT_CLICKED, ime);
-    _ime_label_create(ime->candidate_expanded_prev, "上一页",
-                      app_ui_font(APP_THEME_FONT_SMALL),
-                      lv_color_hex(APP_UI_COLOR_TEXT));
-    _ime_label_create(ime->candidate_expanded_next, "下一页",
-                      app_ui_font(APP_THEME_FONT_SMALL),
-                      lv_color_hex(APP_UI_COLOR_TEXT));
     lv_obj_set_hidden(ime->candidate_expanded, true);
     return true;
 }
@@ -2315,7 +2255,7 @@ static bool _ime_symbol_page_create(app_ui_ime_t *ime)
         }
         lv_obj_remove_style_all(row_object);
         lv_obj_set_width(row_object, LV_PCT(100));
-        lv_obj_set_height(row_object, APP_UI_IME_SYMBOL_BUTTON_HEIGHT);
+        lv_obj_set_height(row_object, APP_UI_IME_KEY_ROW_HEIGHT);
         lv_obj_set_flex_flow(row_object, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(row_object, LV_FLEX_ALIGN_START,
                               LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -2340,7 +2280,7 @@ static bool _ime_symbol_page_create(app_ui_ime_t *ime)
     }
     lv_obj_remove_style_all(bottom);
     lv_obj_set_width(bottom, LV_PCT(100));
-    lv_obj_set_height(bottom, APP_UI_IME_K9_BOTTOM_HEIGHT);
+    lv_obj_set_height(bottom, APP_UI_IME_KEY_ROW_HEIGHT);
     lv_obj_set_flex_flow(bottom, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(bottom, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -2403,7 +2343,8 @@ static esp_err_t _ime_language_overlay_create(app_ui_ime_t *ime)
     }
     _ime_style_button(ime->language_button);
     lv_obj_set_width(ime->language_button, LV_PCT(16));
-    lv_obj_set_height(ime->language_button, APP_UI_IME_LANGUAGE_KEY_HEIGHT);
+    /* Match the matrix's bottom row so the language key cannot steal Shift. */
+    lv_obj_set_height(ime->language_button, APP_UI_IME_KEY_ROW_HEIGHT);
     lv_obj_set_ignore_layout(ime->language_button, true);
     lv_obj_set_floating(ime->language_button, true);
     lv_obj_align(ime->language_button, LV_ALIGN_BOTTOM_LEFT, 0, 0);
@@ -2491,6 +2432,9 @@ lv_obj_t *app_ui_ime_add_textarea(app_ui_ime_t *ime, lv_obj_t *parent,
     if (config->password)
     {
         lv_textarea_set_password_mode(textarea, true);
+        /* U+00B7 has a visible glyph in the body font. LVGL's default
+         * U+2022 can resolve to a blank glyph with a full-width advance. */
+        lv_textarea_set_password_bullet(textarea, "·");
         lv_textarea_set_password_show_time(textarea, 1500U);
     }
     if (config->placeholder != NULL)
@@ -2617,11 +2561,6 @@ void app_ui_ime_destroy(app_ui_ime_t *ime)
     {
         lv_obj_remove_event_cb_with_user_data(ime->page->content,
                                               _ime_background_event, ime);
-    }
-    if (ime->candidate_expanded != NULL)
-    {
-        lv_obj_delete(ime->candidate_expanded);
-        ime->candidate_expanded = NULL;
     }
     if (ime->host != NULL)
     {

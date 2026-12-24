@@ -183,6 +183,8 @@ static void _files_detail_confirm_event(lv_event_t *event)
     if (file_service_session_delete(state->session, &state->data->target,
                                     &result) != ESP_OK)
     {
+        app_ui_sheet_dismiss(state->confirm_sheet);
+        state->confirm_sheet = NULL;
         _files_detail_set_status(state, files_error_text(result.reason), APP_UI_STATUS_WARNING);
         return;
     }
@@ -225,12 +227,13 @@ static void _files_detail_delete_event(lv_event_t *event)
     const bool directory = state->data->detail.kind == FILE_SERVICE_ENTRY_DIRECTORY;
     state->confirm_sheet = app_ui_sheet_open(state->page.root,
         directory ? "删除空目录" : "删除文件",
-        directory ? "仅空目录可以删除，目录内的内容不受影响" :
-        "此操作无法撤销");
+        state->data->detail.relative_path);
     if (state->confirm_sheet == NULL)
     {
         return;
     }
+    (void)app_ui_sheet_add_message(state->confirm_sheet,
+                                   directory ? "仅可删除空目录，无法撤销" : "此操作无法撤销");
     (void)app_ui_sheet_add_action(state->confirm_sheet, "删除", true,
                                   _files_detail_confirm_event, state);
     (void)app_ui_sheet_add_action(state->confirm_sheet, "取消", false,

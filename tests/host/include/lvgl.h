@@ -108,6 +108,7 @@ typedef int lv_text_align_t;
 #define LV_LABEL_LONG_WRAP           1
 #define LV_LABEL_LONG_SCROLL_CIRCULAR 2
 #define LV_LABEL_LONG_CLIP            3
+#define LV_LABEL_LONG_SCROLL          4
 #define LV_OBJ_FLAG_SCROLLABLE       1
 #define LV_OBJ_FLAG_CLICKABLE        2
 #define LV_OBJ_FLAG_CLICK_FOCUSABLE  4
@@ -490,6 +491,7 @@ APPS_HOST_LV_NOOP_2(lv_obj_set_scroll_dir, lv_obj_t *, int)
 APPS_HOST_LV_NOOP_2(lv_obj_set_scrollbar_mode, lv_obj_t *, int)
 APPS_HOST_LV_NOOP_2(lv_obj_set_width, lv_obj_t *, int32_t)
 APPS_HOST_LV_NOOP_2(lv_label_set_long_mode, lv_obj_t *, int)
+APPS_HOST_LV_NOOP_2(lv_textarea_set_password_bullet, lv_obj_t *, const char *)
 APPS_HOST_LV_NOOP_3(lv_obj_set_size, lv_obj_t *, int32_t, int32_t)
 APPS_HOST_LV_NOOP_3(lv_obj_set_style_bg_color, lv_obj_t *, lv_color_t, int)
 APPS_HOST_LV_NOOP_3(lv_obj_set_style_bg_opa, lv_obj_t *, int, int)
@@ -500,6 +502,7 @@ APPS_HOST_LV_NOOP_3(lv_obj_set_style_width, lv_obj_t *, int32_t, int)
 APPS_HOST_LV_NOOP_3(lv_obj_set_style_pad_all, lv_obj_t *, int32_t, int)
 APPS_HOST_LV_NOOP_3(lv_obj_set_style_pad_bottom, lv_obj_t *, int32_t, int)
 APPS_HOST_LV_NOOP_3(lv_obj_set_style_pad_column, lv_obj_t *, int32_t, int)
+APPS_HOST_LV_NOOP_3(lv_obj_set_style_text_letter_space, lv_obj_t *, int32_t, int)
 APPS_HOST_LV_NOOP_3(lv_obj_set_style_pad_gap, lv_obj_t *, int32_t, int)
 APPS_HOST_LV_NOOP_3(lv_obj_set_style_pad_left, lv_obj_t *, int32_t, int)
 APPS_HOST_LV_NOOP_3(lv_obj_set_style_pad_right, lv_obj_t *, int32_t, int)

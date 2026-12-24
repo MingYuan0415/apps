@@ -15,7 +15,7 @@ extern "C" {
 /** @brief Capacity of the rendered expression buffer. */
 #define CALCULATOR_MATH_EXPRESSION_BYTES 40U
 /** @brief Maximum characters one rendered value may occupy. */
-#define CALCULATOR_MATH_DISPLAY_CHARS 12U
+#define CALCULATOR_MATH_DISPLAY_CHARS 14U
 /** @brief Maximum digits the user may type into one entry. */
 #define CALCULATOR_MATH_MAX_DIGITS 12U
 
@@ -29,23 +29,24 @@ typedef enum
     CALCULATOR_MATH_OP_DIVIDE,     /**< Division. */
 } calculator_math_op_t;
 
-/**
- * @brief Calculator entry, pending operation and rendered lines.
- *
- * The engine owns only text and one accumulator: @c entry holds the digits the
- * user is typing, @c accumulator holds the committed left operand, @c pending
- * holds the operator awaiting its right operand, and @c display /
- * @c expression are the two lines a page renders. Every field is plain data,
- * so the whole state can live in a Page's private arena.
- */
+/** @brief Source of the current operand. */
+typedef enum
+{
+    CALCULATOR_INPUT_NONE,    /**< No new operand since the last operation. */
+    CALCULATOR_INPUT_DIGITS,  /**< Editable decimal text, including an explicit zero. */
+    CALCULATOR_INPUT_VALUE,   /**< A computed operand, kept at full precision. */
+} calculator_input_t;
+
+/** @brief Calculator state retained for the lifetime of one page instance. */
 typedef struct calculator_math
 {
     char entry[CALCULATOR_MATH_ENTRY_BYTES]; /**< Digits being typed. */
     char display[CALCULATOR_MATH_DISPLAY_BYTES]; /**< Primary line. */
     char expression[CALCULATOR_MATH_EXPRESSION_BYTES]; /**< History line. */
     double accumulator; /**< Committed left operand. */
+    double value; /**< Unary result, independent of its display precision. */
     calculator_math_op_t pending; /**< Operator awaiting a right operand. */
-    bool entry_active; /**< @c entry is being edited and @c display shows it. */
+    calculator_input_t input; /**< Selects the operand used on commit. */
     bool error; /**< Last operation failed; only a reset or digit recovers. */
 } calculator_math_t;
 
@@ -75,8 +76,7 @@ void calculator_math_decimal(calculator_math_t *math);
 /**
  * @brief Toggle the sign of the current entry.
  *
- * Without an active entry the displayed result becomes the new entry first, so
- * the edit is visible; a result rendered in scientific notation is left alone.
+ * A computed result changes sign without parsing its rounded display text.
  *
  * @param math is the calculator to update.
  */
@@ -91,9 +91,8 @@ void calculator_math_percent(calculator_math_t *math);
 /**
  * @brief Delete the last character of the current entry.
  *
- * Deleting the last remaining character leaves "0" and ends the entry, so the
- * next digit starts a new number. Inactive entries and the error state ignore
- * the call.
+ * Deleting the last digit or clearing a unary result supplies an explicit
+ * zero. With no operand or during an error the call is ignored.
  *
  * @param math is the calculator to update.
  */
@@ -132,9 +131,8 @@ void calculator_math_equals(calculator_math_t *math);
 /**
  * @brief Render one value into the display line format.
  *
- * Prints the shortest of three fixed precisions that fits
- * CALCULATOR_MATH_DISPLAY_CHARS characters, prints "0" for either zero sign,
- * and never emits a non-finite or truncated number.
+ * Retain up to the full input precision within the character budget. Use
+ * an empty string if the supplied buffer cannot hold a complete value.
  *
  * @param value is the value to render.
  * @param text receives the rendered text.

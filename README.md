@@ -37,10 +37,10 @@ drivers directly.
   letter keys with their T9 digit hints, and long press enters the digit;
   the bottom row carries symbol, language, cursor, space, and commit controls.
   The composition strip shows only the selected pinyin spelling, never the T9
-  digit sequence. Chinese candidates are merged across
-  the matching pinyin spellings, with a six-slot candidate row and an
-  expandable three-row candidate grid above the keypad; candidate paging and
-  expansion do not rebuild the keyboard.
+  digit sequence. The first row shows five candidates merged across
+  matching spellings and an expand key. Expanding replaces the keypad
+  with two more rows of six distinct candidates and a pager. Arrows stay
+  at opposite ends, with the page number centered even on a partial page.
   The keyboard and candidate rows use the full page width; the app-manager
   pass-through
   edge-back gate classifies only a real inward gesture, so taps on edge
@@ -52,8 +52,7 @@ drivers directly.
   field when true. `app_ui_ime_commit()` commits the active composition and
   returns false without hiding the keyboard when the commit fails. Call
   `app_ui_ime_destroy()` before `app_ui_page_destroy()`: it removes
-  bound textarea and content callbacks before deleting the keyboard host and
-  floating candidate grid.
+  bound textarea and content callbacks before deleting the keyboard host.
 - `home_app/`: a 60-tick ring sweeps to the current second around the local
   time and drains at each minute boundary. When the weather summary or alert
   needs more room, the seconds dial moves beside the time. The top row sits
@@ -78,7 +77,8 @@ drivers directly.
   has a large central play/pause action. The pencil opens duration or
   work/break presets. Custom duration uses successive hour and minute
   rollers. The bottom arrow returns from minutes to hours with the draft
-  intact. The top-left close icon discards the draft at either step.
+  intact. Waking the display restores both the draft and the current step.
+  The top-left close icon discards the draft at either step.
   The check mark applies the duration. While the stopwatch runs, the flag to the right of Pause records
   a lap in one tap. Reset stays in the options menu.
 - `recorder_app/` contains the recording home, playback library and details.
@@ -94,10 +94,11 @@ drivers directly.
   mounted) rather than 0 MB. The home page reads the index count only; when
   the index is stale (the card was written or deleted outside the app) it
   actively requests a republish and never stays on the previous card's count.
-  Each playback library row is "local recording time + duration + arrow";
-  tapping it goes directly to the detail page (duration, size, recording time,
-  playback progress, play/stop and delete); deletion is confirmed twice on the
-  detail page and returns to the list on success. When the index generation or
+  Each playback library row pairs the duration with a short file identifier.
+  Local recording times include seconds when available. Tap a row for the
+  full filename, duration, size, recording time and playback controls. The
+  delete confirmation repeats the filename. Successful deletion returns to
+  the list. When the index generation or
   the content revision does not match, the list refuses the jump and the
   detail page hides play and delete and shows "内容已变化" (content has
   changed). Long-pressing any row in the list enters multi-select: the row-end
@@ -119,14 +120,18 @@ drivers directly.
   confirm with the check mark. Today has an accent tint and the
   selected day with an accent outline; a day rollover is followed by its own
   1 s timer, the grid is rebuilt for the displayed month, and the page fits a
-  single screen without scrolling.
+  single screen without scrolling. Waking the display preserves the selected
+  date. Tap Today to return to the current date.
 - `calculator_app/`: single-page four-function calculator, a static page (no
   timer/subscription) with a fixed 5 x 4 keypad; the expression row and the
   result row are each single-line and right-aligned; the engine is the pure
   logic module `calculator_math`, supporting decimal point, ±, percent and
   backspace, evaluating left to right in operation order; divide-by-zero and
   overflow enter an error state and are reset by `C` or a digit key. The
-  computation lives only in page memory; re-entering the app starts from 0.
+  calculation survives screen rebuilds within the same page instance.
+  Erasing the last digit leaves an explicit zero. With no right operand
+  entered, equals repeats the left operand. Computed values retain their
+  numeric precision independently of the formatted display.
 - `level_app/`: IMU bubble level; the calibration offset is read and written
   through `chore_service` short tasks and retained across mounts; after a
   factory reset it is reloaded as zero.
@@ -143,7 +148,8 @@ drivers directly.
   selection and deletion bind the relative path, the mount generation and the
   content revision number; old rows cannot be selected during a read/page
   turn. Details show the full path, type, size and actual modification time;
-  deletion is confirmed twice and is not recursive; busy, stale, non-empty
+  the delete confirmation shows the full relative path. Deletion is
+  nonrecursive. Busy, stale, non-empty
   directory, permission, path too long and media failure are hinted
   separately.
   A new list request immediately invalidates the displayed batch, and the old
@@ -155,7 +161,8 @@ drivers directly.
 - `notes_app/` provides `root` and `editor` routes. The plus icon opens the
   creation menu. A row opens the editor, with read-only to-do status on the
   second line. The ellipsis opens completion, pin, conversion and deletion
-  actions. Each record has a file in the configured `app_storage` data root.
+  actions. The menu and individual delete confirmation preview the first
+  two nonblank lines. Each record has a file in the configured `app_storage` data root.
   The app retains up to 64 records of 1 to 2048 UTF-8 bytes, with normalized
   `TODO`, `DONE` and `PINNED` flags; whitespace-only text is rejected. Pinned
   records come first, followed by non-pinned incomplete to-dos, plain notes and
@@ -204,7 +211,9 @@ drivers directly.
   SSID/password entry uses `app_ui_ime`, validates the connectivity-manager
   SSID/password policy, and submits through
   `connectivity_manager_request_connect()`. Settings, Setup and Weather share this
-  credential page in `common/`. The active IPv4 link, nearby networks and other
+  credential page in `common/`. A screen rebuild restores the SSID and
+  editing field. Leaving the foreground clears the password. The active
+  IPv4 link, nearby networks and other
   saved networks are grouped without repeating an SSID/security pair. Saved
   rows offer direct connection, password replacement for personal networks
   and confirmed removal. Clearing every entry has a separate confirmation.
@@ -263,7 +272,11 @@ drivers directly.
   labels in place, including “未生效”, “已结束” and “已解除”. Details show the
   validity period and protective advice before the description.
   The location and refresh button stay in the header while the forecast
-  scrolls. Pull down or tap refresh to request an update. When offline
+  scrolls. Long names use up to two lines, breaking between city and district
+  when both fit individually. When only a shorter name fits,
+  the full location appears at the end of the forecast. Temperature sizing
+  uses the rendered width, including the sign and degree symbol.
+  Pull down or tap refresh to request an update. When offline
   without a reading, open Wi-Fi settings and return directly to Weather.
   With a reading, the offline header shows the cache or expiry label and
   the last known update time. The date appears when the local day changes.
@@ -291,7 +304,8 @@ drivers directly.
   full track details and the three-line preview for lyrics. The transport
   row keeps previous and next (64 px each) beside play/pause (80 px).
   Queue position and elapsed time are read-only. The top-right button
-  opens the catalog. Volume opens the system editor. The ellipsis opens
+  opens the catalog. The volume icon reflects speaker mute and opens the
+  system editor. The ellipsis opens
   the queue, mode and stop actions. Stopping clears the queue after
   confirmation. Returning to the catalog or login closes any open track
   details, playback options or stop confirmation. Recoverable failures offer retry.

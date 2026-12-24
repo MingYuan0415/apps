@@ -3,8 +3,6 @@
 
 #include "clock_app_internal.h"
 
-#include <string.h>
-
 #define CLOCK_DURATION_HOURS 12U
 
 typedef struct clock_duration_state
@@ -112,6 +110,7 @@ static void _duration_new_intent(const app_manager_page_context_t *context)
     (void)clock_ui_take_minutes_argument(&minutes);
     state->hours = minutes / 60U;
     state->minutes = minutes % 60U;
+    state->minute_step = false;
     if (state->roller != NULL)
     {
         _duration_step(state, false);
@@ -143,7 +142,7 @@ static void _duration_mount(const app_manager_page_context_t *context)
     state->primary = app_ui_icon_button_create(controls, APP_IMAGE_UI_FORWARD, LV_SYMBOL_RIGHT,
         APP_UI_BUTTON_HEIGHT, APP_UI_BUTTON_PRIMARY, _duration_action, state);
     lv_obj_set_style_opa(state->primary, LV_OPA_40, LV_STATE_DISABLED);
-    _duration_new_intent(context);
+    _duration_step(state, state->minute_step);
     lv_obj_add_event_cb(roller, _duration_changed, LV_EVENT_VALUE_CHANGED, state);
 }
 
@@ -151,11 +150,15 @@ static void _duration_unmount(const app_manager_page_context_t *context)
 {
     clock_duration_state_t *state = context->state;
     app_ui_page_destroy(&state->page);
-    memset(state, 0, sizeof(*state));
+    state->roller = NULL;
+    state->summary_label = NULL;
+    state->previous = NULL;
+    state->primary = NULL;
 }
 
 static const app_manager_page_ops_t s_clock_duration_ops =
 {
+    .start = _duration_new_intent,
     .mount = _duration_mount,
     .new_intent = _duration_new_intent,
     .unmount = _duration_unmount,

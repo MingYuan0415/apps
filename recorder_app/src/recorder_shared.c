@@ -59,7 +59,13 @@ void recorder_ui_format_size(uint64_t bytes, char *output, size_t output_size)
     }
 }
 
-void recorder_ui_format_time(const recorder_service_file_t *file, char *output,
+const char *recorder_ui_filename(const recorder_service_file_t *file)
+{
+    const char *base = strrchr(file->target.name, '/');
+    return base != NULL ? base + 1 : file->target.name;
+}
+
+bool recorder_ui_format_time(const recorder_service_file_t *file, char *output,
                              size_t output_size)
 {
     if (file->has_mtime && file->modified_epoch_s >= RECORDER_UI_MIN_EPOCH_S)
@@ -67,16 +73,13 @@ void recorder_ui_format_time(const recorder_service_file_t *file, char *output,
         const time_t stamp = (time_t)file->modified_epoch_s;
         struct tm local_time;
         if (localtime_r(&stamp, &local_time) != NULL &&
-                strftime(output, output_size, "%m-%d %H:%M", &local_time) > 0U)
+                strftime(output, output_size, "%m-%d %H:%M:%S", &local_time) > 0U)
         {
-            return;
+            return true;
         }
     }
-    /* No usable clock: the boot-counter stem is still an identity, and the
-     * detail Page shows the same text so both views agree. */
-    const char *base = strrchr(file->target.name, '/');
-    base = base != NULL ? base + 1 : file->target.name;
-    (void)snprintf(output, output_size, "%s", base);
+    (void)snprintf(output, output_size, "%s", recorder_ui_filename(file));
+    return false;
 }
 
 const char *recorder_ui_error_text(esp_err_t error)

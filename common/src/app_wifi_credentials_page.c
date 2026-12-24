@@ -59,6 +59,7 @@ typedef struct app_wifi_credentials_state
     const app_manager_nav_request_t *success_request;
     connectivity_manager_operation_id_t cancel_operation;
     bool password_visible;
+    bool editing_ssid;
 } app_wifi_credentials_state_t;
 
 _Static_assert(sizeof(app_wifi_credentials_state_t) <=
@@ -583,6 +584,9 @@ static void _credentials_mount(const app_manager_page_context_t *context)
         _credentials_show_status(state, "输入框创建失败");
         return;
     }
+    /* Keep the field name and the cursor together above a full candidate page. */
+    lv_obj_set_height(state->ssid_input, APP_UI_CHIP_HEIGHT);
+    lv_obj_set_style_pad_ver(state->ssid_input, APP_UI_GAP_TIGHT, 0);
     lv_obj_add_event_cb(state->ssid_input, _credentials_field_ready,
                         LV_EVENT_READY, state);
     lv_obj_add_event_cb(state->ssid_input, _credentials_field_changed,
@@ -601,7 +605,7 @@ static void _credentials_mount(const app_manager_page_context_t *context)
     lv_obj_t *password_line = lv_obj_create(state->password_row);
     lv_obj_remove_style_all(password_line);
     lv_obj_set_width(password_line, LV_PCT(100));
-    lv_obj_set_height(password_line, APP_UI_ROW_HEIGHT);
+    lv_obj_set_height(password_line, APP_UI_CHIP_HEIGHT);
     lv_obj_set_flex_flow(password_line, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(password_line, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -626,6 +630,8 @@ static void _credentials_mount(const app_manager_page_context_t *context)
     else
     {
         lv_obj_set_width(state->password_input, 0);
+        lv_obj_set_height(state->password_input, APP_UI_CHIP_HEIGHT);
+        lv_obj_set_style_pad_ver(state->password_input, APP_UI_GAP_TIGHT, 0);
         lv_obj_set_flex_grow(state->password_input, 1);
         lv_obj_add_event_cb(state->password_input, _credentials_field_ready,
                             LV_EVENT_READY, state);
@@ -633,7 +639,7 @@ static void _credentials_mount(const app_manager_page_context_t *context)
                             LV_EVENT_VALUE_CHANGED, state);
     }
     state->reveal_button = app_ui_icon_button_create(password_line, APP_IMAGE_UI_EYE_OPEN,
-        LV_SYMBOL_EYE_OPEN, APP_UI_ROW_HEIGHT, APP_UI_BUTTON_SECONDARY, _credentials_reveal_event, state);
+        LV_SYMBOL_EYE_OPEN, APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY, _credentials_reveal_event, state);
 
     state->hint_label = _credentials_add_label(form, CREDENTIALS_PASSWORD_HINT);
     lv_obj_set_width(state->hint_label, LV_PCT(100));
@@ -670,7 +676,7 @@ static void _credentials_resume(const app_manager_page_context_t *context)
     {
         lv_timer_resume(state->poll_timer);
     }
-    lv_obj_t *initial = state->target.ssid[0] == '\0' ? state->ssid_input :
+    lv_obj_t *initial = state->editing_ssid || state->target.ssid[0] == '\0' ? state->ssid_input :
                         (_credentials_is_open(state) ? NULL : state->password_input);
     if (initial != NULL)
     {
@@ -702,6 +708,19 @@ static esp_err_t _credentials_pause(const app_manager_page_context_t *context)
     if (state->poll_timer != NULL)
     {
         lv_timer_pause(state->poll_timer);
+    }
+    /* Keep the editable network name across screen rebuilds. The password
+     * belongs only to the current foreground form. */
+    if (state->ssid_input != NULL)
+    {
+        state->editing_ssid = state->ime.active_textarea == state->ssid_input;
+        const char *ssid = lv_textarea_get_text(state->ssid_input);
+        const size_t length = strlen(ssid);
+        if (length <= APP_WIFI_CREDENTIALS_SSID_MAX_BYTES)
+        {
+            memcpy(state->target.ssid, ssid, length + 1U);
+            state->target.ssid_length = (uint8_t)length;
+        }
     }
     app_ui_ime_pause(&state->ime);
     _credentials_scrub_password(state);
@@ -783,6 +802,7 @@ static void _credentials_new_intent(
         _credentials_show_status(state, "已取消连接");
     }
     state->target = target;
+    state->editing_ssid = false;
     if (state->page.root != NULL)
     {
         _credentials_apply_target(state);

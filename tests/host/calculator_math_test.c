@@ -105,7 +105,7 @@ static void test_backspace(void)
     calculator_math_backspace(&math);
     calculator_math_backspace(&math);
     _assert_display(&math, "0");
-    /* The entry is finished, so the next digit starts a new number. */
+    /* The next digit replaces the edited zero. */
     _type(&math, "7");
     _assert_display(&math, "7");
 }
@@ -133,7 +133,7 @@ static void test_sign(void)
     _assert_display(&math, "12");
     calculator_math_sign(&math);
     _assert_display(&math, "-12");
-    _assert_expression(&math, "5 + 7 =");
+    _assert_expression(&math, "");
 }
 
 static void test_percent(void)
@@ -260,6 +260,72 @@ static void test_equals_rules(void)
     _assert_expression(&math, "49 + 1 =");
 }
 
+static void test_correct_and_commit(void)
+{
+    calculator_math_t math;
+    calculator_math_init(&math);
+    _type(&math, "2");
+    calculator_math_operator(&math, CALCULATOR_MATH_OP_ADD);
+    _type(&math, "3");
+    calculator_math_backspace(&math);
+    _assert_display(&math, "0");
+    calculator_math_equals(&math);
+    _assert_expression(&math, "2 + 0 =");
+    _assert_display(&math, "2");
+
+    _type(&math, "7");
+    _assert_expression(&math, "");
+    calculator_math_operator(&math, CALCULATOR_MATH_OP_DIVIDE);
+    _type(&math, "1");
+    calculator_math_sign(&math);
+    calculator_math_backspace(&math);
+    calculator_math_operator(&math, CALCULATOR_MATH_OP_ADD);
+    assert(calculator_math_is_error(&math));
+
+    _type(&math, "100000000001");
+    calculator_math_operator(&math, CALCULATOR_MATH_OP_SUBTRACT);
+    _type(&math, "100000000000");
+    calculator_math_equals(&math);
+    _assert_expression(&math, "100000000001 - 100000000000 =");
+    _assert_display(&math, "1");
+    calculator_math_decimal(&math);
+    _assert_expression(&math, "");
+}
+
+static void test_computed_operand(void)
+{
+    calculator_math_t math;
+    calculator_math_init(&math);
+    _type(&math, "0.001");
+    calculator_math_percent(&math);
+    _assert_display(&math, "1e-05");
+    calculator_math_backspace(&math);
+    calculator_math_backspace(&math);
+    _assert_display(&math, "0");
+
+    _type(&math, "0.001");
+    calculator_math_percent(&math);
+    _type(&math, "5");
+    _assert_display(&math, "5");
+    calculator_math_operator(&math, CALCULATOR_MATH_OP_MULTIPLY);
+    _type(&math, "0.001");
+    calculator_math_percent(&math);
+    calculator_math_sign(&math);
+    calculator_math_equals(&math);
+    _assert_display(&math, "-5e-05");
+
+    calculator_math_clear(&math);
+    _type(&math, "1");
+    calculator_math_operator(&math, CALCULATOR_MATH_OP_DIVIDE);
+    _type(&math, "3");
+    calculator_math_equals(&math);
+    calculator_math_percent(&math);
+    calculator_math_operator(&math, CALCULATOR_MATH_OP_MULTIPLY);
+    _type(&math, "300");
+    calculator_math_equals(&math);
+    assert(fabs(math.accumulator - 1.0) < 1e-15);
+}
+
 static void test_clear(void)
 {
     calculator_math_t math;
@@ -329,7 +395,7 @@ static void test_format(void)
     calculator_math_format(0.1 + 0.2, text, sizeof(text));
     assert(strcmp(text, "0.3") == 0);
     calculator_math_format(1.0 / 3.0, text, sizeof(text));
-    assert(strcmp(text, "0.3333333333") == 0);
+    assert(strcmp(text, "0.333333333333") == 0);
     calculator_math_format(INFINITY, text, sizeof(text));
     assert(strcmp(text, "错误") == 0);
     calculator_math_format(NAN, text, sizeof(text));
@@ -370,6 +436,8 @@ int main(void)
     test_subtract_multiply_divide();
     test_chained_operators();
     test_equals_rules();
+    test_correct_and_commit();
+    test_computed_operand();
     test_clear();
     test_divide_by_zero();
     test_overflow();

@@ -10,7 +10,6 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <string.h>
 
 #define CALCULATOR_COLOR_TEXT       APP_UI_COLOR_TEXT
 #define CALCULATOR_COLOR_MUTED      APP_UI_COLOR_MUTED
@@ -218,6 +217,24 @@ static const calculator_key_t s_keys[] =
 _Static_assert(CALCULATOR_KEY_COUNT % CALCULATOR_KEY_COLUMNS == 0U,
                "Calculator keypad must hold whole rows");
 
+/* Keep ordinary values at their natural spacing. A long expression can use
+ * slightly tighter figures before needing a horizontal scroll. */
+static void _calculator_display_text(lv_obj_t *label, const char *text)
+{
+    const int32_t width = lv_obj_get_width(label);
+    lv_point_t size;
+    const lv_font_t *font = lv_obj_get_style_text_font(label, 0);
+    lv_text_get_size(&size, text, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    int32_t spacing = 0;
+    if (width > 0 && size.x > width)
+    {
+        lv_text_get_size(&size, text, font, -1, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        spacing = size.x > width ? -2 : -1;
+    }
+    lv_obj_set_style_text_letter_space(label, spacing, 0);
+    app_ui_label_set_text_if(label, text);
+}
+
 static void _calculator_render(calculator_page_state_t *state)
 {
     const uint32_t color = calculator_math_is_error(&state->math) ?
@@ -225,12 +242,12 @@ static void _calculator_render(calculator_page_state_t *state)
     if (state->value_label != NULL)
     {
         lv_obj_set_style_text_color(state->value_label, lv_color_hex(color), 0);
-        app_ui_label_set_text_if(state->value_label,
+        _calculator_display_text(state->value_label,
                                  calculator_math_display(&state->math));
     }
     if (state->expression_label != NULL)
     {
-        app_ui_label_set_text_if(state->expression_label,
+        _calculator_display_text(state->expression_label,
                                  calculator_math_expression(&state->math));
     }
 }
@@ -347,7 +364,7 @@ static void _calculator_build_display(calculator_page_state_t *state)
     if (state->expression_label != NULL)
     {
         lv_obj_set_width(state->expression_label, LV_PCT(100));
-        lv_label_set_long_mode(state->expression_label, LV_LABEL_LONG_DOT);
+        lv_label_set_long_mode(state->expression_label, LV_LABEL_LONG_SCROLL);
         lv_obj_add_style(state->expression_label, &s_label_right, 0);
         lv_obj_set_style_text_font(state->expression_label,
                                    app_ui_font(APP_THEME_FONT_SMALL), 0);
@@ -360,7 +377,7 @@ static void _calculator_build_display(calculator_page_state_t *state)
     if (state->value_label != NULL)
     {
         lv_obj_set_width(state->value_label, LV_PCT(100));
-        lv_label_set_long_mode(state->value_label, LV_LABEL_LONG_DOT);
+        lv_label_set_long_mode(state->value_label, LV_LABEL_LONG_SCROLL);
         lv_obj_add_style(state->value_label, &s_label_right, 0);
         lv_obj_set_style_text_font(state->value_label,
                                    app_ui_font(APP_THEME_FONT_BIGL), 0);
@@ -410,18 +427,21 @@ static void _calculator_build_keypad(calculator_page_state_t *state)
     }
 }
 
+static void _calculator_start(const app_manager_page_context_t *context)
+{
+    calculator_page_state_t *state = context->state;
+    calculator_math_init(&state->math);
+}
+
 static void _calculator_mount(const app_manager_page_context_t *context)
 {
     calculator_page_state_t *state = context->state;
-    /* A remount reuses the arena, so every render cache and the calculation
-     * itself restart from the initial state. */
-    memset(state, 0, sizeof(*state));
-    calculator_math_init(&state->math);
     _calculator_styles_init();
     app_ui_page_create_task(&state->page, "计算器", APP_UI_PAGE_FOCUS);
     lv_obj_set_style_pad_bottom(state->page.content, APP_UI_GAP, 0);
     _calculator_build_display(state);
     _calculator_build_keypad(state);
+    lv_obj_update_layout(state->page.root);
     _calculator_render(state);
 }
 
@@ -435,6 +455,7 @@ static void _calculator_unmount(const app_manager_page_context_t *context)
 
 static const app_manager_page_ops_t s_calculator_ops =
 {
+    .start = _calculator_start,
     .mount = _calculator_mount,
     .unmount = _calculator_unmount,
 };

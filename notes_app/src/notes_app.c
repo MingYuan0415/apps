@@ -8,6 +8,95 @@
 
 #include <string.h>
 
+static bool _notes_line_blank(const char *start, const char *end)
+{
+    const uint8_t *cursor = (const uint8_t *)start;
+    const uint8_t *limit = (const uint8_t *)end;
+    while (cursor < limit)
+    {
+        if (*cursor == ' ' || *cursor == '\t' || *cursor == '\r')
+        {
+            ++cursor;
+            continue;
+        }
+        if ((size_t)(limit - cursor) >= 3U && cursor[0] == 0xE3U &&
+                cursor[1] == 0x80U && cursor[2] == 0x80U)
+        {
+            cursor += 3;
+            continue;
+        }
+        return false;
+    }
+    return true;
+}
+
+bool notes_next_line(const char **cursor, const char **start,
+                     size_t *length)
+{
+    const char *scan = *cursor;
+    while (*scan != '\0')
+    {
+        const char *line_start = scan;
+        while (*scan != '\0' && *scan != '\n')
+        {
+            ++scan;
+        }
+        const char *line_end = scan;
+        const char *next = *scan == '\n' ? scan + 1 : scan;
+        *cursor = next;
+        if (!_notes_line_blank(line_start, line_end))
+        {
+            *start = line_start;
+            *length = (size_t)(line_end - line_start);
+            return true;
+        }
+        scan = next;
+    }
+    return false;
+}
+
+void notes_preview(const char *text, char *out)
+{
+    size_t used = 0U;
+    for (unsigned line = 0; line < 2U; ++line)
+    {
+        const char *start;
+        size_t length;
+        if (!notes_next_line(&text, &start, &length))
+        {
+            break;
+        }
+        if (line > 0U)
+        {
+            out[used++] = '\n';
+        }
+        if (length <= NOTES_PREVIEW_LINE_BYTES)
+        {
+            memcpy(out + used, start, length);
+            used += length;
+            continue;
+        }
+        /* Preserve both ends when the distinguishing words come last. */
+        size_t head = NOTES_PREVIEW_LINE_BYTES * 2U / 3U;
+        size_t tail = length - NOTES_PREVIEW_LINE_BYTES / 3U;
+        while (((uint8_t)start[head] & 0xC0U) == 0x80U)
+        {
+            --head;
+        }
+        while (tail < length && ((uint8_t)start[tail] & 0xC0U) == 0x80U)
+        {
+            ++tail;
+        }
+        memcpy(out + used, start, head);
+        used += head;
+        memcpy(out + used, "…", sizeof("…") - 1U);
+        used += sizeof("…") - 1U;
+        memcpy(out + used, start + tail, length - tail);
+        used += length - tail;
+    }
+    out[used] = '\0';
+}
+
 static void _notes_navigation_complete(esp_err_t result, void *context)
 {
     (void)context;

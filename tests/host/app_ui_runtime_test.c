@@ -1169,6 +1169,35 @@ static void _test_ime(void)
     assert(ime.t9_candidate_count == 0U);
     assert(ime.t9_candidates[0] == '\0');
 
+    /* All rows share a single index space. The last partial page keeps
+     * its empty slots inert, even after a trip back to the first page. */
+    _fake_fire(two, LV_EVENT_CLICKED);
+    _fake_fire(two, LV_EVENT_CLICKED);
+    _fake_fire(ime.candidate_expand_button, LV_EVENT_CLICKED);
+    assert(ime.t9_expanded && (ime.k9_pad->flags & LV_OBJ_FLAG_HIDDEN) != 0U);
+    assert(!lv_obj_is_clickable(ime.candidate_expanded_prev));
+    assert(lv_obj_is_clickable(ime.candidate_expanded_next));
+    for (size_t i = 0U; i < APP_UI_IME_COMPACT_COLUMNS; ++i)
+    {
+        assert((uintptr_t)lv_obj_get_user_data(ime.candidate_buttons[i]) == i + 1U);
+    }
+    for (size_t i = 0U; i < APP_UI_IME_CANDIDATE_ROWS * APP_UI_IME_CANDIDATE_COLUMNS; ++i)
+    {
+        assert((uintptr_t)lv_obj_get_user_data(ime.candidate_expanded_buttons[i]) ==
+               APP_UI_IME_COMPACT_COLUMNS + i + 1U);
+    }
+    _fake_fire(ime.candidate_expanded_next, LV_EVENT_CLICKED);
+    assert(!lv_obj_is_clickable(ime.candidate_expanded_next));
+    assert(!lv_obj_is_clickable(ime.candidate_buttons[2]));
+    assert(!lv_obj_is_clickable(ime.candidate_expanded_buttons[0]));
+    _fake_fire(ime.candidate_expanded_prev, LV_EVENT_CLICKED);
+    assert(ime.t9_expanded_page == 0U && lv_obj_is_clickable(ime.candidate_buttons[2]));
+    _fake_fire(ime.candidate_expanded_next, LV_EVENT_CLICKED);
+    _fake_fire(ime.candidate_buttons[1], LV_EVENT_CLICKED);
+    assert(strcmp(lv_textarea_get_text(textarea), "擦") == 0);
+    assert(!ime.t9_expanded && (ime.k9_pad->flags & LV_OBJ_FLAG_HIDDEN) == 0U);
+    lv_textarea_set_text(textarea, "");
+
     /* A failed commit must not let the pending space reach the field. */
     ime.t9_digit_count = 1U;
     ime.t9_digits[0] = '2';

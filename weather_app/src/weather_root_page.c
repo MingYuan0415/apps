@@ -51,6 +51,7 @@ typedef struct weather_root_state
     lv_obj_t *humidity;
     lv_obj_t *rain;
     lv_obj_t *wind;
+    lv_obj_t *full_location;
     lv_obj_t *empty;
     lv_obj_t *wifi;
     const weather_service_snapshot_t *snapshot;
@@ -411,23 +412,27 @@ static void _weather_root_current(weather_root_state_t *state, const weather_ser
         app_ui_icon_set_color(state->image, WEATHER_COLOR_TEXT);
         state->current_icon = icon;
     }
-    const bool wide = current != NULL && (current->temperature_tenths_c <= -95 ||
-                                          current->temperature_tenths_c >= 995);
-    /* Keep the condition below the bright area even for a wide signed reading. */
+    char value[96] = "--°";
+    if (current != NULL)
+    {
+        snprintf(value, sizeof(value), "%.0f°", current->temperature_tenths_c / 10.0);
+    }
+    /* Leave the bright part of the sky clear and keep the condition on its baseline. */
     const lv_font_t *display = app_ui_font(APP_THEME_FONT_DISPLAY);
-    const lv_font_t *font = wide ? app_ui_font(APP_THEME_FONT_TITLE) : display;
+    lv_obj_update_layout(state->summary);
+    const int32_t width = lv_obj_get_content_width(state->summary);
+    lv_point_t size;
+    lv_text_get_size(&size, value, display, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    const lv_font_t *font = size.x > width * 3 / 4 ? app_ui_font(APP_THEME_FONT_TITLE) : display;
     lv_obj_set_style_text_font(state->temperature, font, 0);
     lv_obj_set_style_pad_ver(state->temperature,
                              (lv_font_get_line_height(display) - lv_font_get_line_height(font)) / 2, 0);
+    app_ui_label_set_text_if(state->temperature, value);
     if (current == NULL)
     {
-        app_ui_label_set_text_if(state->temperature, "--°");
         app_ui_label_set_text_if(state->condition, "暂无天气");
         return;
     }
-    char value[96];
-    snprintf(value, sizeof(value), "%.0f°", current->temperature_tenths_c / 10.0);
-    app_ui_label_set_text_if(state->temperature, value);
     app_ui_label_set_text_if(state->condition, current->condition_text[0] ? current->condition_text : "天气未知");
     snprintf(value, sizeof(value), "体感%.0f°", current->feels_like_tenths_c / 10.0);
     if (daily != NULL && !daily->meta.stale && !daily->meta.expired)
@@ -597,10 +602,12 @@ static void _weather_root_preview_tick(lv_timer_t *timer)
 static void _weather_root_title(weather_root_state_t *state)
 {
     const weather_service_snapshot_t *snapshot = state->snapshot;
+    const weather_service_location_t *location =
+        snapshot != NULL && snapshot->location.available ? &snapshot->location : NULL;
     char place[APPS_WEATHER_PLACE_BYTES] = "天气";
-    if (snapshot != NULL && snapshot->location.available)
+    if (location != NULL)
     {
-        apps_weather_location_format(place, sizeof(place), &snapshot->location, state->previous_location);
+        apps_weather_location_format(place, sizeof(place), location, state->previous_location);
     }
     lv_obj_update_layout(state->page.header);
     const lv_font_t *title_font = app_ui_font(APP_THEME_FONT_HEAD);
@@ -611,6 +618,45 @@ static void _weather_root_title(weather_root_state_t *state)
     {
         title_font = app_ui_font(APP_THEME_FONT_BODY);
     }
+    /* Bound the pinned heading. Keep the full place in the scrolling forecast
+     * when a city and district together would bury the observation. */
+    lv_text_get_size(&size, place, title_font, 0, 0, width, LV_TEXT_FLAG_NONE);
+    const int32_t line_height = lv_font_get_line_height(title_font);
+    const int32_t max_height = 2 * line_height;
+    const bool compact = location != NULL && width > 0 && size.y > max_height;
+    const char *prefix = state->previous_location ? "上次 · " : "";
+    lv_obj_set_hidden(state->full_location, !compact);
+    if (compact)
+    {
+        app_ui_label_set_text_if(state->full_location, place);
+        const char *names[] = {location->district, location->city};
+        for (unsigned i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
+        {
+            if (!names[i][0])
+            {
+                continue;
+            }
+            snprintf(place, sizeof(place), "%s%s", prefix, names[i]);
+            lv_text_get_size(&size, place, title_font, 0, 0, width, LV_TEXT_FLAG_NONE);
+            if (size.y <= max_height)
+            {
+                break;
+            }
+        }
+    }
+    else if (location != NULL && width > 0 && size.y > line_height &&
+             location->city[0] && location->district[0] && strcmp(location->city, location->district) != 0)
+    {
+        /* Prefer whole place names when both fit on their own line. */
+        snprintf(place, sizeof(place), "%s%s\n%s", prefix, location->city, location->district);
+        lv_text_get_size(&size, place, title_font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        if (size.x > width)
+        {
+            apps_weather_location_format(place, sizeof(place), location, state->previous_location);
+        }
+    }
+    lv_label_set_long_mode(state->page.title, compact && size.y > max_height ?
+                           LV_LABEL_LONG_SCROLL : LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_font(state->page.title, title_font, 0);
     app_ui_label_set_text_if(state->page.title, place);
 }
@@ -705,7 +751,6 @@ static void _weather_root_mount(const app_manager_page_context_t *context)
     app_ui_page_create(&state->page, "天气", true);
     app_ui_page_set_subtitle(&state->page, "");
     lv_obj_t *parent = state->page.content;
-    lv_label_set_long_mode(state->page.title, LV_LABEL_LONG_WRAP);
     app_ui_page_set_action(&state->page, APP_IMAGE_UI_REFRESH, LV_SYMBOL_REFRESH,
                            _weather_root_refresh_event, state);
     lv_obj_set_style_pad_row(parent, APP_UI_GAP_TIGHT, 0);
@@ -724,6 +769,11 @@ static void _weather_root_mount(const app_manager_page_context_t *context)
     lv_label_set_text(wifi_title, "Wi-Fi 设置");
     weather_ui_symbol(state->wifi, LV_SYMBOL_RIGHT, WEATHER_COLOR_MUTED);
     _weather_root_create_outlook(state, parent);
+    state->full_location = weather_ui_caption(parent, "", WEATHER_COLOR_TEXT);
+    lv_obj_set_width(state->full_location, LV_PCT(100));
+    lv_obj_set_style_pad_all(state->full_location, APP_UI_GAP, 0);
+    _weather_root_style_card(state->full_location);
+    lv_obj_set_hidden(state->full_location, true);
     app_ui_pull_refresh_attach(&state->pull, &state->page, _weather_root_request_refresh, state);
     if (state->pull.hint != NULL)
     {

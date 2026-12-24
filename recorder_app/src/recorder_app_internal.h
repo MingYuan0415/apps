@@ -55,16 +55,23 @@ void recorder_ui_format_mmss(uint32_t milliseconds, char *output,
  */
 void recorder_ui_format_size(uint64_t bytes, char *output, size_t output_size);
 /**
+ * @brief Return the recording name without its storage directory.
+ * @param file is the selected recording.
+ * @return Name borrowed from the recording metadata.
+ */
+const char *recorder_ui_filename(const recorder_service_file_t *file);
+/**
  * @brief Format a recording timestamp for lists and detail rows.
  *
- * Uses the recording date when the volume reports one, otherwise the name
- * stem, so the row always identifies the entry.
+ * Uses the recording date when the volume reports one. The file name
+ * identifies the entry in lists if the clock was unavailable.
  *
  * @param file is the metadata to render.
  * @param output receives the text.
  * @param output_size is the output buffer size.
+ * @return True when the formatted text is a timestamp.
  */
-void recorder_ui_format_time(const recorder_service_file_t *file, char *output,
+bool recorder_ui_format_time(const recorder_service_file_t *file, char *output,
                              size_t output_size);
 /**
  * @brief Map a service error to text the user can act on.

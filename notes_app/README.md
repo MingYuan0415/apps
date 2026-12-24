@@ -14,8 +14,10 @@ order `16`. It ships in `s3_reference` and `p4_reference`; `minimal` omits it.
   tasks. Each group sorts newer IDs first.
   Tap a row to open its editor. The first line is the title. Task status
   and any preview text share the second line. The ellipsis opens completion,
-  pinning, type conversion and deletion actions. Delete confirmation includes
-  a preview. The cleanup action below the list confirms before removing
+  pinning, type conversion and deletion actions. The menu and individual
+  delete confirmation show the first two nonblank lines, keeping both ends
+  of long lines. Clearing a saved note in the editor shows the saved preview
+  when confirming deletion. The cleanup action below the list confirms before removing
   completed tasks and reports both removed and failed counts. Loading,
   empty, corrupt and failed reads have distinct states. The banner for
   corrupt files explains that the originals are preserved.

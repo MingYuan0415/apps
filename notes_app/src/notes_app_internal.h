@@ -2,6 +2,7 @@
 #define __NOTES_APP_INTERNAL_H__
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "app_manager.h"
@@ -9,6 +10,27 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/** @brief UTF-8 payload retained from each preview line. */
+#define NOTES_PREVIEW_LINE_BYTES 36U
+/** @brief Two excerpts, optional ellipses, newline and terminator. */
+#define NOTES_PREVIEW_BYTES (2U * (NOTES_PREVIEW_LINE_BYTES + sizeof("…")))
+
+/**
+ * @brief Read the next nonblank line of a note.
+ * @param cursor advances past the line.
+ * @param start receives the first byte.
+ * @param length receives the number of bytes before the newline.
+ * @return True when a line was found.
+ */
+bool notes_next_line(const char **cursor, const char **start, size_t *length);
+
+/**
+ * @brief Format the first two nonblank lines for review before an action.
+ * @param text is the UTF-8 text of the note.
+ * @param out receives the preview in a buffer of NOTES_PREVIEW_BYTES.
+ */
+void notes_preview(const char *text, char *out);
 
 /** @brief 16-bit Typed Blob type for the editor identifier argument. */
 #define NOTES_EDITOR_ARG_TYPE 0x4E54U

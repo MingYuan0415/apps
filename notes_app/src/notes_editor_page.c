@@ -735,7 +735,7 @@ static void _notes_editor_show_failure(notes_editor_state_t *state,
         return;
     }
     const char *title = "保存失败";
-    const char *message = "无法写入设备存储，内容仍保留";
+    const char *message = "无法写入存储，内容仍保留";
     if (kind == NOTES_EDITOR_FAILURE_LOAD)
     {
         title = "加载失败";
@@ -744,7 +744,7 @@ static void _notes_editor_show_failure(notes_editor_state_t *state,
     else if (kind == NOTES_EDITOR_FAILURE_DELETE)
     {
         title = "删除失败";
-        message = "无法删除备忘录，原记录仍保留";
+        message = "未能删除，原记录仍保留";
     }
     else
     {
@@ -774,13 +774,18 @@ static void _notes_editor_show_delete_confirmation(
     {
         return;
     }
-    state->delete_sheet = app_ui_sheet_open(
-                              state->page.root, "删除这条备忘录？",
-                              "内容已清空，返回将删除备忘录");
+    const notes_record_t *record = state->job_active ? NULL : notes_store_find(state->id);
+    char preview[NOTES_PREVIEW_BYTES] = {0};
+    if (record != NULL)
+    {
+        notes_preview(record->text, preview);
+    }
+    state->delete_sheet = app_ui_sheet_open(state->page.root, "删除这条备忘录？", preview);
     if (state->delete_sheet == NULL)
     {
         return;
     }
+    (void)app_ui_sheet_add_message(state->delete_sheet, "内容已清空，返回将删除");
     (void)app_ui_sheet_add_action(state->delete_sheet, "删除并返回", true,
                                   _notes_editor_delete_confirm_event, state);
     (void)app_ui_sheet_add_action(state->delete_sheet, "继续编辑", false,

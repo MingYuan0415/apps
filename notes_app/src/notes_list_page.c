@@ -13,7 +13,6 @@
 #include <string.h>
 
 #define NOTES_LIST_POLL_PERIOD_MS 50U
-#define NOTES_LIST_PREVIEW_BYTES 54U
 
 typedef struct notes_list_state
 {
@@ -158,100 +157,6 @@ static void _notes_list_apply_job_result(notes_list_state_t *state,
     }
 }
 
-static bool _notes_line_blank(const char *start, const char *end)
-{
-    const uint8_t *cursor = (const uint8_t *)start;
-    const uint8_t *limit = (const uint8_t *)end;
-    while (cursor < limit)
-    {
-        if (*cursor == ' ' || *cursor == '\t' || *cursor == '\r')
-        {
-            ++cursor;
-            continue;
-        }
-        if ((size_t)(limit - cursor) >= 3U && cursor[0] == 0xE3U &&
-                cursor[1] == 0x80U && cursor[2] == 0x80U)
-        {
-            cursor += 3;
-            continue;
-        }
-        return false;
-    }
-    return true;
-}
-
-static bool _notes_next_line(const char **cursor, const char **start,
-                             size_t *length)
-{
-    const char *scan = *cursor;
-    while (*scan != '\0')
-    {
-        const char *line_start = scan;
-        while (*scan != '\0' && *scan != '\n')
-        {
-            ++scan;
-        }
-        const char *line_end = scan;
-        const char *next = *scan == '\n' ? scan + 1 : scan;
-        *cursor = next;
-        if (!_notes_line_blank(line_start, line_end))
-        {
-            *start = line_start;
-            *length = (size_t)(line_end - line_start);
-            return true;
-        }
-        scan = next;
-    }
-    return false;
-}
-
-static void _notes_list_preview_line(const notes_record_t *record, char *out,
-                                     size_t out_size)
-{
-    if (out == NULL || out_size == 0U)
-    {
-        return;
-    }
-    out[0] = '\0';
-    if (record == NULL)
-    {
-        return;
-    }
-    const char *cursor = record->text;
-    const char *start = NULL;
-    size_t length = 0U;
-    if (!_notes_next_line(&cursor, &start, &length))
-    {
-        return;
-    }
-    size_t limit = length;
-    bool truncated = false;
-    if (limit > NOTES_LIST_PREVIEW_BYTES)
-    {
-        limit = NOTES_LIST_PREVIEW_BYTES;
-        while (limit > 0U &&
-                (((unsigned char)start[limit] & 0xC0U) == 0x80U))
-        {
-            --limit;
-        }
-        truncated = true;
-    }
-    if (limit >= out_size)
-    {
-        limit = out_size - 1U;
-        truncated = true;
-    }
-    memcpy(out, start, limit);
-    out[limit] = '\0';
-    if (truncated && limit + 3U < out_size)
-    {
-        out[limit] = (char)0xE2;
-        out[limit + 1U] = (char)0x80;
-        out[limit + 2U] = (char)0xA6;
-        out[limit + 3U] = '\0';
-    }
-}
-
 static lv_obj_t *_notes_list_text_column(lv_obj_t *row,
         const notes_record_t *record, const lv_font_t *title_font)
 {
@@ -277,10 +182,10 @@ static lv_obj_t *_notes_list_text_column(lv_obj_t *row,
     size_t title_len = 0U;
     const char *summary_start = NULL;
     size_t summary_len = 0U;
-    const bool has_title = _notes_next_line(&cursor, &title_start,
-                                            &title_len);
+    const bool has_title = notes_next_line(&cursor, &title_start,
+                                           &title_len);
     const bool has_summary = has_title &&
-                             _notes_next_line(&cursor, &summary_start,
+                             notes_next_line(&cursor, &summary_start,
                                  &summary_len);
 
     lv_obj_t *title = lv_label_create(column);
@@ -993,26 +898,17 @@ static void _notes_list_open_delete_sheet(notes_list_state_t *state,
     }
     _notes_list_dismiss(state, &state->delete_sheet);
     state->delete_id = id;
-    char preview[64];
-    _notes_list_preview_line(record, preview, sizeof(preview));
-    char message[128];
-    if (preview[0] != '\0')
-    {
-        (void)snprintf(message, sizeof(message),
-                       "“%s”\n删除后无法恢复", preview);
-    }
-    else
-    {
-        (void)snprintf(message, sizeof(message), "删除后无法恢复");
-    }
+    char preview[NOTES_PREVIEW_BYTES];
+    notes_preview(record->text, preview);
     state->delete_sheet = app_ui_sheet_open(state->page.root,
                                             "删除这条备忘录？",
-                                            message);
+                                            preview);
     if (state->delete_sheet == NULL)
     {
         state->delete_id = 0U;
         return;
     }
+    (void)app_ui_sheet_add_message(state->delete_sheet, "删除后无法恢复");
     (void)app_ui_sheet_add_action(state->delete_sheet, "删除", true,
                                   _notes_list_delete_confirm_event, state);
     (void)app_ui_sheet_add_action(state->delete_sheet, "取消", false,
@@ -1040,17 +936,8 @@ static void _notes_list_more_event(lv_event_t *event)
     }
     const bool pinned = (record->flags & NOTES_FLAG_PINNED) != 0U;
     const bool todo = (record->flags & NOTES_FLAG_TODO) != 0U;
-    char preview[64];
-    _notes_list_preview_line(record, preview, sizeof(preview));
-    char message[96];
-    if (preview[0] != '\0')
-    {
-        (void)snprintf(message, sizeof(message), "“%s”", preview);
-    }
-    else
-    {
-        message[0] = '\0';
-    }
+    char message[NOTES_PREVIEW_BYTES];
+    notes_preview(record->text, message);
     state->action_id = id;
     state->action_sheet = app_ui_options_open(state->page.root, "备忘录操作",
         _notes_list_sheet_cancel_event, state);
@@ -1059,12 +946,7 @@ static void _notes_list_more_event(lv_event_t *event)
         state->action_id = 0U;
         return;
     }
-    if (message[0] != '\0')
-    {
-        lv_obj_t *preview_label = app_ui_add_body_label(lv_obj_get_child(state->action_sheet, 0), message);
-        lv_obj_set_style_text_font(preview_label, app_ui_font(APP_THEME_FONT_SMALL), 0);
-        lv_label_set_long_mode(preview_label, LV_LABEL_LONG_DOT);
-    }
+    (void)app_ui_sheet_add_message(state->action_sheet, message);
     if (todo)
     {
         const bool done = (record->flags & NOTES_FLAG_DONE) != 0U;

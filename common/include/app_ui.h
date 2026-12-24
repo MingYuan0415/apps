@@ -569,6 +569,14 @@ lv_obj_t *app_ui_sheet_open(lv_obj_t *parent, const char *title,
                             const char *message);
 
 /**
+ * @brief Append a wrapping paragraph before a sheet's actions.
+ * @param sheet is an app_ui_sheet_open or app_ui_options_open handle.
+ * @param message is the text copied into the paragraph.
+ * @return Created label, or NULL for empty text or on failure.
+ */
+lv_obj_t *app_ui_sheet_add_message(lv_obj_t *sheet, const char *message);
+
+/**
  * @brief Open a compact list of choices with a visible return button.
  * @param parent is the owning page root.
  * @param title identifies the selection.

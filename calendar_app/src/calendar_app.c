@@ -325,7 +325,8 @@ static void _calendar_show_today(calendar_page_state_t *state)
         return;
     }
     state->selected_day = state->today_day;
-    if (state->year != state->today_year || state->month != state->today_month)
+    if (state->cell_count == 0U || state->year != state->today_year ||
+            state->month != state->today_month)
     {
         _calendar_show_month(state, state->today_year, state->today_month);
         return;
@@ -382,6 +383,11 @@ static void _calendar_sync(calendar_page_state_t *state)
     if (date_changed && follows_today)
     {
         _calendar_show_today(state);
+        return;
+    }
+    if (state->cell_count == 0U)
+    {
+        _calendar_show_month(state, state->year, state->month);
         return;
     }
     if (!date_changed)
@@ -574,7 +580,6 @@ static void _calendar_build_body(calendar_page_state_t *state)
 static void _calendar_mount(const app_manager_page_context_t *context)
 {
     calendar_page_state_t *state = context->state;
-    memset(state, 0, sizeof(*state));
     _calendar_styles_init();
     app_ui_page_create_task(&state->page, "日历", APP_UI_PAGE_FOCUS);
     lv_obj_set_style_pad_row(state->page.content, 4, 0);
@@ -614,7 +619,12 @@ static void _calendar_unmount(const app_manager_page_context_t *context)
     }
     _calendar_dismiss(state);
     app_ui_page_destroy(&state->page);
-    memset(state, 0, sizeof(*state));
+    state->month_label = NULL;
+    state->date_label = NULL;
+    state->detail_label = NULL;
+    state->grid = NULL;
+    state->cell_count = 0U;
+    memset(state->cells, 0, sizeof(state->cells));
 }
 
 static const app_manager_page_ops_t s_calendar_ops =

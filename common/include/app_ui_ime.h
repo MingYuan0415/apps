@@ -28,11 +28,17 @@ typedef struct app_ui_ime_pinyin_entry
 /** @brief Maximum number of pinyin spellings shown for one T9 sequence. */
 #define APP_UI_IME_T9_MAX_ALTERNATIVES 16U
 
-/** @brief Candidate slots in the always-visible candidate row. */
+/** @brief Number of columns shared by all candidate rows. */
 #define APP_UI_IME_CANDIDATE_COLUMNS 6U
 
-/** @brief Rows in the expanded candidate grid. */
-#define APP_UI_IME_CANDIDATE_ROWS 3U
+/** @brief The first row reserves its final column for expansion. */
+#define APP_UI_IME_COMPACT_COLUMNS (APP_UI_IME_CANDIDATE_COLUMNS - 1U)
+
+/** @brief Extra candidate rows below the shared first row. */
+#define APP_UI_IME_CANDIDATE_ROWS 2U
+
+/** @brief Number of punctuation or pinyin actions beside the K9 pad. */
+#define APP_UI_IME_RAIL_KEYS 3U
 
 /** @brief Maximum candidate characters buffered per composition. */
 #define APP_UI_IME_CANDIDATE_BUFFER_BYTES 1024U
@@ -88,10 +94,10 @@ typedef struct app_ui_ime
     lv_obj_t *language_button; /**< Floating language switch over the English keyboard. */
     lv_obj_t *composition_bar; /**< Slim pinyin composition strip. */
     lv_obj_t *composition_label; /**< Pinyin spelling in the composition strip. */
-    lv_obj_t *candidate_bar; /**< Always-visible six-slot candidate row. */
-    lv_obj_t *candidate_buttons[APP_UI_IME_CANDIDATE_COLUMNS]; /**< Candidate slots. */
+    lv_obj_t *candidate_bar; /**< First row shared between compact and expanded results. */
+    lv_obj_t *candidate_buttons[APP_UI_IME_COMPACT_COLUMNS]; /**< Candidate slots. */
     lv_obj_t *candidate_expand_button; /**< Expands the candidate grid. */
-    lv_obj_t *candidate_expanded; /**< Floating candidate grid. */
+    lv_obj_t *candidate_expanded; /**< Candidate grid replacing the K9 pad when expanded. */
     lv_obj_t *candidate_expanded_buttons[APP_UI_IME_CANDIDATE_ROWS *
                                          APP_UI_IME_CANDIDATE_COLUMNS];
     lv_obj_t *candidate_expanded_status; /**< "page/total" label in the grid. */
@@ -99,7 +105,7 @@ typedef struct app_ui_ime
     lv_obj_t *candidate_expanded_next; /**< Next expanded page. */
     lv_obj_t *k9_pad; /**< Phone-style nine-key pad. */
     lv_obj_t *k9_rail; /**< Context-sensitive punctuation / pinyin rail. */
-    lv_obj_t *k9_rail_buttons[4]; /**< Four rail keys. */
+    lv_obj_t *k9_rail_buttons[APP_UI_IME_RAIL_KEYS]; /**< Pinyin or punctuation keys. */
     lv_obj_t *k9_bottom_bar; /**< Language, cursor, space and commit row. */
     lv_obj_t *k9_language_button; /**< Chinese-to-English switch key. */
     lv_obj_t *k9_ok_button; /**< K9 bottom-right confirm/newline key. */
@@ -119,7 +125,6 @@ typedef struct app_ui_ime
     size_t t9_rail_page;
     char t9_candidates[APP_UI_IME_CANDIDATE_BUFFER_BYTES]; /**< Merged candidate UTF-8. */
     size_t t9_candidate_count;
-    size_t t9_candidate_page;
     size_t t9_expanded_page;
     bool t9_expanded;
 } app_ui_ime_t;

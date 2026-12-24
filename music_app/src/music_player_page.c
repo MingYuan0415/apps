@@ -1,5 +1,6 @@
 #include "music_app_internal.h"
 
+#include "audio_service.h"
 #include "event_bus.h"
 #include "music_lyrics_view.h"
 
@@ -23,6 +24,8 @@ typedef struct music_player_state
     lv_obj_t *liked;
     lv_obj_t *browse_action;
     lv_obj_t *retry_button;
+    lv_obj_t *browse_volume;
+    lv_obj_t *player_volume;
     lv_obj_t *play_view;
     lv_obj_t *title_label;
     lv_obj_t *artist_label;
@@ -58,6 +61,7 @@ typedef struct music_player_state
     bool requested_home;
     bool routed_login;
     bool scroll_active;
+    bool muted;
 } music_player_state_t;
 
 _Static_assert(sizeof(music_player_state_t) <= APP_MANAGER_PAGE_STATE_BYTES,
@@ -394,9 +398,24 @@ static bool _player_update(music_player_state_t *state)
     return true;
 }
 
+static void _player_refresh_volume(music_player_state_t *state)
+{
+    bool muted;
+    if (audio_service_get_mute(&muted) != ESP_OK || muted == state->muted)
+    {
+        return;
+    }
+    state->muted = muted;
+    const uint32_t icon = muted ? APP_IMAGE_UI_MUTE : APP_IMAGE_UI_VOLUME;
+    const char *symbol = muted ? LV_SYMBOL_MUTE : LV_SYMBOL_VOLUME_MAX;
+    music_ui_set_plain_icon_button(state->browse_volume, icon, symbol, 28, APP_UI_COLOR_TEXT);
+    app_ui_icon_button_set(state->player_volume, icon, symbol, APP_UI_BUTTON_SECONDARY);
+}
+
 static void _player_timer_cb(lv_timer_t *timer)
 {
     music_player_state_t *state = lv_timer_get_user_data(timer);
+    _player_refresh_volume(state);
     _player_update(state);
 }
 
@@ -589,9 +608,9 @@ static void _player_create_browse(music_player_state_t *state, lv_obj_t *parent)
     state->browse_action = app_ui_button_create(row, "全部歌单", _player_browse_clicked, state);
     app_ui_button_set_kind(state->browse_action, APP_UI_BUTTON_PRIMARY);
     state->retry_button = music_ui_retry_button(row, _player_browse_clicked, state);
-    (void)music_ui_plain_icon_button(row, APP_IMAGE_UI_VOLUME, LV_SYMBOL_VOLUME_MAX,
-                                     MUSIC_UI_CONTROL_SIZE, 28, APP_UI_COLOR_TEXT,
-                                     _player_volume_clicked, state);
+    state->browse_volume = music_ui_plain_icon_button(row, APP_IMAGE_UI_VOLUME, LV_SYMBOL_VOLUME_MAX,
+        MUSIC_UI_CONTROL_SIZE, 28, APP_UI_COLOR_TEXT,
+        _player_volume_clicked, state);
 }
 
 static void _player_create_track(music_player_state_t *state, lv_obj_t *parent)
@@ -671,8 +690,8 @@ static void _player_create_controls(music_player_state_t *state, lv_obj_t *paren
         LV_SYMBOL_NEXT, MUSIC_UI_TRANSPORT_SIZE, 40, APP_UI_COLOR_TEXT,
         _player_step_clicked, state);
     lv_obj_t *options = app_ui_button_row_create(parent, APP_UI_CHIP_HEIGHT);
-    (void)app_ui_icon_button_create(options, APP_IMAGE_UI_VOLUME, LV_SYMBOL_VOLUME_MAX,
-                                    APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY, _player_volume_clicked, state);
+    state->player_volume = app_ui_icon_button_create(options, APP_IMAGE_UI_VOLUME, LV_SYMBOL_VOLUME_MAX,
+        APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY, _player_volume_clicked, state);
     (void)app_ui_icon_button_create(options, APP_IMAGE_UI_MORE, LV_SYMBOL_LIST,
                                     APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY, _player_options_clicked, state);
 }
@@ -735,6 +754,7 @@ static void _player_resume(const app_manager_page_context_t *context)
                                   _player_event_cb, state, EVENT_BUS_DISPATCH_UI, &state->subscription);
     }
     state->timer = lv_timer_create(_player_timer_cb, 250U, state);
+    _player_refresh_volume(state);
     _player_update(state);
 }
 

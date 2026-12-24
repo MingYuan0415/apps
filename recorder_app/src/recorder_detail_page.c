@@ -276,17 +276,17 @@ static void _detail_delete_event(lv_event_t *event)
         _detail_set_status(state, "录音中无法删除", APP_UI_STATUS_WARNING);
         return;
     }
-    char time_text[32];
-    recorder_ui_format_time(&state->file, time_text, sizeof(time_text));
-    char message[96];
-    (void)snprintf(message, sizeof(message), "删除 %s 的录音？此操作无法撤销。",
-                   time_text);
-    state->confirm_sheet = app_ui_sheet_open(state->page.root, "删除录音",
-        message);
-    if (state->confirm_sheet == NULL)
+    state->confirm_sheet = app_ui_sheet_open(state->page.root, "删除录音", NULL);
+    lv_obj_t *filename = app_ui_sheet_add_message(state->confirm_sheet,
+        recorder_ui_filename(&state->file));
+    if (filename == NULL)
     {
+        app_ui_sheet_dismiss(state->confirm_sheet);
+        state->confirm_sheet = NULL;
         return;
     }
+    lv_obj_set_style_text_letter_space(filename, -1, 0);
+    (void)app_ui_sheet_add_message(state->confirm_sheet, "此操作无法撤销");
     (void)app_ui_sheet_add_action(state->confirm_sheet, "删除", true,
                                   _detail_delete_confirm, state);
     (void)app_ui_sheet_add_action(state->confirm_sheet, "取消", false,
@@ -353,6 +353,12 @@ static void _detail_mount(const app_manager_page_context_t *context)
     lv_obj_set_scroll_dir(state->page.content, LV_DIR_VER);
 
     state->has_file = recorder_app_copy_selection(&state->file) == ESP_OK;
+    if (state->has_file)
+    {
+        lv_obj_t *filename = app_ui_add_body_label(state->page.content, recorder_ui_filename(&state->file));
+        lv_obj_set_style_text_font(filename, app_ui_font(APP_THEME_FONT_SMALL), 0);
+        lv_obj_set_style_text_color(filename, lv_color_hex(APP_UI_COLOR_MUTED), 0);
+    }
 
     lv_obj_t *facts = app_ui_group_create(state->page.content);
     (void)app_ui_group_add_value(facts, "录制时间", "--", &state->time_value);
@@ -395,9 +401,11 @@ static void _detail_mount(const app_manager_page_context_t *context)
 
     if (state->has_file)
     {
-        char text[32];
-        recorder_ui_format_time(&state->file, text, sizeof(text));
-        lv_label_set_text(state->time_value, text);
+        char text[RECORDER_SERVICE_PATH_BYTES];
+        const bool has_time = recorder_ui_format_time(&state->file, text, sizeof(text));
+        lv_obj_set_style_text_font(state->time_value, app_ui_font(APP_THEME_FONT_SMALL), 0);
+        lv_obj_set_style_text_letter_space(state->time_value, -1, 0);
+        lv_label_set_text(state->time_value, has_time ? text : "未知");
         recorder_ui_format_mmss(state->file.duration_ms, text, sizeof(text));
         lv_label_set_text(state->duration_value, text);
         recorder_ui_format_size(state->file.bytes, text, sizeof(text));
