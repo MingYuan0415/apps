@@ -148,6 +148,15 @@ drivers directly.
   session, keeping session/retry state on failure. While the camera is in
   the foreground the screen stays on, with auto-dim/off suspended (manual
   screen-off remains available) and normal timeout behavior restored on exit.
+  With an SD card mounted, tap the shutter to save the current preview as
+  a PNG in `DCIM`. The shutter stays disabled while saving. The preview
+  reports success or failure. “相册” opens `camera/album` even when the camera
+  is missing. Place PNG or baseline JPEG files directly in the card's `DCIM`
+  folder to import them. The album keeps the screen on and shows loading,
+  empty and missing-card states. Tap the image to toggle controls, refresh
+  to rescan, or use the arrows to cycle through files, including past a
+  damaged image. Long names scroll. Screen wake restores the selection
+  if the same SD mount is still active.
 - `files_app/` provides paginated storage card browsing and details. The
   header offers refresh in the browser and a trash icon in details. Below
   root, the up arrow opens the parent directory. Page arrows appear as
