@@ -15,17 +15,55 @@
 
 #include <stdlib.h>
 
-typedef struct settings_level
+static void _settings_level_open(lv_event_t *event)
 {
-    lv_obj_t *value;
-    lv_obj_t *meter;
-} settings_level_t;
+    const app_manager_level_t level = (app_manager_level_t)(uintptr_t)lv_event_get_user_data(event);
+    if (app_manager_level_editor_open_async(level) != ESP_OK)
+    {
+        (void)app_ui_toast_show(lv_obj_get_parent(lv_obj_get_parent(lv_event_get_target(event))), "系统繁忙，请重试");
+    }
+}
+
+lv_obj_t *settings_ui_add_level_entry(lv_obj_t *parent, app_manager_level_t level,
+                                      lv_obj_t **value_out)
+{
+    const bool sound = level == APP_MANAGER_LEVEL_VOLUME;
+    lv_obj_t *box = lv_button_create(parent);
+    lv_obj_remove_style_all(box);
+    app_ui_click_only(box);
+    lv_obj_set_size(box, LV_PCT(100), 144);
+    lv_obj_set_style_bg_color(box, lv_color_hex(APP_UI_COLOR_SURFACE), 0);
+    lv_obj_set_style_bg_color(box, lv_color_hex(APP_UI_COLOR_SURFACE_HI), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(box, APP_UI_RADIUS_SHEET, 0);
+    lv_obj_set_style_pad_all(box, APP_UI_CARD_PAD, 0);
+    lv_obj_set_scrollable(box, false);
+    lv_obj_add_event_cb(box, _settings_level_open, LV_EVENT_CLICKED, (void *)(uintptr_t)level);
+    lv_obj_t *icon = app_ui_image(box, sound ? APP_IMAGE_UI_VOLUME : APP_IMAGE_UI_BRIGHTNESS,
+                                  sound ? LV_SYMBOL_VOLUME_MAX : LV_SYMBOL_IMAGE, 26);
+    app_ui_icon_set_color(icon, sound ? APP_UI_COLOR_RAIN : APP_UI_COLOR_SUN);
+    lv_obj_align(icon, LV_ALIGN_TOP_LEFT, 0, 2);
+    lv_obj_t *name = lv_label_create(box);
+    lv_obj_set_style_text_font(name, app_ui_font(APP_THEME_FONT_BODY), 0);
+    lv_obj_set_style_text_color(name, lv_color_hex(APP_UI_COLOR_MUTED), 0);
+    lv_label_set_text(name, sound ? "音量" : "亮度");
+    lv_obj_align(name, LV_ALIGN_TOP_LEFT, 36, 0);
+    *value_out = lv_label_create(box);
+    lv_obj_set_style_text_color(*value_out, lv_color_hex(APP_UI_COLOR_TEXT), 0);
+    lv_obj_set_style_text_font(*value_out, app_ui_font(APP_THEME_FONT_TITLE), 0);
+    lv_label_set_text(*value_out, "--");
+    lv_obj_align(*value_out, LV_ALIGN_BOTTOM_LEFT, 0, 4);
+    lv_obj_t *arrow = app_ui_image(box, APP_IMAGE_UI_CHEVRON_RIGHT, LV_SYMBOL_RIGHT, 28);
+    app_ui_icon_set_color(arrow, APP_UI_COLOR_FAINT);
+    lv_obj_align(arrow, LV_ALIGN_RIGHT_MID, 0, 0);
+    return box;
+}
 
 typedef struct settings_root_state
 {
     app_ui_page_t page;
-    settings_level_t display;
-    settings_level_t sound;
+    lv_obj_t *display;
+    lv_obj_t *sound;
     lv_obj_t *wifi;
     lv_obj_t *bluetooth;
     lv_obj_t *device;
@@ -63,7 +101,7 @@ static void _settings_open_setup_event(lv_event_t *event)
     }
 }
 
-static void _settings_level_create(lv_obj_t *parent, settings_level_t *level,
+static void _settings_level_create(lv_obj_t *parent, lv_obj_t **value,
                                    const char *title, const char *page_id,
                                    uint32_t icon, const char *symbol, uint32_t color)
 {
@@ -75,27 +113,30 @@ static void _settings_level_create(lv_obj_t *parent, settings_level_t *level,
     lv_obj_set_flex_flow(button, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(button, LV_FLEX_ALIGN_SPACE_BETWEEN,
                           LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-    lv_obj_set_style_pad_hor(button, APP_UI_GAP, 0);
-    lv_obj_set_style_pad_ver(button, APP_UI_GAP_TIGHT, 0);
+    lv_obj_set_style_pad_hor(button, APP_UI_GAP_TIGHT, 0);
+    lv_obj_set_style_pad_ver(button, APP_UI_GAP, 0);
     lv_obj_set_style_radius(button, APP_UI_RADIUS_CARD, 0);
     lv_obj_set_style_bg_color(button, lv_color_hex(APP_UI_COLOR_SURFACE), 0);
     lv_obj_set_style_bg_color(button, lv_color_hex(APP_UI_COLOR_SURFACE_HI), LV_STATE_PRESSED);
     lv_obj_set_style_bg_opa(button, LV_OPA_COVER, 0);
     lv_obj_add_event_cb(button, settings_ui_open_page_event, LV_EVENT_CLICKED, (void *)page_id);
 
-    lv_obj_t *caption = lv_label_create(button);
+    lv_obj_t *top = app_ui_button_row_create(button, 28);
+    lv_obj_set_style_pad_column(top, 0, 0);
+    lv_obj_t *caption = lv_label_create(top);
     lv_obj_set_style_text_font(caption, app_ui_font(APP_THEME_FONT_SMALL), 0);
     lv_obj_set_style_text_color(caption, lv_color_hex(APP_UI_COLOR_MUTED), 0);
     lv_label_set_text(caption, title);
+    app_ui_icon_set_color(app_ui_image(top, APP_IMAGE_UI_CHEVRON_RIGHT,
+                                       LV_SYMBOL_RIGHT, 24), APP_UI_COLOR_FAINT);
 
     lv_obj_t *row = app_ui_button_row_create(button, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_column(row, 4, 0);
+    lv_obj_set_style_pad_column(row, APP_UI_GAP_TIGHT, 0);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     app_ui_icon_set_color(app_ui_image(row, icon, symbol, 24), color);
-    level->value = lv_label_create(row);
-    lv_obj_set_style_text_font(level->value, app_ui_font(APP_THEME_FONT_HEAD), 0);
-    lv_obj_set_style_text_color(level->value, lv_color_hex(APP_UI_COLOR_TEXT), 0);
-    level->meter = settings_ui_add_meter(button, color);
-    lv_obj_set_height(level->meter, 8);
+    *value = lv_label_create(row);
+    lv_obj_set_style_text_font(*value, app_ui_font(APP_THEME_FONT_HEAD), 0);
+    lv_obj_set_style_text_color(*value, lv_color_hex(APP_UI_COLOR_TEXT), 0);
 }
 
 static void _settings_root_status(lv_obj_t *label, const char *text, app_ui_status_t status)
@@ -111,26 +152,22 @@ static void _settings_root_render(settings_root_state_t *state)
     char text[32];
     const unsigned brightness = app_manager_screen_brightness_percent(app_manager_screen_get_brightness());
     (void)snprintf(text, sizeof(text), "%u%%", brightness);
-    app_ui_label_set_text_if(state->display.value, text);
-    settings_ui_meter_set(state->display.meter, (int32_t)brightness);
+    app_ui_label_set_text_if(state->display, text);
 
     uint8_t volume = 0U;
     bool muted = false;
     if (audio_service_get_volume(&volume) != ESP_OK || volume > 100U)
     {
-        app_ui_label_set_text_if(state->sound.value, "--");
-        settings_ui_meter_set(state->sound.meter, 0);
+        app_ui_label_set_text_if(state->sound, "--");
     }
     else if (audio_service_get_mute(&muted) == ESP_OK && muted)
     {
-        app_ui_label_set_text_if(state->sound.value, "静音");
-        settings_ui_meter_set(state->sound.meter, 0);
+        app_ui_label_set_text_if(state->sound, "静音");
     }
     else
     {
         (void)snprintf(text, sizeof(text), "%u%%", (unsigned)volume);
-        app_ui_label_set_text_if(state->sound.value, text);
-        settings_ui_meter_set(state->sound.meter, volume);
+        app_ui_label_set_text_if(state->sound, text);
     }
 
     app_ui_status_t wifi_status = APP_UI_STATUS_NEUTRAL;

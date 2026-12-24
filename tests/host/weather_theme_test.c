@@ -3,8 +3,9 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
-#include "app_theme_colors.h"
+#include "weather_background.h"
 #include "weather_theme.h"
 
 typedef struct
@@ -65,22 +66,8 @@ static const char *const s_family_names[WEATHER_SKY_FAMILY_COUNT] =
     "rain", "thunder", "snow", "haze", "unknown",
 };
 
-static const char *const s_theme_names[] =
-{
-    "INK", "MUTED", "FAINT", "ACCENT", "SUCCESS", "WARNING", "ERROR",
-};
-
-static const uint32_t s_theme_colors[] =
-{
-    APP_THEME_COLOR_INK,
-    APP_THEME_COLOR_INK_SOFT,
-    APP_THEME_COLOR_INK_FAINT,
-    APP_THEME_COLOR_AZURE,
-    APP_THEME_COLOR_MINT,
-    APP_THEME_COLOR_AMBER,
-    APP_THEME_COLOR_CORAL,
-};
-
+static uint16_t s_pixels[WEATHER_SKY_PIXELS];
+static uint16_t s_reference[WEATHER_SKY_PIXELS];
 static int s_failures;
 
 static void _expect_resolved(uint16_t code, bool current_available,
@@ -122,35 +109,6 @@ static double _contrast(uint32_t a, uint32_t b)
     const double hi = la > lb ? la : lb;
     const double lo = la > lb ? lb : la;
     return (hi + 0.05) / (lo + 0.05);
-}
-
-static uint32_t _blend(uint32_t background, uint32_t foreground,
-                       unsigned alpha)
-{
-    uint32_t result = 0U;
-    for (unsigned shift = 0U; shift <= 16U; shift += 8U)
-    {
-        const uint32_t bg = (background >> shift) & 0xFFU;
-        const uint32_t fg = (foreground >> shift) & 0xFFU;
-        const uint32_t mixed = (fg * alpha + bg * (255U - alpha) + 127U) /
-                               255U;
-        result |= mixed << shift;
-    }
-    return result;
-}
-
-static uint32_t _tint(uint32_t from, uint32_t to, unsigned amount)
-{
-    uint32_t result = 0U;
-    for (unsigned shift = 0U; shift <= 16U; shift += 8U)
-    {
-        const uint32_t a = (from >> shift) & 0xFFU;
-        const uint32_t b = (to >> shift) & 0xFFU;
-        const uint32_t mixed = (a * (255U - amount) + b * amount + 127U) /
-                               255U;
-        result |= mixed << shift;
-    }
-    return result;
 }
 
 static void _expect_contrast(const char *family, const char *phase,
@@ -258,158 +216,132 @@ static void _check_resolver(void)
     weather_theme_resolve(100U, true, false, false, 12, true, NULL);
 }
 
-static void _check_palettes(void)
+/* Compare text to the brightest RGB565 pixel under its entire footprint. */
+static uint32_t _brightest(int left, int right, int top, int bottom)
 {
-    for (unsigned family = 0U; family < WEATHER_SKY_FAMILY_COUNT; ++family)
+    double peak = -1.0;
+    uint32_t color = 0;
+    for (int y = top; y < bottom; ++y)
     {
-        const char *family_name = s_family_names[family];
-        for (unsigned phase_index = 0U;
-                phase_index <= WEATHER_SKY_PHASE_NIGHT; ++phase_index)
+        for (int x = left; x < right; ++x)
         {
-            const weather_sky_phase_t phase =
-                (weather_sky_phase_t)phase_index;
-            const char *phase_name = phase == WEATHER_SKY_PHASE_DAY ?
-                                     "day" : "night";
-            const weather_palette_t *palette =
-                weather_theme_palette((weather_sky_family_t)family, phase);
-            assert(palette != NULL);
-            const uint32_t rows = 448U;
-            assert(weather_theme_sky_row(palette, 0U, rows) == palette->sky_top);
-            assert(weather_theme_sky_row(palette, (rows - 1U) / 2U, rows) ==
-                   palette->sky_mid);
-            assert(weather_theme_sky_row(palette, rows - 1U, rows) ==
-                   palette->sky_low);
-
-            const unsigned sample_count = 65U;
-            uint32_t samples[sample_count];
-            for (unsigned sample = 0U; sample < sample_count; ++sample)
+            const unsigned sample = s_pixels[y * WEATHER_SKY_WIDTH + x];
+            const uint32_t rgb = ((sample >> 11) * 255U / 31U << 16) |
+                                 (((sample >> 5) & 63U) * 255U / 63U << 8) |
+                                 ((sample & 31U) * 255U / 31U);
+            const double luma = _luma(rgb);
+            if (luma > peak)
             {
-                const uint32_t row = sample * (rows - 1U) /
-                                     (sample_count - 1U);
-                samples[sample] = weather_theme_sky_row(palette, row, rows);
-            }
-
-            for (unsigned sample = 0U; sample < sample_count; ++sample)
-            {
-                _expect_contrast(family_name, phase_name, "band", "hero_ink",
-                                 palette->hero_ink, samples[sample], 4.5);
-                _expect_contrast(family_name, phase_name, "band",
-                                 "sky_soft_ink", palette->sky_soft_ink,
-                                 samples[sample], 4.5);
-                const uint32_t card = _blend(samples[sample], palette->scrim,
-                                             WEATHER_SKY_CARD_OPA);
-                for (size_t index = 0U;
-                        index < sizeof(s_theme_colors) /
-                        sizeof(s_theme_colors[0]); ++index)
-                {
-                    _expect_contrast(family_name, phase_name, "card",
-                                     s_theme_names[index], s_theme_colors[index],
-                                     card, 4.5);
-                }
-                if (sample < 10U)
-                {
-                    _expect_contrast(family_name, phase_name, "pull_hint",
-                                     "INK", APP_THEME_COLOR_INK, samples[sample], 4.5);
-                }
-            }
-            for (size_t index = 0U;
-                    index < sizeof(s_theme_colors) /
-                    sizeof(s_theme_colors[0]); ++index)
-            {
-                _expect_contrast(family_name, phase_name, "panel_pressed",
-                                 s_theme_names[index], s_theme_colors[index],
-                                 palette->panel_pressed, 4.5);
-            }
-
-            const uint32_t horizon_color = _tint(
-                                               palette->sky_low, palette->celestial,
-                                               WEATHER_SKY_HORIZON_TINT);
-            const uint32_t lit_low = _blend(palette->sky_low, horizon_color,
-                                            WEATHER_SKY_HORIZON_OPA);
-            const uint32_t notice_card = _blend(lit_low, palette->scrim,
-                                                WEATHER_SKY_CARD_OPA);
-            for (size_t index = 0U;
-                    index < sizeof(s_theme_colors) /
-                    sizeof(s_theme_colors[0]); ++index)
-            {
-                _expect_contrast(family_name, phase_name, "notice_card",
-                                 s_theme_names[index], s_theme_colors[index],
-                                 notice_card, 4.5);
-            }
-
-            const uint32_t motif_layers[] =
-            {
-                _tint(palette->motif, palette->scrim, WEATHER_SKY_MOTIF_SHADE),
-                _tint(palette->motif_hi, palette->scrim, WEATHER_SKY_MOTIF_SHADE),
-                _tint(palette->celestial, palette->scrim, WEATHER_SKY_CELESTIAL_SHADE),
-            };
-            for (size_t layer = 0U; layer < sizeof(motif_layers) / sizeof(motif_layers[0]); ++layer)
-            {
-                const uint32_t summary = motif_layers[layer];
-                const uint32_t pressed =
-                    _blend(motif_layers[layer], palette->panel_pressed,
-                           WEATHER_SKY_SUMMARY_PRESSED_OPA);
-                const uint32_t status =
-                    _blend(motif_layers[layer], palette->scrim,
-                           WEATHER_SKY_CARD_OPA);
-                _expect_contrast(family_name, phase_name, "summary",
-                                 "hero_ink", palette->hero_ink, summary, 4.5);
-                _expect_contrast(family_name, phase_name, "summary",
-                                 "sky_soft_ink", palette->sky_soft_ink,
-                                 summary, 4.5);
-                _expect_contrast(family_name, phase_name,
-                                 "summary_pressed", "hero_ink",
-                                 palette->hero_ink, pressed, 4.5);
-                _expect_contrast(family_name, phase_name,
-                                 "summary_pressed", "sky_soft_ink",
-                                 palette->sky_soft_ink, pressed, 4.5);
-                for (size_t index = 0U; index < sizeof(s_theme_colors) / sizeof(s_theme_colors[0]); ++index)
-                {
-                    _expect_contrast(family_name, phase_name, "status",
-                                     s_theme_names[index], s_theme_colors[index], status, 4.5);
-                }
+                peak = luma;
+                color = rgb;
             }
         }
+    }
+    return color;
+}
 
-        const weather_palette_t *day =
-            weather_theme_palette((weather_sky_family_t)family,
-                                  WEATHER_SKY_PHASE_DAY);
-        const weather_palette_t *night =
-            weather_theme_palette((weather_sky_family_t)family,
-                                  WEATHER_SKY_PHASE_NIGHT);
-        if (!(_luma(day->sky_mid) > _luma(night->sky_mid)))
+static void _check_scene_contrast(const weather_sky_selection_t *sky)
+{
+    const char *family = s_family_names[sky->family];
+    const char *phase = sky->phase == WEATHER_SKY_PHASE_DAY ? "day" : "night";
+    weather_background_paint(sky, true, s_pixels);
+    const uint32_t header = _brightest(0, WEATHER_SKY_WIDTH, 0, 27);
+    _expect_contrast(family, phase, "header", "warning", WEATHER_COLOR_WARNING, header, 4.5);
+    _expect_contrast(family, phase, "header", "accent", WEATHER_COLOR_RAIN, header, 4.5);
+    /* Centered two-line date and the moving refresh hint on both portrait panels. */
+    _expect_contrast(family, phase, "header", "offline", WEATHER_COLOR_SUN,
+                     _brightest(38, 74, 13, 34), 4.5);
+    _expect_contrast(family, phase, "refresh", "hint", WEATHER_COLOR_TEXT,
+                     _brightest(38, 74, 22, 50), 4.5);
+    _expect_contrast(family, phase, "observation", "temperature", WEATHER_COLOR_TEXT,
+                     _brightest(0, 64, 21, 80), 4.5);
+    _expect_contrast(family, phase, "observation", "range", WEATHER_COLOR_TEXT,
+                     _brightest(0, WEATHER_SKY_WIDTH, 56, 102), 4.5);
+    weather_background_paint(sky, false, s_pixels);
+    const uint32_t detail = _brightest(0, WEATHER_SKY_WIDTH, 0, WEATHER_SKY_HEIGHT);
+    _expect_contrast(family, phase, "details", "warning", WEATHER_COLOR_WARNING, detail, 4.5);
+    _expect_contrast(family, phase, "details", "accent", WEATHER_COLOR_RAIN, detail, 4.5);
+}
+
+static void _check_palettes(void)
+{
+    const uint16_t codes[] =
+    {
+        100, 150, 900, 901, 102, 152, 101, 104, 305, 306, 312, 350,
+        302, 304, 400, 401, 404, 501, 502, 999
+    };
+    for (size_t index = 0; index < sizeof(codes) / sizeof(codes[0]); ++index)
+    {
+        for (int hour = 5; hour <= 17; hour += 12)
         {
-            printf("FAIL %s day sky_mid is not brighter than night\n",
-                   family_name);
-            ++s_failures;
+            weather_sky_selection_t sky;
+            weather_theme_resolve(codes[index], true, false, false, hour, true, &sky);
+            _check_scene_contrast(&sky);
+            sky.quality = WEATHER_SKY_QUALITY_MUTED;
+            _check_scene_contrast(&sky);
         }
     }
 
-    const weather_palette_t *unknown =
-        weather_theme_palette(WEATHER_SKY_FAMILY_UNKNOWN,
-                              WEATHER_SKY_PHASE_DAY);
-    assert(weather_theme_palette(WEATHER_SKY_FAMILY_COUNT,
-                                 WEATHER_SKY_PHASE_DAY) == unknown);
-    assert(weather_theme_palette(WEATHER_SKY_FAMILY_CLEAR,
-                                 (weather_sky_phase_t)7) ==
-           weather_theme_palette(WEATHER_SKY_FAMILY_CLEAR,
-                                 WEATHER_SKY_PHASE_DAY));
-    assert(weather_theme_sky_row(NULL, 0U, 448U) == 0U);
-    assert(weather_theme_sky_row(unknown, 0U, 0U) == 0U);
-    assert(weather_theme_sky_row(unknown, 0U, 448U) == unknown->sky_top);
-    assert(weather_theme_sky_row(unknown, 223U, 448U) == unknown->sky_mid);
-    assert(weather_theme_sky_row(unknown, 448U, 448U) == unknown->sky_low);
+    /* A scrolling panel may cross the white center of the sun. */
+    uint32_t panel = 0U;
+    for (unsigned shift = 0; shift <= 16; shift += 8)
+    {
+        const unsigned channel = (WEATHER_COLOR_SURFACE >> shift) & 255U;
+        panel |= (255U - (255U - channel) * WEATHER_PANEL_OPA / 255U) << shift;
+    }
+    const uint32_t surfaces[] = {panel, WEATHER_COLOR_SURFACE_HI, WEATHER_COLOR_BACKGROUND};
+    for (size_t i = 0; i < sizeof(surfaces) / sizeof(surfaces[0]); ++i)
+    {
+        _expect_contrast("panel", "any", "text", "secondary", WEATHER_COLOR_MUTED, surfaces[i], 4.5);
+        _expect_contrast("panel", "any", "text", "accent", WEATHER_COLOR_RAIN, surfaces[i], 4.5);
+        _expect_contrast("panel", "any", "text", "warning", WEATHER_COLOR_SUN, surfaces[i], 4.5);
+    }
+}
+
+static void _check_scene_changes(void)
+{
+    weather_sky_selection_t sky;
+    weather_theme_resolve(101, true, false, false, 12, true, &sky);
+    weather_background_paint(&sky, true, s_reference);
+    weather_background_paint(&sky, true, s_pixels);
+    assert(memcmp(s_reference, s_pixels, sizeof(s_pixels)) == 0);
+    weather_background_paint(&sky, false, s_pixels);
+    assert(memcmp(s_reference, s_pixels, sizeof(s_pixels)) != 0);
+
+    weather_theme_resolve(101, true, false, false, 18, true, &sky);
+    weather_background_paint(&sky, true, s_pixels);
+    assert(memcmp(s_reference, s_pixels, sizeof(s_pixels)) != 0);
+    weather_theme_resolve(101, true, false, true, 12, true, &sky);
+    weather_background_paint(&sky, true, s_pixels);
+    assert(memcmp(s_reference, s_pixels, sizeof(s_pixels)) != 0);
+
+    weather_theme_resolve(100, true, true, false, 12, true, &sky);
+    weather_background_paint(&sky, true, s_reference);
+    weather_theme_resolve(150, false, false, false, 12, true, &sky);
+    weather_background_paint(&sky, true, s_pixels);
+    assert(memcmp(s_reference, s_pixels, sizeof(s_pixels)) == 0);
+
+    const uint16_t changes[][2] = {{305, 307}, {400, 402}, {500, 502}, {100, 102}};
+    for (size_t i = 0; i < sizeof(changes) / sizeof(changes[0]); ++i)
+    {
+        weather_theme_resolve(changes[i][0], true, false, false, 12, true, &sky);
+        weather_background_paint(&sky, true, s_reference);
+        weather_theme_resolve(changes[i][1], true, false, false, 12, true, &sky);
+        weather_background_paint(&sky, true, s_pixels);
+        assert(memcmp(s_reference, s_pixels, sizeof(s_pixels)) != 0);
+    }
 }
 
 int main(void)
 {
     _check_resolver();
     _check_palettes();
+    _check_scene_changes();
     if (s_failures != 0)
     {
         printf("weather_theme_test: %d failures\n", s_failures);
         return 1;
     }
-    printf("weather_theme_test: palette and resolver OK\n");
+    printf("weather_theme_test: background, contrast and resolver OK\n");
     return 0;
 }

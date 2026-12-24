@@ -17,13 +17,11 @@
  * sit at the bottom of the header without stretching the header; the header
  * text column must reserve the same width or a long title renders underneath
  * the button. */
-#define APP_UI_PAGE_ACTION_SIZE 42
+#define APP_UI_PAGE_ACTION_SIZE 52
 #define APP_UI_PAGE_ACTION_RESERVE (APP_UI_PAGE_ACTION_SIZE + APP_UI_GAP_TIGHT)
 
 /* ~78% black scrim behind a modal bottom sheet. */
 #define APP_UI_SHEET_SCRIM_OPA 200
-/* A sheet's action list is unbounded; cap the panel and scroll the excess. */
-#define APP_UI_SHEET_MAX_HEIGHT 420
 /* Sheet panel floats inset from the screen edges like a card. */
 #define APP_UI_SHEET_INSET 8
 
@@ -114,9 +112,7 @@ static void _app_ui_styles_init_layout(void)
     lv_style_set_pad_bottom(&s_page_content_home, APP_UI_PAGE_MARGIN);
     lv_style_set_pad_row(&s_page_content_home, APP_UI_GAP);
 
-    /* 64 px title-only header (36 px title). The trailing action is pinned to
-     * the bottom, as low as the header allows, so the 40 px control-center pull
-     * band only reaches the button's top edge and never its glyph. */
+    /* The pull band leaves both header corners available for actions. */
     lv_style_init(&s_page_header);
     lv_style_set_bg_color(&s_page_header, lv_color_hex(COLOR_BACKGROUND));
     lv_style_set_bg_opa(&s_page_header, LV_OPA_COVER);
@@ -214,7 +210,7 @@ static void _app_ui_styles_init_surfaces(void)
     lv_style_init(&s_tile_pressed);
     lv_style_set_bg_color(&s_tile_pressed, lv_color_hex(COLOR_SURFACE_HI));
     lv_style_set_bg_opa(&s_tile_pressed, LV_OPA_COVER);
-    lv_style_set_radius(&s_tile_pressed, 16);
+    lv_style_set_radius(&s_tile_pressed, APP_UI_RADIUS_CONTROL);
     lv_style_set_border_opa(&s_tile_pressed, LV_OPA_TRANSP);
 
     lv_style_init(&s_chip_pressed);
@@ -255,7 +251,7 @@ static void _app_ui_styles_init_controls(void)
      * Pressed states always lighten (emissive panel). */
     lv_style_init(&s_button);
     lv_style_set_radius(&s_button, LV_RADIUS_CIRCLE);
-    lv_style_set_bg_color(&s_button, lv_color_hex(COLOR_SURFACE_HI));
+    lv_style_set_bg_color(&s_button, lv_color_hex(COLOR_SURFACE));
     lv_style_set_bg_opa(&s_button, LV_OPA_COVER);
     lv_style_set_border_width(&s_button, 0);
     lv_style_set_shadow_width(&s_button, 0);
@@ -526,6 +522,12 @@ static void _app_ui_page_create_root(app_ui_page_t *page, bool with_header)
     lv_obj_set_scrollbar_mode(page->content, LV_SCROLLBAR_MODE_AUTO);
 }
 
+static void _app_ui_back_click(lv_event_t *event)
+{
+    (void)event;
+    app_ui_request_back();
+}
+
 void app_ui_page_create(app_ui_page_t *page, const char *title, bool show_back)
 {
     _app_ui_page_create_root(page, true);
@@ -533,8 +535,70 @@ void app_ui_page_create(app_ui_page_t *page, const char *title, bool show_back)
     {
         return;
     }
-    (void)show_back;
+    if (show_back)
+    {
+        lv_obj_t *back = app_ui_icon_button_create(page->header, APP_IMAGE_UI_BACK,
+            LV_SYMBOL_LEFT, APP_UI_PAGE_ACTION_SIZE, APP_UI_BUTTON_SECONDARY,
+            _app_ui_back_click, NULL);
+        page->back = back;
+        if (back != NULL)
+        {
+            lv_obj_set_style_pad_left(page->header_text, APP_UI_PAGE_ACTION_RESERVE, 0);
+            lv_obj_set_ignore_layout(back, true);
+            lv_obj_align(back, LV_ALIGN_TOP_LEFT, -4, -4);
+        }
+    }
     lv_label_set_text(page->title, title != NULL ? title : "");
+}
+
+void app_ui_page_create_task(app_ui_page_t *page, const char *title, app_ui_page_kind_t kind)
+{
+    app_ui_page_create(page, title, true);
+    if (page->header == NULL)
+    {
+        return;
+    }
+    if (kind == APP_UI_PAGE_FOCUS || kind == APP_UI_PAGE_SELECTION)
+    {
+        lv_obj_set_style_min_height(page->header, 56, 0);
+        lv_obj_set_style_pad_top(page->header, APP_UI_GAP_TIGHT, 0);
+        lv_obj_set_style_text_font(page->title, app_ui_font(APP_THEME_FONT_HEAD), 0);
+        lv_obj_set_style_pad_row(page->content, APP_UI_GAP_TIGHT, 0);
+    }
+    if (kind == APP_UI_PAGE_FOCUS)
+    {
+        lv_obj_set_scroll_dir(page->content, LV_DIR_NONE);
+        lv_obj_set_scrollable(page->content, false);
+        lv_obj_set_style_pad_top(page->content, 0, 0);
+        lv_obj_set_style_pad_bottom(page->content, APP_UI_PAGE_MARGIN, 0);
+    }
+    else if (kind == APP_UI_PAGE_STATUS)
+    {
+        lv_obj_set_style_pad_top(page->content, 24, 0);
+        lv_obj_set_style_pad_row(page->content, APP_UI_PAGE_MARGIN, 0);
+        lv_obj_set_flex_align(page->content, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                              LV_FLEX_ALIGN_CENTER);
+    }
+    else if (kind == APP_UI_PAGE_OVERVIEW)
+    {
+        lv_obj_set_style_pad_row(page->content, APP_UI_PAGE_MARGIN, 0);
+    }
+}
+
+void app_ui_roller_style(lv_obj_t *roller)
+{
+    lv_obj_set_width(roller, LV_PCT(100));
+    lv_obj_set_style_bg_opa(roller, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(roller, 0, 0);
+    lv_obj_set_style_text_font(roller, app_ui_font(APP_THEME_FONT_BIGL), 0);
+    lv_obj_set_style_text_line_space(roller, 24, 0);
+    lv_roller_set_visible_row_count(roller, 3);
+    lv_obj_set_style_text_color(roller, lv_color_hex(APP_UI_COLOR_FAINT), 0);
+    lv_obj_set_style_bg_color(roller, lv_color_hex(APP_UI_COLOR_RAIN_TINT), LV_PART_SELECTED);
+    lv_obj_set_style_bg_opa(roller, LV_OPA_COVER, LV_PART_SELECTED);
+    lv_obj_set_style_radius(roller, APP_UI_RADIUS_CARD, LV_PART_SELECTED);
+    lv_obj_set_style_text_color(roller, lv_color_hex(APP_UI_COLOR_RAIN), LV_PART_SELECTED);
+    lv_obj_set_style_text_font(roller, app_ui_font(APP_THEME_FONT_BIGL), LV_PART_SELECTED);
 }
 
 void app_ui_page_create_home(app_ui_page_t *page)
@@ -620,6 +684,10 @@ lv_obj_t *app_ui_image(lv_obj_t *parent, uint32_t image_id,
         {
             lv_obj_set_size(image, size, size);
             lv_image_set_src(image, descriptor);
+            if (descriptor->header.w > 0U && descriptor->header.w != (uint32_t)size)
+            {
+                lv_image_set_scale(image, (uint32_t)size * 256U / descriptor->header.w);
+            }
             app_ui_make_passive(image, false);
             return image;
         }
@@ -721,17 +789,22 @@ static void _app_ui_chevron(lv_obj_t *parent)
     }
 }
 
-/* Title/subtitle column that grows between a row's leading and trailing
- * elements. Long titles ellipsize; subtitles wrap when @p wrap is set. */
-static lv_obj_t *_app_ui_row_text(lv_obj_t *row, const char *title,
-                                  const char *subtitle, uint32_t title_color,
-                                  bool wrap, lv_obj_t **title_out,
-                                  lv_obj_t **subtitle_out)
+typedef enum
 {
-    if (subtitle_out != NULL)
-    {
-        *subtitle_out = NULL;
-    }
+    ROW_TEXT_COMPACT,
+    ROW_TEXT_WRAP_SUBTITLE,
+    ROW_TEXT_DANGER
+} row_text_mode_t;
+
+/* Destructive actions show their full name and consequence. Keep other
+ * titles on one line so long dynamic content cannot grow a fixed row. */
+static lv_obj_t *_app_ui_row_text(lv_obj_t *row, const char *title,
+                                  const char *subtitle, row_text_mode_t mode,
+                                  lv_obj_t **title_out)
+{
+    const bool danger = mode == ROW_TEXT_DANGER;
+    const bool wrap = mode != ROW_TEXT_COMPACT;
+    const uint32_t title_color = danger ? APP_UI_COLOR_WARNING : COLOR_TEXT;
     lv_obj_t *text = lv_obj_create(row);
     lv_obj_remove_style_all(text);
     lv_obj_set_width(text, 0);
@@ -744,8 +817,8 @@ static lv_obj_t *_app_ui_row_text(lv_obj_t *row, const char *title,
     const lv_font_t *title_font = app_ui_font(APP_THEME_FONT_BODY);
     lv_obj_t *title_label = lv_label_create(text);
     lv_obj_set_width(title_label, LV_PCT(100));
-    lv_obj_set_height(title_label, lv_font_get_line_height(title_font));
-    lv_label_set_long_mode(title_label, LV_LABEL_LONG_DOT);
+    lv_obj_set_height(title_label, danger ? LV_SIZE_CONTENT : lv_font_get_line_height(title_font));
+    lv_label_set_long_mode(title_label, danger ? LV_LABEL_LONG_WRAP : LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_color(title_label, lv_color_hex(title_color), 0);
     lv_obj_set_style_text_font(title_label, title_font, 0);
     lv_label_set_text(title_label, title != NULL ? title : "");
@@ -767,10 +840,6 @@ static lv_obj_t *_app_ui_row_text(lv_obj_t *row, const char *title,
         lv_obj_set_style_text_font(subtitle_label, subtitle_font, 0);
         lv_label_set_text(subtitle_label, subtitle);
         app_ui_make_passive(subtitle_label, false);
-        if (subtitle_out != NULL)
-        {
-            *subtitle_out = subtitle_label;
-        }
     }
     return text;
 }
@@ -799,8 +868,7 @@ static lv_obj_t *_app_ui_add_action(lv_obj_t *parent, uint32_t image_id,
                                APP_UI_ROW_WELL, APP_UI_ROW_GLYPH, false);
     }
     lv_obj_t *text = _app_ui_row_text(button, title, subtitle,
-                                      danger ? APP_UI_COLOR_WARNING : COLOR_TEXT,
-                                      true, NULL, NULL);
+                                      danger ? ROW_TEXT_DANGER : ROW_TEXT_WRAP_SUBTITLE, NULL);
     /* Minimum height on a content-sized row leaves unused space outside its
      * flex track, so center the text column and give that track the same
      * 52 px minimum content height. */
@@ -863,6 +931,50 @@ lv_obj_t *app_ui_add_danger_action_image(lv_obj_t *parent, uint32_t image_id,
                               subtitle, callback, user_data, true, true);
 }
 
+esp_err_t app_ui_activity_create(lv_obj_t *parent, app_ui_activity_t *activity,
+                                 lv_event_cb_t open)
+{
+    _app_ui_styles_init();
+    lv_obj_t *row = lv_button_create(parent);
+    if (row == NULL)
+    {
+        return ESP_ERR_NO_MEM;
+    }
+    lv_obj_remove_style_all(row);
+    app_ui_click_only(row);
+    lv_obj_set_size(row, LV_PCT(100), 84);
+    lv_obj_add_style(row, &s_card_row, 0);
+    lv_obj_add_style(row, &s_surface_pressed, LV_STATE_PRESSED);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_row(row, 4, 0);
+    lv_obj_add_event_cb(row, open, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *heading = app_ui_button_row_create(row, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_column(heading, APP_UI_GAP_TIGHT, 0);
+    (void)_app_ui_row_text(heading, "", NULL, ROW_TEXT_COMPACT, &activity->title);
+    _app_ui_chevron(heading);
+    lv_obj_t *line = app_ui_button_row_create(row, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_column(line, APP_UI_GAP_TIGHT, 0);
+    activity->detail = lv_label_create(line);
+    activity->value = lv_label_create(line);
+    if (activity->value == NULL || activity->title == NULL || activity->detail == NULL)
+    {
+        return ESP_ERR_NO_MEM;
+    }
+    lv_obj_set_width(activity->detail, 0);
+    lv_obj_set_flex_grow(activity->detail, 1);
+    const lv_font_t *font = app_ui_font(APP_THEME_FONT_SMALL);
+    lv_obj_set_height(activity->detail, lv_font_get_line_height(font));
+    lv_obj_set_style_text_font(activity->detail, font, 0);
+    lv_obj_set_style_text_color(activity->detail, lv_color_hex(APP_UI_COLOR_MUTED), 0);
+    lv_label_set_long_mode(activity->detail, LV_LABEL_LONG_DOT);
+    app_ui_make_passive(activity->detail, false);
+    lv_obj_set_style_text_font(activity->value, font, 0);
+    lv_obj_set_style_text_color(activity->value, lv_color_hex(APP_UI_COLOR_RAIN), 0);
+    app_ui_make_passive(activity->value, false);
+    return ESP_OK;
+}
+
 lv_obj_t *app_ui_button_row_create(lv_obj_t *parent, int32_t height)
 {
     lv_obj_t *row = lv_obj_create(parent);
@@ -883,6 +995,7 @@ lv_obj_t *app_ui_button_create(lv_obj_t *row, const char *text,
     _app_ui_styles_init();
     lv_obj_t *button = lv_button_create(row);
     app_ui_click_only(button);
+    lv_obj_remove_style_all(button);
     lv_obj_set_width(button, 0);
     lv_obj_set_flex_grow(button, 1);
     lv_obj_set_height(button, LV_PCT(100));
@@ -897,6 +1010,56 @@ lv_obj_t *app_ui_button_create(lv_obj_t *row, const char *text,
     lv_obj_set_style_text_font(label, app_ui_font(APP_THEME_FONT_BODY), 0);
     lv_label_set_text(label, text != NULL ? text : "");
     lv_obj_center(label);
+    return button;
+}
+
+void app_ui_icon_button_set(lv_obj_t *button, uint32_t image_id,
+                            const char *fallback_symbol, app_ui_button_kind_t kind)
+{
+    if (button == NULL)
+    {
+        return;
+    }
+    lv_obj_t *previous = lv_obj_get_child(button, 0);
+    if (previous != NULL)
+    {
+        lv_obj_delete(previous);
+    }
+    app_ui_button_set_kind(button, kind);
+    const bool transport = image_id == APP_IMAGE_UI_PLAY || image_id == APP_IMAGE_UI_PAUSE ||
+                           image_id == APP_IMAGE_UI_RECORD || image_id == APP_IMAGE_UI_STOP;
+    lv_obj_t *icon = app_ui_image(button, image_id, fallback_symbol, transport ? 44 : APP_UI_ROW_GLYPH);
+    if (icon != NULL)
+    {
+        const uint32_t color = kind == APP_UI_BUTTON_PRIMARY ? APP_UI_COLOR_ON_ACCENT :
+                               kind == APP_UI_BUTTON_DANGER ? APP_UI_COLOR_WARNING : COLOR_TEXT;
+        app_ui_icon_set_color(icon, color);
+        lv_obj_center(icon);
+    }
+}
+
+lv_obj_t *app_ui_icon_button_create(lv_obj_t *parent, uint32_t image_id,
+                                    const char *fallback_symbol, int32_t size,
+                                    app_ui_button_kind_t kind, lv_event_cb_t callback,
+                                    void *user_data)
+{
+    _app_ui_styles_init();
+    lv_obj_t *button = lv_button_create(parent);
+    if (button == NULL)
+    {
+        return NULL;
+    }
+    app_ui_click_only(button);
+    lv_obj_remove_style_all(button);
+    const int32_t diameter = size < APP_UI_CHIP_HEIGHT ? APP_UI_CHIP_HEIGHT : size;
+    lv_obj_set_size(button, diameter, diameter);
+    lv_obj_add_style(button, &s_button, 0);
+    lv_obj_add_style(button, &s_surface_pressed, LV_STATE_PRESSED);
+    app_ui_icon_button_set(button, image_id, fallback_symbol, kind);
+    if (callback != NULL)
+    {
+        lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, user_data);
+    }
     return button;
 }
 
@@ -1221,12 +1384,17 @@ static lv_obj_t *_app_ui_group_nav(lv_obj_t *group, uint32_t image_id,
                                    bool app_artwork,
                                    lv_event_cb_t callback, void *user_data)
 {
-    lv_obj_t *row = _app_ui_group_row(group, subtitle != NULL ?
-                                      APP_UI_ROW_HEIGHT_TALL :
-                                      APP_UI_ROW_HEIGHT);
+    const int32_t height = subtitle != NULL ? APP_UI_ROW_HEIGHT_TALL : APP_UI_ROW_HEIGHT;
+    lv_obj_t *row = _app_ui_group_row(group, danger ? LV_SIZE_CONTENT : height);
     if (row == NULL)
     {
         return NULL;
+    }
+    if (danger)
+    {
+        lv_obj_set_style_min_height(row, height, 0);
+        lv_obj_set_style_pad_ver(row, APP_UI_GAP_TIGHT, 0);
+        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     }
     if (image_id != 0U || symbol != NULL)
     {
@@ -1237,9 +1405,7 @@ static lv_obj_t *_app_ui_group_nav(lv_obj_t *group, uint32_t image_id,
                                APP_UI_ROW_GLYPH,
                                app_artwork);
     }
-    (void)_app_ui_row_text(row, title, subtitle,
-                           danger ? APP_UI_COLOR_WARNING : COLOR_TEXT, false,
-                           NULL, NULL);
+    (void)_app_ui_row_text(row, title, subtitle, danger ? ROW_TEXT_DANGER : ROW_TEXT_COMPACT, NULL);
     if (navigation)
     {
         _app_ui_chevron(row);
@@ -1292,7 +1458,7 @@ lv_obj_t *app_ui_group_add_danger(lv_obj_t *group, const char *symbol,
                                   const char *title, const char *subtitle,
                                   lv_event_cb_t callback, void *user_data)
 {
-    return _app_ui_group_nav(group, 0U, symbol, title, subtitle, true, true,
+    return _app_ui_group_nav(group, 0U, symbol, title, subtitle, true, false,
                              false, callback, user_data);
 }
 
@@ -1303,7 +1469,7 @@ lv_obj_t *app_ui_group_add_danger_image(lv_obj_t *group, uint32_t image_id,
                                         void *user_data)
 {
     return _app_ui_group_nav(group, image_id, fallback_symbol, title, subtitle,
-                             true, true, false, callback, user_data);
+                             true, false, false, callback, user_data);
 }
 
 /* Single-line entry: title on the left, the live summary right-aligned as the
@@ -1420,7 +1586,7 @@ static void _app_ui_group_switch_event(lv_event_t *event)
         return;
     }
     lv_obj_t *toggle = lv_event_get_user_data(event);
-    if (toggle != NULL && lv_obj_is_valid(toggle))
+    if (toggle != NULL && lv_obj_is_valid(toggle) && !lv_obj_has_state(toggle, LV_STATE_DISABLED))
     {
         if (lv_obj_has_state(toggle, LV_STATE_CHECKED))
         {
@@ -1440,7 +1606,9 @@ static lv_obj_t *_app_ui_switch(lv_obj_t *row, lv_event_cb_t callback,
                                 void *user_data)
 {
     lv_obj_t *toggle = lv_switch_create(row);
-    app_ui_click_only(toggle);
+    /* A checkable widget toggles on RELEASED, even after a drag from the
+     * label. Let the entire row, including the knob, share one guarded click. */
+    app_ui_make_passive(toggle, false);
     lv_obj_set_size(toggle, 60, 34);
     lv_obj_add_style(toggle, &s_switch_main, 0);
     lv_obj_add_style(toggle, &s_switch_indicator_checked,
@@ -1468,7 +1636,7 @@ lv_obj_t *app_ui_group_add_switch(lv_obj_t *group, const char *title,
     {
         return NULL;
     }
-    (void)_app_ui_row_text(row, title, subtitle, COLOR_TEXT, false, NULL, NULL);
+    (void)_app_ui_row_text(row, title, subtitle, ROW_TEXT_COMPACT, NULL);
     lv_obj_t *toggle = _app_ui_switch(row, callback, user_data);
     lv_obj_add_event_cb(row, _app_ui_group_switch_event, LV_EVENT_CLICKED,
                         toggle);
@@ -1499,10 +1667,10 @@ lv_obj_t *app_ui_page_set_action(app_ui_page_t *page, uint32_t image_id,
         return NULL;
     }
     app_ui_click_only(button);
+    lv_obj_remove_style_all(button);
     lv_obj_set_size(button, APP_UI_PAGE_ACTION_SIZE, APP_UI_PAGE_ACTION_SIZE);
-    lv_obj_set_ext_click_area(button, 5);
     lv_obj_set_ignore_layout(button, true);
-    lv_obj_align(button, LV_ALIGN_BOTTOM_RIGHT, 0, 2);
+    lv_obj_align(button, LV_ALIGN_TOP_RIGHT, 0, -4);
     lv_obj_add_style(button, &s_page_action_button, 0);
     lv_obj_add_style(button, &s_surface_pressed, LV_STATE_PRESSED);
     if (callback != NULL)
@@ -1622,7 +1790,8 @@ lv_obj_t *app_ui_sheet_open(lv_obj_t *parent, const char *title,
     lv_obj_remove_style_all(panel);
     lv_obj_set_width(panel, LV_PCT(100));
     lv_obj_set_height(panel, LV_SIZE_CONTENT);
-    lv_obj_set_style_max_height(panel, APP_UI_SHEET_MAX_HEIGHT, 0);
+    /* Leave the pull band clear, even on the shorter supported viewport. */
+    lv_obj_set_style_max_height(panel, LV_PCT(90), 0);
     lv_obj_align(panel, LV_ALIGN_BOTTOM_LEFT, 0, 0);
     lv_obj_add_style(panel, &s_sheet_panel, 0);
     lv_obj_set_flex_flow(panel, LV_FLEX_FLOW_COLUMN);
@@ -1662,6 +1831,34 @@ lv_obj_t *app_ui_sheet_open(lv_obj_t *parent, const char *title,
     return scrim;
 }
 
+lv_obj_t *app_ui_options_open(lv_obj_t *parent, const char *title,
+                              lv_event_cb_t close, void *user_data)
+{
+    lv_obj_t *sheet = app_ui_sheet_open(parent, title, NULL);
+    if (sheet == NULL)
+    {
+        return NULL;
+    }
+    lv_obj_t *panel = lv_obj_get_child(sheet, 0);
+    lv_obj_t *heading = lv_obj_get_child(panel, 0);
+    lv_obj_set_style_pad_all(panel, APP_UI_GAP, 0);
+    lv_obj_set_style_pad_row(panel, APP_UI_GAP_TIGHT, 0);
+    lv_obj_set_style_pad_top(heading, APP_UI_GAP_TIGHT, 0);
+    lv_obj_set_style_pad_left(heading, APP_UI_GAP_TIGHT, 0);
+    lv_obj_set_style_pad_right(heading, APP_UI_PAGE_ACTION_RESERVE, 0);
+    lv_obj_set_style_min_height(heading, APP_UI_CHIP_HEIGHT, 0);
+    lv_obj_t *back = app_ui_icon_button_create(panel, APP_IMAGE_UI_CLOSE, LV_SYMBOL_CLOSE,
+        APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY, close, user_data);
+    if (back == NULL)
+    {
+        app_ui_sheet_dismiss(sheet);
+        return NULL;
+    }
+    lv_obj_set_ignore_layout(back, true);
+    lv_obj_align(back, LV_ALIGN_TOP_RIGHT, 0, 0);
+    return sheet;
+}
+
 lv_obj_t *app_ui_sheet_add_action(lv_obj_t *sheet, const char *text,
                                   bool danger, lv_event_cb_t callback,
                                   void *user_data)
@@ -1682,8 +1879,9 @@ lv_obj_t *app_ui_sheet_add_action(lv_obj_t *sheet, const char *text,
         return NULL;
     }
     app_ui_click_only(button);
+    lv_obj_remove_style_all(button);
     lv_obj_set_width(button, LV_PCT(100));
-    lv_obj_set_height(button, 56);
+    lv_obj_set_height(button, APP_UI_CHIP_HEIGHT);
     lv_obj_add_style(button, &s_button, 0);
     lv_obj_add_style(button, &s_tile_pressed, LV_STATE_PRESSED);
     lv_obj_set_style_radius(button, LV_RADIUS_CIRCLE, LV_STATE_PRESSED);
@@ -1703,6 +1901,20 @@ lv_obj_t *app_ui_sheet_add_action(lv_obj_t *sheet, const char *text,
         lv_obj_center(label);
     }
     return button;
+}
+
+lv_obj_t *app_ui_sheet_add_icon(lv_obj_t *sheet, uint32_t image_id,
+                                const char *fallback_symbol, app_ui_button_kind_t kind,
+                                lv_event_cb_t callback, void *user_data)
+{
+    if (sheet == NULL)
+    {
+        return NULL;
+    }
+    lv_obj_t *row = app_ui_button_row_create(lv_obj_get_child(sheet, 0), APP_UI_BUTTON_HEIGHT);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    return app_ui_icon_button_create(row, image_id, fallback_symbol, APP_UI_BUTTON_HEIGHT,
+                                     kind, callback, user_data);
 }
 
 void app_ui_sheet_dismiss(lv_obj_t *sheet)

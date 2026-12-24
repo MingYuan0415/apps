@@ -34,6 +34,7 @@ typedef struct weather_hour_row
 typedef struct weather_forecast_state
 {
     app_ui_page_t page;
+    weather_sky_t sky;
     lv_obj_t *buttons[WEATHER_FORECAST_COUNT];
     lv_obj_t *tiles[WEATHER_FORECAST_COUNT];
     lv_obj_t *tileview;
@@ -98,7 +99,7 @@ static void _weather_forecast_status(weather_forecast_state_t *state)
         snprintf(text, sizeof(text), "%s", message);
     }
     lv_obj_set_hidden(state->status, !text[0]);
-    app_ui_set_status_text(state->status, text, color);
+    weather_ui_status(state->status, text, color);
 }
 
 static lv_obj_t *_weather_forecast_row(lv_obj_t *parent, bool divider)
@@ -110,7 +111,7 @@ static lv_obj_t *_weather_forecast_row(lv_obj_t *parent, bool divider)
     if (divider)
     {
         lv_obj_set_style_pad_top(row, APP_UI_GAP_TIGHT, 0);
-        lv_obj_set_style_border_color(row, lv_color_hex(APP_UI_COLOR_HAIRLINE), 0);
+        lv_obj_set_style_border_color(row, lv_color_hex(WEATHER_COLOR_DIVIDER), 0);
         lv_obj_set_style_border_side(row, LV_BORDER_SIDE_TOP, 0);
         lv_obj_set_style_border_width(row, 1, 0);
     }
@@ -218,7 +219,7 @@ static void _weather_forecast_chart(weather_forecast_state_t *state,
         lv_obj_set_style_bg_opa(chart, LV_OPA_TRANSP, 0);
         lv_obj_set_style_border_width(chart, 0, 0);
         lv_obj_set_style_pad_all(chart, 4, 0);
-        lv_obj_set_style_line_color(chart, lv_color_hex(APP_UI_COLOR_HAIRLINE), LV_PART_MAIN);
+        lv_obj_set_style_line_color(chart, lv_color_hex(WEATHER_COLOR_DIVIDER), LV_PART_MAIN);
         state->series = lv_chart_add_series(chart, lv_color_hex(WEATHER_COLOR_SUN),
                                             LV_CHART_AXIS_PRIMARY_Y);
     }
@@ -440,7 +441,7 @@ static void _weather_forecast_day(lv_obj_t *tile, const weather_service_day_t *d
     lv_bar_set_mode(bar, LV_BAR_MODE_RANGE);
     lv_bar_set_value(bar, day->maximum_temperature_tenths_c, LV_ANIM_OFF);
     lv_bar_set_start_value(bar, day->minimum_temperature_tenths_c, LV_ANIM_OFF);
-    lv_obj_set_style_bg_color(bar, lv_color_hex(APP_UI_COLOR_TRACK), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(bar, lv_color_hex(WEATHER_COLOR_TRACK), LV_PART_MAIN);
     lv_obj_set_style_bg_color(bar, lv_color_hex(WEATHER_COLOR_SUN), LV_PART_INDICATOR);
     app_ui_make_passive(bar, false);
     snprintf(text, sizeof(text), "%.0f°", day->maximum_temperature_tenths_c / 10.0);
@@ -522,9 +523,16 @@ static void _weather_forecast_scroll(lv_event_t *event)
     _weather_forecast_visible_tiles(lv_event_get_user_data(event));
 }
 
+static void _weather_forecast_tick(lv_timer_t *timer)
+{
+    weather_forecast_state_t *state = lv_timer_get_user_data(timer);
+    weather_ui_sky_detail(&state->sky, state->snapshot);
+}
+
 static void _weather_forecast_refresh(weather_forecast_state_t *state)
 {
     const uint32_t changes = weather_ui_sync_snapshot(&state->snapshot, NULL);
+    weather_ui_sky_detail(&state->sky, state->snapshot);
     state->dirty[WEATHER_FORECAST_CURRENT] |= (changes & WEATHER_SERVICE_DATA_CURRENT) != 0U;
     state->dirty[WEATHER_FORECAST_HOURLY] |= (changes & WEATHER_SERVICE_DATA_HOURLY) != 0U;
     state->dirty[WEATHER_FORECAST_DAILY] |= (changes & WEATHER_SERVICE_DATA_DAILY) != 0U;
@@ -541,6 +549,8 @@ static void _weather_forecast_select(weather_forecast_state_t *state, weather_fo
     for (unsigned index = 0; index < WEATHER_FORECAST_COUNT; ++index)
     {
         app_ui_chip_set_selected(state->buttons[index], index == segment);
+        lv_obj_set_style_text_color(lv_obj_get_child(state->buttons[index], 0),
+                                    lv_color_hex(index == segment ? WEATHER_COLOR_TEXT : WEATHER_COLOR_MUTED), 0);
     }
     lv_tileview_set_tile_by_index(state->tileview, segment, 0, LV_ANIM_OFF);
     _weather_forecast_status(state);
@@ -612,17 +622,24 @@ static void _weather_forecast_mount(const app_manager_page_context_t *context)
     weather_forecast_state_t *state = context->state;
     app_ui_page_create(&state->page, "详细预报", true);
     app_ui_page_set_subtitle(&state->page, "和风天气");
+    weather_ui_sky_create(&state->sky, &state->page, false, _weather_forecast_tick, state);
     lv_obj_t *content = state->page.content;
     lv_obj_set_scroll_dir(content, LV_DIR_NONE);
     app_ui_make_passive(content, false);
     lv_obj_set_style_pad_ver(content, 4, 0);
     lv_obj_set_style_pad_row(content, APP_UI_GAP_TIGHT, 0);
     lv_obj_t *segments = app_ui_chip_row_create(content);
+    lv_obj_set_style_bg_color(segments, lv_color_hex(WEATHER_COLOR_SURFACE), 0);
+    lv_obj_set_style_bg_opa(segments, LV_OPA_60, 0);
     static const char *const titles[] = {"实况", "逐小时", "7 天"};
     for (unsigned index = 0; index < WEATHER_FORECAST_COUNT; ++index)
     {
         state->buttons[index] = app_ui_chip_create(segments, titles[index],
             _weather_forecast_segment_event, state);
+        lv_obj_t *button = state->buttons[index];
+        lv_obj_set_style_bg_color(button, lv_color_hex(WEATHER_COLOR_SURFACE_HI), LV_STATE_CHECKED);
+        lv_obj_set_style_border_color(button, lv_color_hex(WEATHER_COLOR_RAIN), LV_STATE_CHECKED);
+        lv_obj_set_style_bg_color(button, lv_color_hex(WEATHER_COLOR_TRACK), LV_STATE_PRESSED);
     }
     state->status = _weather_forecast_wrap(content, "", WEATHER_COLOR_MUTED);
     lv_obj_set_hidden(state->status, true);
@@ -670,11 +687,13 @@ static void _weather_forecast_resume(const app_manager_page_context_t *context)
     }
     _weather_forecast_refresh(state);
     _weather_forecast_select(state, state->segment);
+    weather_ui_clock_set_active(&state->sky, true);
 }
 
 static esp_err_t _weather_forecast_pause(const app_manager_page_context_t *context)
 {
     weather_forecast_state_t *state = context->state;
+    weather_ui_clock_set_active(&state->sky, false);
     if (state->hour_timer != NULL)
     {
         lv_timer_pause(state->hour_timer);
@@ -692,7 +711,7 @@ static void _weather_forecast_unmount(const app_manager_page_context_t *context)
         lv_timer_delete(state->hour_timer);
     }
     weather_ui_release_snapshot(&state->snapshot);
-    app_ui_page_destroy(&state->page);
+    weather_ui_page_destroy(&state->sky, &state->page);
     *state = (weather_forecast_state_t)
     {
         .subscription = state->subscription, .segment = state->segment

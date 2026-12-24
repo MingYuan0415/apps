@@ -1,4 +1,5 @@
 #include "setup_flow.h"
+#include "app_image_ids.h"
 #include "app_ui.h"
 #include "app_ui_theme.h"
 #include "app_wifi_credentials.h"
@@ -164,12 +165,6 @@ static void _wifi_rescan(lv_event_t *event)
     _wifi_scan(lv_event_get_user_data(event));
 }
 
-static void _wifi_back(lv_event_t *event)
-{
-    (void)event;
-    app_ui_request_back();
-}
-
 static void _wifi_mount(const app_manager_page_context_t *context)
 {
     setup_wifi_t *state = context->state;
@@ -177,13 +172,14 @@ static void _wifi_mount(const app_manager_page_context_t *context)
     lv_obj_t *content = state->page.content;
     state->notice = app_ui_add_body_label(content, "");
     lv_obj_t *row = app_ui_button_row_create(content, APP_UI_CHIP_HEIGHT);
-    state->retry = app_ui_button_create(row, "重新扫描", _wifi_rescan, state);
-    app_ui_button_create(row, "手动添加", _wifi_choose, state);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(row, APP_UI_BUTTON_HEIGHT, 0);
+    state->retry = app_ui_icon_button_create(row, APP_IMAGE_UI_REFRESH, LV_SYMBOL_REFRESH,
+        APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY, _wifi_rescan, state);
+    lv_obj_set_style_opa(state->retry, LV_OPA_40, LV_STATE_DISABLED);
+    (void)app_ui_icon_button_create(row, APP_IMAGE_UI_PLUS, LV_SYMBOL_PLUS,
+                                    APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY, _wifi_choose, state);
     state->list = app_ui_group_create(content);
-    lv_obj_t *footer = app_ui_button_row_create(state->page.root, APP_UI_CHIP_HEIGHT + APP_UI_PAGE_MARGIN);
-    lv_obj_set_style_pad_hor(footer, APP_UI_PAGE_MARGIN, 0);
-    lv_obj_set_style_pad_bottom(footer, APP_UI_PAGE_MARGIN, 0);
-    app_ui_button_create(footer, "返回", _wifi_back, NULL);
     state->timer = app_ui_timer_create_passive(_wifi_poll, 250U, state);
 }
 

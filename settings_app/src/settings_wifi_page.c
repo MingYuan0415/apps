@@ -22,6 +22,7 @@ typedef enum
 typedef struct settings_wifi_state
 {
     app_ui_page_t page;
+    app_ui_pull_refresh_t pull;
     lv_obj_t *online_switch;
     lv_obj_t *status_value;
     lv_obj_t *attempt_name;
@@ -65,8 +66,6 @@ typedef struct settings_wifi_state
 _Static_assert(sizeof(settings_wifi_state_t) <= APP_MANAGER_PAGE_STATE_BYTES,
                "Wi-Fi page state exceeds the lifecycle arena slot");
 
-static app_ui_pull_refresh_t s_wifi_page_pull;
-
 static void _wifi_refresh(settings_wifi_state_t *state);
 static void _wifi_scan(settings_wifi_state_t *state);
 
@@ -89,7 +88,7 @@ static void _wifi_notice(settings_wifi_state_t *state, const char *text, app_ui_
 static void _wifi_open_credentials(settings_wifi_state_t *state, const char *ssid,
                                    connectivity_manager_security_t security)
 {
-    const esp_err_t result = app_wifi_credentials_open(APP_MANAGER_ID_SETTINGS, ssid, security);
+    const esp_err_t result = app_wifi_credentials_open(app_manager_get_active_app_id(), ssid, security);
     if (result == ESP_ERR_NOT_SUPPORTED)
     {
         _wifi_notice(state, "不支持该网络的加密方式", APP_UI_STATUS_WARNING);
@@ -527,7 +526,7 @@ static void _wifi_scan_result(settings_wifi_state_t *state,
         _wifi_notice(state, "扫描超时，请重试", APP_UI_STATUS_WARNING);
     }
     state->scan_operation = 0U;
-    app_ui_pull_refresh_set_refreshing(&s_wifi_page_pull, false);
+    app_ui_pull_refresh_set_refreshing(&state->pull, false);
 }
 
 static void _wifi_sync_action(settings_wifi_state_t *state,
@@ -630,18 +629,18 @@ static void _wifi_scan(settings_wifi_state_t *state)
     if (connectivity_manager_get_status(&status) != ESP_OK || !status.wifi_enabled ||
             status.manual_hold || !status.available)
     {
-        app_ui_pull_refresh_set_refreshing(&s_wifi_page_pull, false);
+        app_ui_pull_refresh_set_refreshing(&state->pull, false);
         return;
     }
     if (state->scan_operation != 0U || state->scan_running)
     {
-        app_ui_pull_refresh_set_refreshing(&s_wifi_page_pull, false);
+        app_ui_pull_refresh_set_refreshing(&state->pull, false);
         return;
     }
     if (connectivity_manager_request_scan(&state->scan_operation) != ESP_OK)
     {
         _wifi_notice(state, "扫描请求提交失败", APP_UI_STATUS_ERROR);
-        app_ui_pull_refresh_set_refreshing(&s_wifi_page_pull, false);
+        app_ui_pull_refresh_set_refreshing(&state->pull, false);
     }
     else
     {
@@ -723,19 +722,20 @@ static void _wifi_mount(const app_manager_page_context_t *context)
     app_ui_add_section(state->nearby, "附近网络");
     state->scan_hint = app_ui_add_body_label(state->nearby, "读取中");
     lv_obj_set_style_text_font(state->scan_hint, app_ui_font(APP_THEME_FONT_SMALL), 0);
-    lv_obj_t *tools = app_ui_button_row_create(state->nearby, APP_UI_ROW_HEIGHT);
-    lv_obj_set_style_pad_column(tools, APP_UI_GAP_TIGHT, 0);
-    lv_obj_t *scan = app_ui_button_create(tools, "重新扫描", _wifi_rescan, state);
-    lv_obj_t *add = app_ui_button_create(tools, "手动添加网络", _wifi_manual, state);
-    lv_obj_set_flex_grow(scan, 2);
-    lv_obj_set_flex_grow(add, 3);
+    lv_obj_t *tools = app_ui_button_row_create(state->nearby, APP_UI_CHIP_HEIGHT);
+    lv_obj_set_flex_align(tools, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(tools, APP_UI_BUTTON_HEIGHT, 0);
+    (void)app_ui_icon_button_create(tools, APP_IMAGE_UI_REFRESH, LV_SYMBOL_REFRESH,
+                                    APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY, _wifi_rescan, state);
+    (void)app_ui_icon_button_create(tools, APP_IMAGE_UI_PLUS, LV_SYMBOL_PLUS,
+                                    APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY, _wifi_manual, state);
     state->scan_list = _wifi_column(state->nearby);
     state->saved_list = _wifi_column(content);
     state->forget_group = app_ui_group_create(content);
     app_ui_group_add_danger(state->forget_group, LV_SYMBOL_TRASH, "清除全部网络",
                             NULL, _wifi_clear, state);
     state->timer = app_ui_timer_create_passive(_wifi_timer, 1000U, state);
-    app_ui_pull_refresh_attach(&s_wifi_page_pull, &state->page, _wifi_pull_refresh, state);
+    app_ui_pull_refresh_attach(&state->pull, &state->page, _wifi_pull_refresh, state);
     state->mounted = true;
     _wifi_refresh(state);
 }
@@ -743,7 +743,7 @@ static void _wifi_mount(const app_manager_page_context_t *context)
 static void _wifi_resume(const app_manager_page_context_t *context)
 {
     settings_wifi_state_t *state = context->state;
-    app_ui_pull_refresh_resume(&s_wifi_page_pull);
+    app_ui_pull_refresh_resume(&state->pull);
     if (state->timer != NULL)
     {
         lv_timer_resume(state->timer);
@@ -773,7 +773,7 @@ static esp_err_t _wifi_pause(const app_manager_page_context_t *context)
         }
         state->subscription = EVENT_BUS_SUB_HANDLE_INVALID;
     }
-    app_ui_pull_refresh_pause(&s_wifi_page_pull);
+    app_ui_pull_refresh_pause(&state->pull);
     if (state->timer != NULL)
     {
         lv_timer_pause(state->timer);
@@ -788,7 +788,7 @@ static void _wifi_unmount(const app_manager_page_context_t *context)
     {
         lv_timer_delete(state->timer);
     }
-    app_ui_pull_refresh_detach(&s_wifi_page_pull);
+    app_ui_pull_refresh_detach(&state->pull);
     app_ui_page_destroy(&state->page);
     memset(state, 0, sizeof(*state));
 }

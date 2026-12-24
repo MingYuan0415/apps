@@ -12,8 +12,6 @@
 #include <stdint.h>
 #include <string.h>
 
-/* Calculator stays on the shared Emissive palette: canvas and surfaces come
- * from the page skeleton and app_ui_theme, never a local colour literal. */
 #define CALCULATOR_COLOR_TEXT       APP_UI_COLOR_TEXT
 #define CALCULATOR_COLOR_MUTED      APP_UI_COLOR_MUTED
 #define CALCULATOR_COLOR_SURFACE    APP_UI_COLOR_SURFACE
@@ -21,9 +19,8 @@
 #define CALCULATOR_COLOR_ACCENT     APP_UI_COLOR_RAIN
 #define CALCULATOR_COLOR_WARNING    APP_UI_COLOR_WARNING
 
-/* Display block plus a five-row keypad fills the 384 px content area, so the
- * page is pinned and only the keys are interactive. */
-#define CALCULATOR_DISPLAY_HEIGHT 88
+/* Leave 52 px or more for every key on the shorter panel. */
+#define CALCULATOR_DISPLAY_HEIGHT 72
 #define CALCULATOR_KEY_RADIUS     LV_RADIUS_CIRCLE
 #define CALCULATOR_KEY_GAP        8
 
@@ -421,9 +418,8 @@ static void _calculator_mount(const app_manager_page_context_t *context)
     memset(state, 0, sizeof(*state));
     calculator_math_init(&state->math);
     _calculator_styles_init();
-    app_ui_page_create(&state->page, "计算器", true);
-    lv_obj_set_scrollable(state->page.content, false);
-    lv_obj_set_scroll_dir(state->page.content, LV_DIR_NONE);
+    app_ui_page_create_task(&state->page, "计算器", APP_UI_PAGE_FOCUS);
+    lv_obj_set_style_pad_bottom(state->page.content, APP_UI_GAP, 0);
     _calculator_build_display(state);
     _calculator_build_keypad(state);
     _calculator_render(state);

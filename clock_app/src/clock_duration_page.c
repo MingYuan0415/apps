@@ -7,19 +7,16 @@
 
 #define CLOCK_DURATION_HOURS 12U
 
-static const uint32_t k_presets[4] = {5U, 10U, 25U, 45U};
-static const char *const k_preset_text[4] = {"5 分", "10 分", "25 分",
-                                             "45 分"
-                                            };
-
 typedef struct clock_duration_state
 {
     app_ui_page_t page;
-    lv_obj_t *hour_roller;
-    lv_obj_t *minute_roller;
+    lv_obj_t *roller;
     lv_obj_t *summary_label;
-    lv_obj_t *hint_label;
-    lv_obj_t *presets[4];
+    lv_obj_t *primary;
+    lv_obj_t *previous;
+    uint32_t hours;
+    uint32_t minutes;
+    bool minute_step;
 } clock_duration_state_t;
 
 _Static_assert(sizeof(clock_duration_state_t) <= APP_MANAGER_PAGE_STATE_BYTES,
@@ -48,207 +45,113 @@ static void _duration_build_options(void)
     }
 }
 
-static lv_obj_t *_duration_roller(lv_obj_t *parent, const char *options,
-                                  uint32_t selected)
+static void _duration_summary(clock_duration_state_t *state)
 {
-    lv_obj_t *roller = lv_roller_create(parent);
-    lv_roller_set_options(roller, options, LV_ROLLER_MODE_NORMAL);
-    lv_roller_set_visible_row_count(roller, 3);
-    lv_roller_set_selected(roller, selected, LV_ANIM_OFF);
-    lv_obj_set_width(roller, 96);
-    lv_obj_set_height(roller, 152);
-    lv_obj_set_style_bg_color(roller, lv_color_hex(APP_UI_COLOR_SURFACE), 0);
-    lv_obj_set_style_bg_opa(roller, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(roller, 0, 0);
-    lv_obj_set_style_radius(roller, APP_UI_RADIUS_CARD, 0);
-    lv_obj_set_style_text_line_space(roller, 18, 0);
-    lv_obj_set_style_text_color(roller, lv_color_hex(APP_UI_COLOR_FAINT), 0);
-    lv_obj_set_style_bg_color(roller, lv_color_hex(APP_UI_COLOR_TRACK),
-                              LV_PART_SELECTED);
-    lv_obj_set_style_bg_opa(roller, LV_OPA_COVER, LV_PART_SELECTED);
-    lv_obj_set_style_radius(roller, APP_UI_RADIUS_CONTROL, LV_PART_SELECTED);
-    lv_obj_set_style_text_color(roller, lv_color_hex(APP_UI_COLOR_TEXT),
-                                LV_PART_SELECTED);
-    lv_obj_set_style_text_font(roller, app_ui_font(APP_THEME_FONT_HEAD), 0);
-    return roller;
-}
-
-static uint32_t _duration_total_minutes(const clock_duration_state_t *state)
-{
-    const uint32_t hours = (uint32_t)lv_roller_get_selected(state->hour_roller);
-    const uint32_t minutes = (uint32_t)lv_roller_get_selected(
-                                 state->minute_roller);
-    return hours * 60U + minutes;
-}
-
-static void _duration_render_summary(clock_duration_state_t *state)
-{
-    const uint32_t total = _duration_total_minutes(state);
-    char text[32];
-    if (total == 0U)
+    const bool empty = state->hours == 0U && state->minutes == 0U;
+    if (state->minute_step && empty)
     {
-        (void)snprintf(text, sizeof(text), "至少选择 1 分钟");
-        lv_label_set_text(state->hint_label, "旋转滚轮，或选一个常用时长");
+        lv_label_set_text(state->summary_label, "至少 1 分钟");
+        lv_obj_add_state(state->primary, LV_STATE_DISABLED);
     }
     else
     {
-        (void)snprintf(text, sizeof(text), "共 %u 分钟", (unsigned)total);
-        lv_label_set_text(state->hint_label, "旋转滚轮，或选一个常用时长");
-    }
-    lv_label_set_text(state->summary_label, text);
-    for (size_t index = 0U; index < 4U; ++index)
-    {
-        app_ui_chip_set_selected(state->presets[index],
-                                 total == k_presets[index]);
+        lv_label_set_text_fmt(state->summary_label, "%u 小时 %u 分钟",
+                              (unsigned)state->hours, (unsigned)state->minutes);
+        lv_obj_remove_state(state->primary, LV_STATE_DISABLED);
     }
 }
 
-static void _duration_value_event(lv_event_t *event)
+static void _duration_step(clock_duration_state_t *state, bool minute_step)
 {
-    _duration_render_summary(lv_event_get_user_data(event));
+    state->minute_step = minute_step;
+    app_ui_page_set_title(&state->page, minute_step ? "选择分钟" : "选择小时");
+    lv_roller_set_options(state->roller, minute_step ? s_minute_options : s_hour_options,
+                          LV_ROLLER_MODE_NORMAL);
+    lv_roller_set_selected(state->roller, minute_step ? state->minutes : state->hours, LV_ANIM_OFF);
+    lv_obj_set_hidden(state->previous, !minute_step);
+    app_ui_icon_button_set(state->primary, minute_step ? APP_IMAGE_UI_CHECK : APP_IMAGE_UI_FORWARD,
+                           minute_step ? LV_SYMBOL_OK : LV_SYMBOL_RIGHT, APP_UI_BUTTON_PRIMARY);
+    _duration_summary(state);
 }
 
-static void _duration_preset_event(lv_event_t *event)
+static void _duration_changed(lv_event_t *event)
 {
-    if (lv_event_get_code(event) != LV_EVENT_CLICKED)
-    {
-        return;
-    }
     clock_duration_state_t *state = lv_event_get_user_data(event);
-    const uint32_t index = lv_obj_get_index(lv_event_get_target(event));
-    if (index >= 4U)
-    {
-        return;
-    }
-    const uint32_t minutes = k_presets[index];
-    lv_roller_set_selected(state->hour_roller, minutes / 60U, LV_ANIM_OFF);
-    lv_roller_set_selected(state->minute_roller, minutes % 60U, LV_ANIM_OFF);
-    _duration_render_summary(state);
-    clock_ui_pulse(state->summary_label);
+    uint32_t *selected = state->minute_step ? &state->minutes : &state->hours;
+    *selected = lv_roller_get_selected(state->roller);
+    _duration_summary(state);
 }
 
-static void _duration_confirm_event(lv_event_t *event)
+static void _duration_action(lv_event_t *event)
 {
-    if (lv_event_get_code(event) != LV_EVENT_CLICKED)
+    clock_duration_state_t *state = lv_event_get_user_data(event);
+    if (lv_event_get_current_target(event) == state->previous || !state->minute_step)
     {
+        _duration_step(state, !state->minute_step);
         return;
     }
-    clock_duration_state_t *state = lv_event_get_user_data(event);
-    uint32_t total = _duration_total_minutes(state);
-    if (total == 0U)
+    timer_service_snapshot_t snapshot;
+    if (timer_service_get_snapshot(&snapshot) != ESP_OK ||
+            snapshot.countdown_state == TIMER_SERVICE_RUNNING ||
+            snapshot.countdown_state == TIMER_SERVICE_PAUSED ||
+            (snapshot.countdown_state == TIMER_SERVICE_COMPLETED &&
+             timer_service_countdown_reset() != ESP_OK))
     {
-        total = 1U;
+        (void)app_ui_toast_show(state->page.root, "请先结束当前倒计时");
+        return;
     }
-    /* Confirming a duration always returns to an idle countdown so a finished
-     * session cannot keep showing the old duration under a new preset. */
-    (void)timer_service_countdown_reset();
+    const uint32_t total = state->hours * 60U + state->minutes;
     clock_ui_minutes_set(total);
     clock_ui_open_page_with_minutes(CLOCK_PAGE_COUNTDOWN, total);
-}
-
-static void _duration_mount(const app_manager_page_context_t *context)
-{
-    clock_duration_state_t *state = context->state;
-    uint32_t minutes = 0U;
-    if (!clock_ui_take_minutes_argument(&minutes))
-    {
-        minutes = clock_ui_minutes_get();
-    }
-    _duration_build_options();
-    app_ui_page_create(&state->page, "自定义时长", true);
-    lv_obj_set_style_pad_row(state->page.content, APP_UI_GAP_TIGHT, 0);
-    lv_obj_set_style_pad_bottom(state->page.content, APP_UI_PAGE_MARGIN, 0);
-    lv_obj_set_scroll_dir(state->page.content, LV_DIR_NONE);
-    lv_obj_set_scrollable(state->page.content, false);
-
-    lv_obj_t *stage = clock_ui_card_create(state->page.content);
-    lv_obj_set_height(stage, 0);
-    lv_obj_set_flex_grow(stage, 1);
-    lv_obj_set_style_pad_all(stage, 12, 0);
-    lv_obj_set_style_pad_row(stage, 8, 0);
-
-    state->summary_label = clock_ui_label_create(stage, "共 5 分钟",
-        APP_THEME_FONT_HEAD, APP_UI_COLOR_TEXT);
-    state->hint_label = clock_ui_label_create(stage,
-        "旋转滚轮，或选一个常用时长", APP_THEME_FONT_SMALL,
-        APP_UI_COLOR_MUTED);
-
-    lv_obj_t *pick_row = lv_obj_create(stage);
-    lv_obj_remove_style_all(pick_row);
-    lv_obj_set_width(pick_row, LV_PCT(100));
-    lv_obj_set_height(pick_row, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(pick_row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(pick_row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(pick_row, 8, 0);
-    app_ui_make_passive(pick_row, false);
-
-    state->hour_roller = _duration_roller(pick_row, s_hour_options,
-                                          minutes / 60U);
-    lv_obj_t *hour_unit = lv_label_create(pick_row);
-    lv_obj_set_style_text_color(hour_unit, lv_color_hex(APP_UI_COLOR_MUTED), 0);
-    lv_obj_set_style_text_font(hour_unit,
-                               app_ui_font(APP_THEME_FONT_SMALL), 0);
-    lv_label_set_text(hour_unit, "时");
-    app_ui_make_passive(hour_unit, false);
-    state->minute_roller = _duration_roller(pick_row, s_minute_options,
-                                            minutes % 60U);
-    lv_obj_t *minute_unit = lv_label_create(pick_row);
-    lv_obj_set_style_text_color(minute_unit,
-                                lv_color_hex(APP_UI_COLOR_MUTED), 0);
-    lv_obj_set_style_text_font(minute_unit,
-                               app_ui_font(APP_THEME_FONT_SMALL), 0);
-    lv_label_set_text(minute_unit, "分");
-    app_ui_make_passive(minute_unit, false);
-
-    lv_obj_t *preset_row = app_ui_chip_row_create(stage);
-    for (size_t index = 0U; index < 4U; ++index)
-    {
-        state->presets[index] = app_ui_chip_create(preset_row,
-            k_preset_text[index], _duration_preset_event, state);
-    }
-
-    lv_obj_t *controls = app_ui_button_row_create(state->page.content,
-        APP_UI_BUTTON_HEIGHT);
-    app_ui_button_set_kind(app_ui_button_create(controls, "确定",
-            _duration_confirm_event, state),
-                           APP_UI_BUTTON_PRIMARY);
-
-    lv_obj_add_event_cb(state->hour_roller, _duration_value_event,
-                        LV_EVENT_VALUE_CHANGED, state);
-    lv_obj_add_event_cb(state->minute_roller, _duration_value_event,
-                        LV_EVENT_VALUE_CHANGED, state);
-    _duration_render_summary(state);
 }
 
 static void _duration_new_intent(const app_manager_page_context_t *context)
 {
     clock_duration_state_t *state = context->state;
-    uint32_t minutes = 0U;
-    if (clock_ui_take_minutes_argument(&minutes))
+    uint32_t minutes = clock_ui_minutes_get();
+    (void)clock_ui_take_minutes_argument(&minutes);
+    state->hours = minutes / 60U;
+    state->minutes = minutes % 60U;
+    if (state->roller != NULL)
     {
-        clock_ui_minutes_set(minutes);
+        _duration_step(state, false);
     }
-    minutes = clock_ui_minutes_get();
-    if (state->page.root == NULL)
-    {
-        /* Background instance: the value is stored; MOUNT renders it. */
-        return;
-    }
-    lv_roller_set_selected(state->hour_roller, minutes / 60U, LV_ANIM_OFF);
-    lv_roller_set_selected(state->minute_roller, minutes % 60U, LV_ANIM_OFF);
-    _duration_render_summary(state);
+}
+
+static void _duration_mount(const app_manager_page_context_t *context)
+{
+    clock_duration_state_t *state = context->state;
+    _duration_build_options();
+    app_ui_page_create_task(&state->page, "选择小时", APP_UI_PAGE_FOCUS);
+    app_ui_icon_button_set(state->page.back, APP_IMAGE_UI_CLOSE, LV_SYMBOL_CLOSE,
+                           APP_UI_BUTTON_SECONDARY);
+    lv_obj_t *stage = clock_ui_card_create(state->page.content);
+    lv_obj_set_height(stage, 0);
+    lv_obj_set_flex_grow(stage, 1);
+    lv_obj_set_style_pad_all(stage, APP_UI_CARD_PAD, 0);
+    lv_obj_set_style_pad_row(stage, APP_UI_GAP, 0);
+    lv_obj_set_flex_align(stage, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    state->summary_label = clock_ui_label_create(stage, "", APP_THEME_FONT_HEAD, APP_UI_COLOR_TEXT);
+    lv_obj_t *roller = lv_roller_create(stage);
+    state->roller = roller;
+    app_ui_roller_style(roller);
+    lv_obj_t *controls = app_ui_button_row_create(state->page.content, APP_UI_BUTTON_HEIGHT);
+    lv_obj_set_flex_align(controls, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(controls, 32, 0);
+    state->previous = app_ui_icon_button_create(controls, APP_IMAGE_UI_BACK, LV_SYMBOL_LEFT,
+        APP_UI_BUTTON_HEIGHT, APP_UI_BUTTON_SECONDARY, _duration_action, state);
+    state->primary = app_ui_icon_button_create(controls, APP_IMAGE_UI_FORWARD, LV_SYMBOL_RIGHT,
+        APP_UI_BUTTON_HEIGHT, APP_UI_BUTTON_PRIMARY, _duration_action, state);
+    lv_obj_set_style_opa(state->primary, LV_OPA_40, LV_STATE_DISABLED);
+    _duration_new_intent(context);
+    lv_obj_add_event_cb(roller, _duration_changed, LV_EVENT_VALUE_CHANGED, state);
 }
 
 static void _duration_unmount(const app_manager_page_context_t *context)
 {
     clock_duration_state_t *state = context->state;
     app_ui_page_destroy(&state->page);
-    memset(state->presets, 0, sizeof(state->presets));
-    state->hour_roller = NULL;
-    state->minute_roller = NULL;
-    state->summary_label = NULL;
-    state->hint_label = NULL;
+    memset(state, 0, sizeof(*state));
 }
 
 static const app_manager_page_ops_t s_clock_duration_ops =

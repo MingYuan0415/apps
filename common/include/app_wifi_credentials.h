@@ -17,6 +17,8 @@ extern "C" {
 #define APP_WIFI_CREDENTIALS_CONNECT_TIMEOUT_MS 30000U
 #define APP_WIFI_CREDENTIALS_PAGE_ID "wifi-credentials"
 
+/** Network list from Settings, reusable with the credentials route in the caller stack. */
+extern const app_manager_page_definition_t settings_wifi_page_definition;
 extern const app_manager_page_definition_t app_wifi_credentials_page_definition;
 
 /**

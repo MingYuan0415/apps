@@ -19,22 +19,17 @@ typedef struct settings_display_chip
 typedef struct settings_display_state
 {
     app_ui_page_t page;
-    lv_obj_t *slider;
     lv_obj_t *percent_label;
     lv_obj_t *status_label;
-    lv_obj_t *standby_section;
+    lv_obj_t *screen_value;
+    lv_obj_t *standby_value;
     lv_obj_t *standby_row;
+    lv_obj_t *sheet;
     lv_timer_t *pending_timer;
     int32_t pending_screen_ms;
     int32_t pending_standby_ms;
     uint8_t pending_ticks;
-    uint8_t committed_brightness;
-    bool dragging;
-    bool restoring;
-    lv_obj_t *screen_chips[SETTINGS_SCREEN_CHIP_COUNT];
-    lv_obj_t *standby_chips[SETTINGS_STANDBY_CHIP_COUNT];
-    settings_display_chip_t chip_ctx[SETTINGS_SCREEN_CHIP_COUNT +
-                                     SETTINGS_STANDBY_CHIP_COUNT];
+    settings_display_chip_t chip_ctx[SETTINGS_SCREEN_CHIP_COUNT];
 } settings_display_state_t;
 
 _Static_assert(sizeof(settings_display_state_t) <=
@@ -52,116 +47,53 @@ static const int32_t k_standby_ms[SETTINGS_STANDBY_CHIP_COUNT] = {5000, 30000,
 static const char *const k_standby_text[SETTINGS_STANDBY_CHIP_COUNT] =
 {"5 秒", "30 秒", "从不"};
 
-static void _display_percent(settings_display_state_t *state, uint8_t raw)
-{
-    lv_label_set_text_fmt(state->percent_label, "%u%%", (unsigned)app_manager_screen_brightness_percent(raw));
-}
-
 static void _display_sync_brightness(settings_display_state_t *state)
 {
-    if (state->dragging || app_manager_control_center_is_visible())
+    char text[8];
+    (void)snprintf(text, sizeof(text), "%u%%",
+                   (unsigned)app_manager_screen_brightness_percent(app_manager_screen_get_brightness()));
+    app_ui_label_set_text_if(state->percent_label, text);
+}
+
+static const char *_display_timeout_text(int32_t ms, const int32_t *values,
+        const char *const *labels, size_t count)
+{
+    for (size_t index = 0; index < count; ++index)
     {
-        return;
+        if (ms == values[index])
+        {
+            return labels[index];
+        }
     }
-    const uint8_t raw = app_manager_screen_get_brightness();
-    const uint8_t brightness = raw < APP_MANAGER_SCREEN_BRIGHTNESS_MIN ? APP_MANAGER_SCREEN_BRIGHTNESS_MIN : raw;
-    if (state->committed_brightness != brightness || lv_slider_get_value(state->slider) != brightness)
-    {
-        state->committed_brightness = brightness;
-        lv_slider_set_value(state->slider, brightness, LV_ANIM_OFF);
-        _display_percent(state, brightness);
-    }
+    return "自定义";
 }
 
 static void _display_sync(settings_display_state_t *state)
 {
     _display_sync_brightness(state);
-    /* While a change is being persisted the clicked value outranks the
-     * getter, which still returns the previous one. */
     const int32_t screen = state->pending_screen_ms != SETTINGS_PM_PENDING_NONE ?
                            state->pending_screen_ms : app_manager_pm_get_timeout_ms();
-    const bool standby_supported = app_manager_pm_is_standby_supported();
-    const int32_t standby = !standby_supported ? -1 :
-                            (state->pending_standby_ms != SETTINGS_PM_PENDING_NONE ?
-                             state->pending_standby_ms :
-                             app_manager_pm_get_standby_delay_ms());
-    for (size_t index = 0U; index < SETTINGS_SCREEN_CHIP_COUNT; ++index)
-    {
-        app_ui_chip_set_selected(state->screen_chips[index],
-                                 screen == k_screen_ms[index]);
-    }
-    for (size_t index = 0U; index < SETTINGS_STANDBY_CHIP_COUNT; ++index)
-    {
-        if (state->standby_chips[index] == NULL)
-        {
-            continue;
-        }
-        app_ui_chip_set_selected(state->standby_chips[index],
-                                 standby == k_standby_ms[index]);
-    }
-    if (state->standby_section != NULL)
-    {
-        lv_obj_set_hidden(state->standby_section, !standby_supported ||
-                          screen == -1);
-    }
+    app_ui_label_set_text_if(state->screen_value, _display_timeout_text(screen,
+            k_screen_ms, k_screen_text, SETTINGS_SCREEN_CHIP_COUNT));
     if (state->standby_row != NULL)
     {
-        lv_obj_set_hidden(state->standby_row, !standby_supported ||
-                          screen == -1);
+        lv_obj_set_hidden(state->standby_row, screen == -1);
+        const int32_t delay = state->pending_standby_ms != SETTINGS_PM_PENDING_NONE ?
+                              state->pending_standby_ms : app_manager_pm_get_standby_delay_ms();
+        app_ui_label_set_text_if(state->standby_value, _display_timeout_text(delay,
+                k_standby_ms, k_standby_text, SETTINGS_STANDBY_CHIP_COUNT));
     }
 }
 
-static void _display_event(lv_event_t *event)
+static void _display_dismiss(settings_display_state_t *state)
 {
-    settings_display_state_t *state = lv_event_get_user_data(event);
-    const lv_event_code_t code = lv_event_get_code(event);
-    if (code == LV_EVENT_VALUE_CHANGED && state->restoring)
-    {
-        return;
-    }
-    const uint8_t brightness = (uint8_t)lv_slider_get_value(state->slider);
+    app_ui_sheet_dismiss(state->sheet);
+    state->sheet = NULL;
+}
 
-    if (code == LV_EVENT_PRESS_LOST)
-    {
-        state->dragging = false;
-        const esp_err_t result =
-            app_manager_screen_set_brightness(state->committed_brightness);
-        state->restoring = true;
-        lv_slider_set_value(state->slider, state->committed_brightness,
-                            LV_ANIM_OFF);
-        state->restoring = false;
-        _display_percent(state, state->committed_brightness);
-        app_ui_set_status_text(state->status_label,
-                               result == ESP_OK ? "已取消" : "取消失败",
-                               result == ESP_OK ? APP_UI_STATUS_NEUTRAL :
-                               APP_UI_STATUS_WARNING);
-        return;
-    }
-
-    _display_percent(state, brightness);
-    if (code == LV_EVENT_VALUE_CHANGED)
-    {
-        state->dragging = true;
-        const esp_err_t result =
-            app_manager_screen_set_brightness_temp(brightness);
-        app_ui_set_status_text(state->status_label,
-                               result == ESP_OK ? "正在预览" : "预览队列繁忙",
-                               result == ESP_OK ? APP_UI_STATUS_ACCENT :
-                               APP_UI_STATUS_WARNING);
-    }
-    else if (code == LV_EVENT_RELEASED)
-    {
-        state->dragging = false;
-        const esp_err_t result = app_manager_screen_set_brightness(brightness);
-        if (result == ESP_OK)
-        {
-            state->committed_brightness = brightness;
-        }
-        app_ui_set_status_text(state->status_label,
-                               result == ESP_OK ? "已保存" : "保存失败",
-                               result == ESP_OK ? APP_UI_STATUS_SUCCESS :
-                               APP_UI_STATUS_ERROR);
-    }
+static void _display_close(lv_event_t *event)
+{
+    _display_dismiss(lv_event_get_user_data(event));
 }
 
 static void _display_forget_pending(settings_display_state_t *state)
@@ -192,10 +124,7 @@ static void _display_pending_timer(lv_timer_t *timer)
     if (state->pending_screen_ms == SETTINGS_PM_PENDING_NONE &&
             state->pending_standby_ms == SETTINGS_PM_PENDING_NONE)
     {
-        if (!state->dragging)
-        {
-            app_ui_set_status_text(state->status_label, "已保存", APP_UI_STATUS_SUCCESS);
-        }
+        app_ui_set_status_text(state->status_label, "已保存", APP_UI_STATUS_SUCCESS);
         _display_sync(state);
         return;
     }
@@ -224,6 +153,7 @@ static void _display_chip_event(lv_event_t *event)
     {
         return;
     }
+    _display_dismiss(state);
     /* Persistence runs on the app-control task; the pending timer watches
      * the getter for the adopted value instead of blocking the UI worker. */
     const esp_err_t result = chip->standby ?
@@ -252,19 +182,37 @@ static void _display_chip_event(lv_event_t *event)
     _display_sync(state);
 }
 
-static void _display_add_chips(settings_display_state_t *state, lv_obj_t *row,
-                               lv_obj_t **chips, const char *const *texts,
-                               const int32_t *values, size_t count,
-                               size_t ctx_offset, bool standby)
+static void _display_choose(lv_event_t *event)
 {
+    settings_display_state_t *state = lv_event_get_user_data(event);
+    const bool standby = lv_event_get_current_target(event) == state->standby_row;
+    const size_t count = standby ? SETTINGS_STANDBY_CHIP_COUNT : SETTINGS_SCREEN_CHIP_COUNT;
+    const int32_t *values = standby ? k_standby_ms : k_screen_ms;
+    const char *const *labels = standby ? k_standby_text : k_screen_text;
+    const char *current = lv_label_get_text(standby ? state->standby_value : state->screen_value);
+    state->sheet = app_ui_options_open(state->page.root, standby ? "熄屏后待机" : "自动熄屏", _display_close, state);
+    if (state->sheet == NULL)
+    {
+        return;
+    }
     for (size_t index = 0U; index < count; ++index)
     {
-        settings_display_chip_t *ctx = &state->chip_ctx[ctx_offset + index];
+        settings_display_chip_t *ctx = &state->chip_ctx[index];
         ctx->timeout_ms = values[index];
         ctx->standby = standby;
-        chips[index] = app_ui_chip_create(row, texts[index],
-                                          _display_chip_event, state);
-        lv_obj_set_user_data(chips[index], ctx);
+        lv_obj_t *button = app_ui_sheet_add_action(state->sheet, labels[index], false,
+            _display_chip_event, state);
+        if (button != NULL)
+        {
+            lv_obj_set_user_data(button, ctx);
+            if (strcmp(current, labels[index]) == 0)
+            {
+                app_ui_button_set_kind(button, APP_UI_BUTTON_PRIMARY);
+                lv_obj_t *check = app_ui_image(button, APP_IMAGE_UI_CHECK, LV_SYMBOL_OK, 24);
+                app_ui_icon_set_color(check, APP_UI_COLOR_ON_ACCENT);
+                lv_obj_align(check, LV_ALIGN_RIGHT_MID, -12, 0);
+            }
+        }
     }
 }
 
@@ -272,44 +220,16 @@ static void _display_mount(const app_manager_page_context_t *context)
 {
     settings_display_state_t *state = context->state;
     memset(state, 0, sizeof(*state));
-    state->pending_screen_ms = SETTINGS_PM_PENDING_NONE;
-    state->pending_standby_ms = SETTINGS_PM_PENDING_NONE;
-    app_ui_page_create(&state->page, "显示与电源", true);
-    lv_obj_set_scroll_dir(state->page.content, LV_DIR_NONE);
-    lv_obj_set_scrollable(state->page.content, false);
-    /* Everything, including the save-status line, must fit one screen. */
-    lv_obj_set_style_pad_top(state->page.content, 0, 0);
-    lv_obj_set_style_pad_bottom(state->page.content, 0, 0);
-    lv_obj_set_style_pad_row(state->page.content, 8, 0);
-
-    (void)settings_ui_add_level_row(state->page.content, "亮度",
-                                    APP_IMAGE_UI_BRIGHTNESS,
-                                    LV_SYMBOL_IMAGE,
-                                    APP_UI_COLOR_SUN,
-                                    APP_MANAGER_SCREEN_BRIGHTNESS_MIN, UINT8_MAX,
-                                    (int32_t)app_manager_screen_get_brightness(),
-                                    _display_event, state,
-                                    &state->slider,
-                                    &state->percent_label);
-
-    lv_obj_t *screen_section = app_ui_add_section(state->page.content,
-        "自动熄屏");
-    lv_obj_set_style_pad_top(screen_section, 4, 0);
-    lv_obj_t *screen_row = settings_ui_add_segmented_row(state->page.content);
-    _display_add_chips(state, screen_row, state->screen_chips, k_screen_text,
-                       k_screen_ms, SETTINGS_SCREEN_CHIP_COUNT, 0U, false);
-
+    _display_forget_pending(state);
+    app_ui_page_create_task(&state->page, "显示与电源", APP_UI_PAGE_OVERVIEW);
+    (void)settings_ui_add_level_entry(state->page.content, APP_MANAGER_LEVEL_BRIGHTNESS,
+                                      &state->percent_label);
+    lv_obj_t *group = app_ui_group_create(state->page.content);
+    (void)app_ui_group_add_entry(group, "自动熄屏", &state->screen_value, _display_choose, state);
     if (app_manager_pm_is_standby_supported())
     {
-        state->standby_section = app_ui_add_section(state->page.content,
-            "熄屏后待机");
-        lv_obj_set_style_pad_top(state->standby_section, 4, 0);
-        state->standby_row = settings_ui_add_segmented_row(
-                                 state->page.content);
-        _display_add_chips(state, state->standby_row, state->standby_chips,
-                           k_standby_text, k_standby_ms,
-                           SETTINGS_STANDBY_CHIP_COUNT,
-                           SETTINGS_SCREEN_CHIP_COUNT, true);
+        state->standby_row = app_ui_group_add_entry(group, "熄屏后待机", &state->standby_value,
+            _display_choose, state);
     }
 
     state->status_label = app_ui_add_body_label(state->page.content, " ");
@@ -334,6 +254,7 @@ static void _display_resume(const app_manager_page_context_t *context)
 static esp_err_t _display_pause(const app_manager_page_context_t *context)
 {
     settings_display_state_t *state = context->state;
+    _display_dismiss(state);
     _display_forget_pending(state);
     if (state->pending_timer != NULL)
     {
@@ -351,19 +272,7 @@ static void _display_unmount(const app_manager_page_context_t *context)
         state->pending_timer = NULL;
     }
     app_ui_page_destroy(&state->page);
-    state->slider = NULL;
-    state->percent_label = NULL;
-    state->status_label = NULL;
-    state->standby_section = NULL;
-    state->standby_row = NULL;
-    for (size_t index = 0U; index < SETTINGS_SCREEN_CHIP_COUNT; ++index)
-    {
-        state->screen_chips[index] = NULL;
-    }
-    for (size_t index = 0U; index < SETTINGS_STANDBY_CHIP_COUNT; ++index)
-    {
-        state->standby_chips[index] = NULL;
-    }
+    memset(state, 0, sizeof(*state));
 }
 
 static const app_manager_page_ops_t s_settings_display_ops =

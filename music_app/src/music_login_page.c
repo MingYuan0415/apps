@@ -519,10 +519,10 @@ static void _login_mount(const app_manager_page_context_t *context)
     state->login_type = MUSIC_LOGIN_TYPE_QQ;
     _login_copy_arguments(state, context->arguments);
     app_ui_page_create_home(&state->page);
-    lv_obj_set_style_pad_top(state->page.content, 12, 0);
+    lv_obj_set_style_pad_top(state->page.content, APP_UI_GAP_TIGHT, 0);
     lv_obj_set_style_pad_bottom(state->page.content, 8, 0);
-    lv_obj_set_style_pad_left(state->page.content, 24, 0);
-    lv_obj_set_style_pad_right(state->page.content, 24, 0);
+    lv_obj_set_style_pad_left(state->page.content, APP_UI_PAGE_MARGIN, 0);
+    lv_obj_set_style_pad_right(state->page.content, APP_UI_PAGE_MARGIN, 0);
     lv_obj_set_style_pad_row(state->page.content, 8, 0);
     lv_obj_set_scroll_dir(state->page.content, LV_DIR_NONE);
 
@@ -531,9 +531,13 @@ static void _login_mount(const app_manager_page_context_t *context)
     lv_obj_set_width(top, LV_PCT(100));
     lv_obj_set_height(top, MUSIC_UI_CONTROL_SIZE);
     lv_obj_set_flex_flow(top, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(top, LV_FLEX_ALIGN_SPACE_BETWEEN,
+    lv_obj_set_style_pad_column(top, APP_UI_GAP, 0);
+    lv_obj_set_flex_align(top, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     app_ui_make_passive(top, false);
+    (void)app_ui_icon_button_create(top, APP_IMAGE_UI_BACK, LV_SYMBOL_LEFT,
+                                    MUSIC_UI_CONTROL_SIZE, APP_UI_BUTTON_SECONDARY,
+                                    _login_close_clicked, state);
     lv_obj_t *brand = lv_obj_create(top);
     if (brand != NULL)
     {
@@ -562,10 +566,6 @@ static void _login_mount(const app_manager_page_context_t *context)
             app_ui_make_passive(brand_title, false);
         }
     }
-    (void)music_ui_plain_icon_button(top, APP_IMAGE_UI_CLOSE,
-                                     LV_SYMBOL_CLOSE, MUSIC_UI_CONTROL_SIZE,
-                                     26, APP_UI_COLOR_MUTED,
-                                     _login_close_clicked, state);
 
     lv_obj_t *center = lv_obj_create(state->page.content);
     lv_obj_remove_style_all(center);
@@ -645,13 +645,9 @@ static void _login_mount(const app_manager_page_context_t *context)
                                        APP_THEME_FONT_SMALL,
                                        APP_UI_COLOR_MUTED,
                                        LV_TEXT_ALIGN_CENTER, false);
-    state->retry_button = music_ui_plain_text_button(
-                              center, "重新获取", MUSIC_UI_CONTROL_SIZE,
-                              APP_THEME_FONT_BODY, APP_UI_COLOR_RAIN,
-                              _login_refresh_clicked, state);
+    state->retry_button = music_ui_retry_button(center, _login_refresh_clicked, state);
     if (state->retry_button != NULL)
     {
-        lv_obj_set_width(state->retry_button, 160);
         lv_obj_set_hidden(state->retry_button, true);
     }
 

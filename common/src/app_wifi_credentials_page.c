@@ -1,6 +1,7 @@
 #define DBG_TAG "app_wifi_credentials"
 #include "mt_log.h"
 
+#include "app_image_ids.h"
 #include "app_ui.h"
 #include "app_ui_theme.h"
 #include "app_wifi_credentials.h"
@@ -46,7 +47,6 @@ typedef struct app_wifi_credentials_state
     lv_obj_t *password_row;
     lv_obj_t *password_input;
     lv_obj_t *reveal_button;
-    lv_obj_t *reveal_label;
     lv_obj_t *open_chip;
     lv_obj_t *personal_chip;
     lv_obj_t *hint_label;
@@ -78,10 +78,11 @@ static void _credentials_scrub_password(app_wifi_credentials_state_t *state)
         lv_textarea_set_text(state->password_input, "");
         lv_textarea_set_password_mode(state->password_input, true);
     }
-    state->password_visible = false;
-    if (state->reveal_label != NULL)
+    if (state->password_visible)
     {
-        lv_label_set_text(state->reveal_label, "显示");
+        state->password_visible = false;
+        app_ui_icon_button_set(state->reveal_button, APP_IMAGE_UI_EYE_OPEN, LV_SYMBOL_EYE_OPEN,
+                               APP_UI_BUTTON_SECONDARY);
     }
 }
 
@@ -284,7 +285,8 @@ static void _credentials_submit(app_wifi_credentials_state_t *state)
     {
         state->password_visible = false;
         lv_textarea_set_password_mode(state->password_input, true);
-        lv_label_set_text(state->reveal_label, "显示");
+        app_ui_icon_button_set(state->reveal_button, APP_IMAGE_UI_EYE_OPEN, LV_SYMBOL_EYE_OPEN,
+                               APP_UI_BUTTON_SECONDARY);
     }
     _credentials_render_busy(state);
 }
@@ -336,11 +338,10 @@ static void _credentials_reveal_event(lv_event_t *event)
     state->password_visible = !state->password_visible;
     lv_textarea_set_password_mode(state->password_input,
                                   !state->password_visible);
-    if (state->reveal_label != NULL)
-    {
-        lv_label_set_text(state->reveal_label,
-                          state->password_visible ? "隐藏" : "显示");
-    }
+    app_ui_icon_button_set(state->reveal_button,
+                           state->password_visible ? APP_IMAGE_UI_EYE_CLOSE : APP_IMAGE_UI_EYE_OPEN,
+                           state->password_visible ? LV_SYMBOL_EYE_CLOSE : LV_SYMBOL_EYE_OPEN,
+                           APP_UI_BUTTON_SECONDARY);
 }
 
 static void _credentials_connect_event(lv_event_t *event)
@@ -526,12 +527,6 @@ static lv_obj_t *_credentials_add_security_row(lv_obj_t *parent,
     return row;
 }
 
-static void _credentials_back(lv_event_t *event)
-{
-    (void)event;
-    app_ui_request_back();
-}
-
 static void _credentials_mount(const app_manager_page_context_t *context)
 {
     app_wifi_credentials_state_t *state = context->state;
@@ -543,7 +538,6 @@ static void _credentials_mount(const app_manager_page_context_t *context)
     state->password_row = NULL;
     state->password_input = NULL;
     state->reveal_button = NULL;
-    state->reveal_label = NULL;
     state->open_chip = NULL;
     state->personal_chip = NULL;
     state->hint_label = NULL;
@@ -638,27 +632,8 @@ static void _credentials_mount(const app_manager_page_context_t *context)
         lv_obj_add_event_cb(state->password_input, _credentials_field_changed,
                             LV_EVENT_VALUE_CHANGED, state);
     }
-    state->reveal_button = lv_button_create(password_line);
-    lv_obj_set_width(state->reveal_button, 64);
-    lv_obj_set_height(state->reveal_button, APP_UI_ROW_HEIGHT);
-    lv_obj_set_style_radius(state->reveal_button, APP_UI_RADIUS_CONTROL, 0);
-    lv_obj_set_style_bg_color(state->reveal_button,
-                              lv_color_hex(APP_UI_COLOR_SURFACE_HI), 0);
-    lv_obj_set_style_bg_opa(state->reveal_button, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(state->reveal_button, 0, 0);
-    lv_obj_set_style_shadow_width(state->reveal_button, 0, 0);
-    lv_obj_set_style_text_color(state->reveal_button,
-                                lv_color_hex(APP_UI_COLOR_TEXT), 0);
-    lv_obj_set_style_text_font(state->reveal_button,
-                               app_ui_font(APP_THEME_FONT_SMALL), 0);
-    app_ui_click_only(state->reveal_button);
-    lv_obj_add_event_cb(state->reveal_button, _credentials_reveal_event,
-                        LV_EVENT_CLICKED, state);
-    state->reveal_label = lv_label_create(state->reveal_button);
-    lv_obj_set_style_text_font(state->reveal_label,
-                               app_ui_font(APP_THEME_FONT_SMALL), 0);
-    lv_label_set_text(state->reveal_label, "显示");
-    lv_obj_center(state->reveal_label);
+    state->reveal_button = app_ui_icon_button_create(password_line, APP_IMAGE_UI_EYE_OPEN,
+        LV_SYMBOL_EYE_OPEN, APP_UI_ROW_HEIGHT, APP_UI_BUTTON_SECONDARY, _credentials_reveal_event, state);
 
     state->hint_label = _credentials_add_label(form, CREDENTIALS_PASSWORD_HINT);
     lv_obj_set_width(state->hint_label, LV_PCT(100));
@@ -670,10 +645,6 @@ static void _credentials_mount(const app_manager_page_context_t *context)
 
     lv_obj_t *button_row = app_ui_button_row_create(state->page.content,
         APP_UI_BUTTON_HEIGHT);
-    if (state->success_request != NULL)
-    {
-        app_ui_button_create(button_row, "取消", _credentials_back, state);
-    }
     state->connect_button = app_ui_button_create(button_row, "连接",
         _credentials_connect_event, state);
     app_ui_button_set_kind(state->connect_button, APP_UI_BUTTON_PRIMARY);
@@ -753,7 +724,6 @@ static void _credentials_unmount(const app_manager_page_context_t *context)
     state->password_row = NULL;
     state->password_input = NULL;
     state->reveal_button = NULL;
-    state->reveal_label = NULL;
     state->open_chip = NULL;
     state->personal_chip = NULL;
     state->hint_label = NULL;

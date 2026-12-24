@@ -355,12 +355,10 @@ add_apps_host_test(weather_alert_text_test weather_alert_text_test)
 add_executable(weather_theme_test
     weather_theme_test.c
     ../../weather_app/src/weather_theme.c
+    ../../weather_app/src/weather_background.c
 )
 
-target_include_directories(weather_theme_test PRIVATE
-    ../../weather_app/src
-    ../../../app_manager/app_theme/include
-)
+target_include_directories(weather_theme_test PRIVATE ../../weather_app/src)
 
 configure_apps_host_target(weather_theme_test)
 target_link_libraries(weather_theme_test PRIVATE m)

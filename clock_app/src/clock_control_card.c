@@ -11,7 +11,6 @@
 #define CLOCK_CARD_RING         48
 #define CLOCK_CARD_RING_W       5
 #define CLOCK_CARD_ROW_HEIGHT   88
-#define CLOCK_CARD_TOGGLE_W     64
 #define CLOCK_CARD_ROW_COUNT    3U
 
 typedef enum clock_control_kind
@@ -26,11 +25,9 @@ typedef struct clock_control_row
     clock_control_kind_t kind;
     lv_obj_t *root;
     lv_obj_t *ring;
-    lv_obj_t *open;
     lv_obj_t *title;
     lv_obj_t *time;
     lv_obj_t *detail;
-    lv_obj_t *toggle;
 } clock_control_row_t;
 
 typedef struct clock_control_card_state
@@ -140,51 +137,6 @@ static void _clock_card_open_event(lv_event_t *event)
     }
 }
 
-static void _clock_card_toggle_event(lv_event_t *event)
-{
-    if (lv_event_get_code(event) != LV_EVENT_CLICKED)
-    {
-        return;
-    }
-    clock_control_row_t *row =
-        (clock_control_row_t *)lv_event_get_user_data(event);
-    if (row == NULL)
-    {
-        return;
-    }
-    timer_service_snapshot_t snapshot;
-    if (timer_service_get_snapshot(&snapshot) != ESP_OK)
-    {
-        _clock_card_set_unavailable(&s_clock_card);
-        return;
-    }
-    const timer_service_state_t state = _clock_card_state(&snapshot, row->kind);
-    const bool running = state == TIMER_SERVICE_RUNNING;
-    esp_err_t result = ESP_ERR_INVALID_ARG;
-    switch (row->kind)
-    {
-    case CLOCK_CONTROL_COUNTDOWN:
-        result = running ? timer_service_countdown_pause() :
-                 timer_service_countdown_resume();
-        break;
-    case CLOCK_CONTROL_STOPWATCH:
-        result = running ? timer_service_stopwatch_pause() :
-                 timer_service_stopwatch_start();
-        break;
-    case CLOCK_CONTROL_FOCUS:
-        result = running ? timer_service_focus_pause() :
-                 timer_service_focus_resume();
-        break;
-    }
-    if (result != ESP_OK)
-    {
-        LOG_W("timer command rejected: %s", esp_err_to_name(result));
-        _clock_card_show_status(&s_clock_card, "操作失败");
-        return;
-    }
-    _clock_card_render(&s_clock_card);
-}
-
 static void _clock_card_render_row(clock_control_row_t *row,
                                    const timer_service_snapshot_t *snapshot)
 {
@@ -249,18 +201,7 @@ static void _clock_card_render_row(clock_control_row_t *row,
                          state == TIMER_SERVICE_RUNNING ||
                          state == TIMER_SERVICE_PAUSED,
                          remaining_ms, total_ms, color);
-    app_ui_button_set_text(
-        row->toggle,
-        state == TIMER_SERVICE_RUNNING ? "暂停" :
-        state == TIMER_SERVICE_COMPLETED ? "已完成" : "继续");
-    if (state == TIMER_SERVICE_RUNNING || state == TIMER_SERVICE_PAUSED)
-    {
-        lv_obj_remove_state(row->toggle, LV_STATE_DISABLED);
-    }
-    else
-    {
-        lv_obj_add_state(row->toggle, LV_STATE_DISABLED);
-    }
+
 }
 
 static void _clock_card_render(clock_control_card_state_t *state)
@@ -287,7 +228,7 @@ static lv_obj_t *_clock_card_row_create(lv_obj_t *parent,
                                         clock_control_row_t *row,
                                         bool first)
 {
-    row->root = lv_obj_create(parent);
+    row->root = lv_button_create(parent);
     if (row->root == NULL)
     {
         return NULL;
@@ -306,7 +247,12 @@ static lv_obj_t *_clock_card_row_create(lv_obj_t *parent,
     lv_obj_set_flex_flow(row->root, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row->root, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    app_ui_make_passive(row->root, false);
+    app_ui_click_only(row->root);
+    lv_obj_set_scrollable(row->root, false);
+    lv_obj_set_style_bg_color(row->root, lv_color_hex(APP_UI_COLOR_SURFACE_HI), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(row->root, LV_OPA_COVER, LV_STATE_PRESSED);
+    lv_obj_set_style_radius(row->root, APP_UI_RADIUS_CONTROL, LV_STATE_PRESSED);
+    lv_obj_add_event_cb(row->root, _clock_card_open_event, LV_EVENT_CLICKED, row);
 
     row->ring = app_ui_ring_create(row->root, CLOCK_CARD_RING,
                                    CLOCK_CARD_RING_W, APP_UI_COLOR_TRACK);
@@ -315,32 +261,7 @@ static lv_obj_t *_clock_card_row_create(lv_obj_t *parent,
         return NULL;
     }
 
-    row->open = lv_button_create(row->root);
-    if (row->open == NULL)
-    {
-        return NULL;
-    }
-    app_ui_click_only(row->open);
-    lv_obj_set_width(row->open, 0);
-    lv_obj_set_flex_grow(row->open, 1);
-    lv_obj_set_height(row->open, LV_PCT(100));
-    lv_obj_set_style_bg_opa(row->open, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_bg_opa(row->open, LV_OPA_COVER, LV_STATE_PRESSED);
-    lv_obj_set_style_bg_color(row->open,
-                              lv_color_hex(APP_UI_COLOR_SURFACE_HI),
-                              LV_STATE_PRESSED);
-    lv_obj_set_style_border_width(row->open, 0, 0);
-    lv_obj_set_style_radius(row->open, APP_UI_RADIUS_CONTROL, 0);
-    lv_obj_set_style_pad_left(row->open, 4, 0);
-    lv_obj_set_style_pad_right(row->open, 4, 0);
-    lv_obj_set_style_pad_column(row->open, APP_UI_GAP_TIGHT, 0);
-    lv_obj_set_flex_flow(row->open, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row->open, LV_FLEX_ALIGN_START,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_add_event_cb(row->open, _clock_card_open_event,
-                        LV_EVENT_CLICKED, row);
-
-    lv_obj_t *text = lv_obj_create(row->open);
+    lv_obj_t *text = lv_obj_create(row->root);
     if (text == NULL)
     {
         return NULL;
@@ -370,7 +291,7 @@ static lv_obj_t *_clock_card_row_create(lv_obj_t *parent,
     lv_obj_set_style_text_align(row->time, LV_TEXT_ALIGN_LEFT, 0);
     lv_obj_set_style_text_align(row->detail, LV_TEXT_ALIGN_LEFT, 0);
 
-    lv_obj_t *arrow = lv_label_create(row->open);
+    lv_obj_t *arrow = lv_label_create(row->root);
     if (arrow != NULL)
     {
         lv_obj_set_style_text_font(arrow, LV_FONT_DEFAULT, 0);
@@ -380,20 +301,6 @@ static lv_obj_t *_clock_card_row_create(lv_obj_t *parent,
         app_ui_make_passive(arrow, false);
     }
 
-    lv_obj_t *toggle_row = app_ui_button_row_create(row->root,
-        CLOCK_CARD_TOGGLE_W);
-    if (toggle_row == NULL)
-    {
-        return NULL;
-    }
-    lv_obj_set_width(toggle_row, CLOCK_CARD_TOGGLE_W);
-    row->toggle = app_ui_button_create(toggle_row, "继续",
-                                       _clock_card_toggle_event, row);
-    if (row->toggle == NULL)
-    {
-        return NULL;
-    }
-    lv_obj_set_width(row->toggle, CLOCK_CARD_TOGGLE_W);
     return row->root;
 }
 

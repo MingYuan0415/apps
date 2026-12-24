@@ -67,7 +67,7 @@ static bool _menu_add_entry(menu_page_state_t *state,
 
 static void _menu_page_build(menu_page_state_t *state)
 {
-    app_ui_page_create(&state->page, "应用", false);
+    app_ui_page_create(&state->page, "应用", true);
 
     lv_obj_t *content = state->page.content;
     lv_obj_set_style_pad_top(content, 8, 0);

@@ -351,7 +351,7 @@ static void _level_mount(const app_manager_page_context_t *context)
     level_page_state_t *state = context->state;
     memset(state, 0, sizeof(*state));
     state->last_bubble_color = APP_UI_COLOR_RAIN;
-    app_ui_page_create(&state->page, "水平仪", false);
+    app_ui_page_create(&state->page, "水平仪", true);
     lv_obj_set_style_pad_row(state->page.content, 4, 0);
     lv_obj_set_style_pad_bottom(state->page.content, APP_UI_PAGE_MARGIN, 0);
     lv_obj_set_scroll_dir(state->page.content, LV_DIR_NONE);

@@ -249,7 +249,6 @@ static void _lyrics_mount(const app_manager_page_context_t *context)
     music_lyrics_state_t *state = context->state;
     state->subscription = EVENT_BUS_SUB_HANDLE_INVALID;
     app_ui_page_create(&state->page, "歌词", true);
-    music_ui_add_header_back(&state->page);
     state->play = music_ui_plain_icon_button(state->page.header, APP_IMAGE_MUSIC_PLAY,
         LV_SYMBOL_PLAY, MUSIC_UI_CONTROL_SIZE, 32,
         APP_UI_COLOR_TEXT, _lyrics_play_clicked, state);
@@ -257,6 +256,7 @@ static void _lyrics_mount(const app_manager_page_context_t *context)
     lv_obj_set_style_bg_opa(state->play, LV_OPA_COVER, 0);
     lv_obj_t *content = state->page.content;
     app_ui_make_passive(content, false);
+    lv_obj_set_flex_align(content, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_scroll_dir(content, LV_DIR_NONE);
     lv_obj_set_style_pad_top(content, 4, 0);
     lv_obj_set_style_pad_row(content, APP_UI_GAP, 0);
@@ -286,17 +286,18 @@ static void _lyrics_mount(const app_manager_page_context_t *context)
         lv_obj_set_style_text_align(state->lines[slot], LV_TEXT_ALIGN_CENTER, 0);
     }
     state->navigation = app_ui_button_row_create(content, MUSIC_UI_CONTROL_SIZE);
-    state->previous = app_ui_button_create(state->navigation, "上页", _lyrics_navigate, state);
+    state->previous = app_ui_icon_button_create(state->navigation, APP_IMAGE_UI_CHEVRON_LEFT,
+        LV_SYMBOL_LEFT, MUSIC_UI_CONTROL_SIZE, APP_UI_BUTTON_SECONDARY, _lyrics_navigate, state);
     state->follow = app_ui_button_create(state->navigation, "暂停跟随", _lyrics_navigate, state);
     lv_obj_set_flex_grow(state->follow, 2);
-    state->next = app_ui_button_create(state->navigation, "下页", _lyrics_navigate, state);
+    state->next = app_ui_icon_button_create(state->navigation, APP_IMAGE_UI_CHEVRON_RIGHT,
+                                            LV_SYMBOL_RIGHT, MUSIC_UI_CONTROL_SIZE, APP_UI_BUTTON_SECONDARY, _lyrics_navigate, state);
     lv_obj_set_style_opa(state->previous, LV_OPA_40, LV_STATE_DISABLED);
     lv_obj_set_style_opa(state->next, LV_OPA_40, LV_STATE_DISABLED);
     state->status = music_ui_row_label(content, "", APP_THEME_FONT_SMALL, APP_UI_COLOR_MUTED,
                                        LV_PCT(100));
     lv_obj_set_style_text_align(state->status, LV_TEXT_ALIGN_CENTER, 0);
-    state->retry = app_ui_add_action(content, LV_SYMBOL_REFRESH, "重新加载歌词", NULL,
-                                     _lyrics_retry_clicked, state);
+    state->retry = music_ui_retry_button(content, _lyrics_retry_clicked, state);
 }
 
 static void _lyrics_resume(const app_manager_page_context_t *context)

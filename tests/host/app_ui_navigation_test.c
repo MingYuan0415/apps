@@ -477,7 +477,7 @@ int main(void)
     assert(navigation_action->min_height == APP_UI_ROW_HEIGHT_TALL);
     assert(navigation_text->min_height == APP_UI_ROW_HEIGHT_TALL - 20);
     assert(navigation_text->flex_main == LV_FLEX_ALIGN_CENTER);
-    assert(_test_explicit_font_count(LV_SYMBOL_LEFT, LV_FONT_DEFAULT) == 0U);
+    assert(_test_explicit_font_count(LV_SYMBOL_LEFT, LV_FONT_DEFAULT) == 1U);
     assert(_test_explicit_font_count("符号字体", LV_FONT_DEFAULT) == 1U);
     assert(_test_explicit_font_count("动态副标题", LV_FONT_DEFAULT) == 1U);
     assert(_test_explicit_font_count(LV_SYMBOL_RIGHT, LV_FONT_DEFAULT) == 1U);
@@ -496,6 +496,12 @@ int main(void)
            lv_font_get_line_height(NULL));
     assert(_test_label_height("分组副标题") ==
            lv_font_get_line_height(NULL));
+    lv_obj_t *destructive = app_ui_group_add_danger(group, LV_SYMBOL_TRASH,
+        "格式化并恢复挂载", "会清除全部内容", NULL, NULL);
+    assert(destructive != NULL && destructive->height == LV_SIZE_CONTENT);
+    assert(destructive->min_height == APP_UI_ROW_HEIGHT_TALL);
+    assert(_test_label_height("格式化并恢复挂载") == LV_SIZE_CONTENT);
+    assert(_test_label_height("会清除全部内容") == LV_SIZE_CONTENT);
     lv_obj_t *summary = NULL;
     (void)app_ui_group_add_entry(group, "条目标题", &summary, NULL, NULL);
     assert(summary != NULL);

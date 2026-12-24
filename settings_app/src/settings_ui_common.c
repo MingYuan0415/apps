@@ -123,60 +123,6 @@ lv_obj_t *settings_ui_add_readout(lv_obj_t *parent, const char *caption,
     return box;
 }
 
-lv_obj_t *settings_ui_add_level_row(lv_obj_t *parent, const char *title, uint32_t image_id,
-                                    const char *fallback_symbol,
-                                    uint32_t accent,
-                                    int32_t minimum, int32_t maximum,
-                                    int32_t value,
-                                    lv_event_cb_t callback, void *user_data,
-                                    lv_obj_t **slider_out,
-                                    lv_obj_t **value_out)
-{
-    lv_obj_t *box = app_ui_group_create(parent);
-    lv_obj_set_style_pad_all(box, APP_UI_CARD_PAD, 0);
-    lv_obj_set_style_pad_row(box, APP_UI_GAP, 0);
-    lv_obj_t *row = app_ui_button_row_create(box, LV_SIZE_CONTENT);
-    app_ui_icon_set_color(app_ui_image(row, image_id, fallback_symbol, 26), accent);
-    lv_obj_t *name = lv_label_create(row);
-    lv_obj_set_flex_grow(name, 1);
-    lv_obj_set_style_text_font(name, app_ui_font(APP_THEME_FONT_BODY), 0);
-    lv_obj_set_style_text_color(name, lv_color_hex(APP_UI_COLOR_TEXT), 0);
-    lv_label_set_text(name, title);
-
-    *value_out = lv_label_create(row);
-    lv_obj_set_style_text_color(*value_out, lv_color_hex(APP_UI_COLOR_TEXT), 0);
-    lv_obj_set_style_text_font(*value_out, app_ui_font(APP_THEME_FONT_HEAD), 0);
-    lv_label_set_text(*value_out, "--");
-
-    lv_obj_t *slider = lv_slider_create(box);
-    lv_obj_set_size(slider, LV_PCT(100), 32);
-    lv_slider_set_range(slider, minimum, maximum);
-    lv_slider_set_value(slider, value, LV_ANIM_OFF);
-    lv_obj_set_style_bg_color(slider, lv_color_hex(APP_UI_COLOR_TRACK), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(slider, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_radius(slider, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(slider, 0, LV_PART_MAIN);
-    lv_obj_set_style_border_width(slider, 0, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(slider, lv_color_hex(accent), LV_PART_INDICATOR);
-    lv_obj_set_style_bg_opa(slider, LV_OPA_COVER, LV_PART_INDICATOR);
-    lv_obj_set_style_radius(slider, LV_RADIUS_CIRCLE, LV_PART_INDICATOR);
-    lv_obj_set_style_pad_all(slider, 0, LV_PART_INDICATOR);
-    lv_obj_set_style_bg_color(slider, lv_color_hex(APP_UI_COLOR_TEXT), LV_PART_KNOB);
-    lv_obj_set_style_bg_opa(slider, LV_OPA_COVER, LV_PART_KNOB);
-    lv_obj_set_style_radius(slider, LV_RADIUS_CIRCLE, LV_PART_KNOB);
-    lv_obj_set_style_pad_all(slider, 0, LV_PART_KNOB);
-    lv_obj_set_style_border_color(slider, lv_color_hex(APP_UI_COLOR_SURFACE), LV_PART_KNOB);
-    lv_obj_set_style_border_width(slider, 4, LV_PART_KNOB);
-    lv_obj_set_style_shadow_width(slider, 0, LV_PART_KNOB);
-    lv_obj_set_ext_click_area(slider, APP_UI_GAP);
-    app_ui_guard_slider(slider);
-    lv_obj_add_event_cb(slider, callback, LV_EVENT_VALUE_CHANGED, user_data);
-    lv_obj_add_event_cb(slider, callback, LV_EVENT_RELEASED, user_data);
-    lv_obj_add_event_cb(slider, callback, LV_EVENT_PRESS_LOST, user_data);
-    *slider_out = slider;
-    return box;
-}
-
 lv_obj_t *settings_ui_add_segmented_row(lv_obj_t *parent)
 {
     lv_obj_t *row = lv_obj_create(parent);

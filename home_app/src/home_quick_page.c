@@ -4,12 +4,14 @@
 #include "home_shortcuts_page.h"
 #include "home_shortcuts.h"
 #include "home_face.h"
+#include "app_image_ids.h"
 #include "app_ui.h"
 #include "app_ui_theme.h"
 
 typedef struct home_quick_state
 {
     app_ui_page_t page;
+    lv_obj_t *edit;
     uint32_t generation;
 } home_quick_state_t;
 
@@ -74,20 +76,18 @@ static void _home_quick_build(home_quick_state_t *state)
         lv_obj_t *empty = app_ui_add_empty_state(content, "暂无常用应用", NULL);
         lv_obj_set_flex_grow(empty, 1);
     }
-    lv_obj_t *footer = app_ui_button_row_create(content, APP_UI_ROW_HEIGHT);
-    lv_obj_set_gesture_bubble(footer, true);
-    lv_obj_t *edit = app_ui_button_create(footer, count == 0U ? "添加常用应用" : "编辑常用",
-                                          _home_quick_edit, NULL);
-    lv_obj_set_gesture_bubble(edit, true);
-    lv_obj_set_style_bg_color(edit, lv_color_hex(APP_UI_COLOR_SURFACE), 0);
-    lv_obj_set_style_text_color(edit, lv_color_hex(APP_UI_COLOR_RAIN), 0);
+    app_ui_icon_button_set(state->edit, count == 0U ? APP_IMAGE_UI_PLUS : APP_IMAGE_UI_EDIT,
+                           count == 0U ? LV_SYMBOL_PLUS : LV_SYMBOL_EDIT, APP_UI_BUTTON_SECONDARY);
+    app_ui_icon_set_color(lv_obj_get_child(state->edit, 0), APP_UI_COLOR_RAIN);
     state->generation = home_shortcuts_generation();
 }
 
 static void _home_quick_mount(const app_manager_page_context_t *context)
 {
     home_quick_state_t *state = context->state;
-    app_ui_page_create(&state->page, "常用应用", true);
+    app_ui_page_create_task(&state->page, "常用应用", APP_UI_PAGE_FOCUS);
+    state->edit = app_ui_page_set_action(&state->page, APP_IMAGE_UI_EDIT, LV_SYMBOL_EDIT,
+                                         _home_quick_edit, NULL);
     lv_obj_set_scroll_dir(state->page.content, LV_DIR_NONE);
     app_ui_make_passive(state->page.content, false);
     lv_obj_set_gesture_bubble(state->page.content, true);

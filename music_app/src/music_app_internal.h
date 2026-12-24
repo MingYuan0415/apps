@@ -70,11 +70,24 @@ lv_obj_t *music_ui_image(lv_obj_t *parent, uint32_t image_id,
 /** @brief Remove theme button chrome before applying a local flat style. */
 void music_ui_flat_button_reset(lv_obj_t *button, int32_t radius);
 
-/** @brief Create one transparent text-glyph button. */
-lv_obj_t *music_ui_plain_text_button(lv_obj_t *parent, const char *text,
-                                     int32_t size, app_theme_font_id_t font,
-                                     uint32_t color, lv_event_cb_t callback,
-                                     void *user_data);
+/** @brief Fixed page navigation below a scrollable song list. */
+typedef struct music_ui_pager
+{
+    lv_obj_t *row;
+    lv_obj_t *previous;
+    lv_obj_t *position;
+    lv_obj_t *next;
+} music_ui_pager_t;
+
+/** @brief Mount a pager outside the list so both ends remain reachable. */
+void music_ui_pager_create(music_ui_pager_t *pager, lv_obj_t *parent,
+                           lv_event_cb_t previous, lv_event_cb_t next, void *user_data);
+
+/** @brief Show the current zero-based page and its available directions. */
+void music_ui_pager_update(music_ui_pager_t *pager, uint16_t page, uint16_t count);
+
+/** @brief Refresh action next to a service error or expired session. */
+lv_obj_t *music_ui_retry_button(lv_obj_t *parent, lv_event_cb_t callback, void *user_data);
 
 /** @brief A fixed square cover with one service image lease at a time. */
 typedef struct music_ui_cover
@@ -132,9 +145,6 @@ void music_ui_set_button_busy(lv_obj_t *button, bool busy);
 
 /** @brief Enable or disable one icon button. */
 void music_ui_set_button_enabled(lv_obj_t *button, bool enabled);
-
-/** @brief Insert a borderless accent back button and accent the page title. */
-lv_obj_t *music_ui_add_header_back(app_ui_page_t *page);
 
 /**
  * @brief Create a passive, wrapping label for a music row or card.
@@ -237,7 +247,5 @@ esp_err_t music_ui_back_to_player(void);
 esp_err_t music_ui_play_playlist(const music_playlist_ref_t *ref,
                                  uint16_t index);
 
-/** @brief Icon shown for one queue play mode. */
-uint32_t music_ui_mode_icon(music_play_mode_t mode);
 
 #endif /* __MUSIC_APP_INTERNAL_H__ */

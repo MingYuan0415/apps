@@ -327,12 +327,6 @@ static lv_obj_t *_phone_label(lv_obj_t *parent, app_theme_font_id_t font, uint32
     return label;
 }
 
-static void _phone_back(lv_event_t *event)
-{
-    (void)event;
-    app_ui_request_back();
-}
-
 static void _phone_mount(const app_manager_page_context_t *context)
 {
     setup_phone_t *state = context->state;
@@ -359,8 +353,6 @@ static void _phone_mount(const app_manager_page_context_t *context)
     app_ui_button_set_kind(state->retry, APP_UI_BUTTON_PRIMARY);
     lv_obj_t *row = app_ui_button_row_create(content, APP_UI_CHIP_HEIGHT);
     state->local = app_ui_button_create(row, "改用本机配网", _phone_action, state);
-    app_ui_button_create(app_ui_button_row_create(content, APP_UI_CHIP_HEIGHT),
-                         "返回", _phone_back, NULL);
     state->timer = app_ui_timer_create_passive(_phone_tick, 500U, state);
 }
 

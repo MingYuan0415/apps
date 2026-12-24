@@ -2,6 +2,7 @@
 #include "mt_log.h"
 
 #include "clock_app_internal.h"
+#include "app_image_ids.h"
 
 #include <string.h>
 
@@ -16,14 +17,12 @@ typedef struct clock_countdown_state
     lv_obj_t *ring;
     lv_obj_t *value_label;
     lv_obj_t *phase_label;
-    lv_obj_t *hint_label;
     lv_obj_t *detail_label;
-    lv_obj_t *chips[5];
+    lv_obj_t *sheet;
     lv_obj_t *btn_primary;
-    lv_obj_t *btn_reset;
+    lv_obj_t *options;
     lv_timer_t *refresh_timer;
     uint32_t minutes;
-    uint32_t last_minutes;
     uint32_t last_span;
     uint32_t last_color;
     uint32_t last_value_font;
@@ -105,19 +104,6 @@ static void _countdown_render(clock_countdown_state_t *state)
         clock_ui_ring_update(state->ring, active, remaining,
                              snapshot.countdown_duration_ms, color);
     }
-    if (state->last_minutes != state->minutes)
-    {
-        state->last_minutes = state->minutes;
-        bool preset_hit = false;
-        for (size_t index = 0U; index < 4U; ++index)
-        {
-            const bool selected = state->minutes == k_presets[index];
-            preset_hit = preset_hit || selected;
-            app_ui_chip_set_selected(state->chips[index], selected);
-        }
-        app_ui_chip_set_selected(state->chips[4], !preset_hit);
-    }
-
     const char *phase = "准备";
     if (view == TIMER_SERVICE_RUNNING)
     {
@@ -125,19 +111,23 @@ static void _countdown_render(clock_countdown_state_t *state)
     }
     else if (view == TIMER_SERVICE_PAUSED)
     {
-        phase = "暂停";
+        phase = "已暂停";
     }
     else if (view == TIMER_SERVICE_COMPLETED)
     {
-        phase = "完成";
+        phase = "时间到";
     }
     _countdown_set_text(state->phase_label, state->last_phase,
                         sizeof(state->last_phase), phase);
 
     if (view == TIMER_SERVICE_PAUSED)
     {
-        (void)snprintf(text, sizeof(text), "剩余 %u 分钟",
-                       (unsigned)((remaining + 59999U) / 60000U));
+        (void)snprintf(text, sizeof(text), "总时长 %u 分钟",
+                       (unsigned)(snapshot.countdown_duration_ms / 60000U));
+    }
+    else if (view == TIMER_SERVICE_IDLE)
+    {
+        (void)snprintf(text, sizeof(text), "已选 %u 分钟", (unsigned)state->minutes);
     }
     else if (view == TIMER_SERVICE_COMPLETED)
     {
@@ -155,29 +145,9 @@ static void _countdown_render(clock_countdown_state_t *state)
     {
         state->state_valid = true;
         state->last_state = view;
-        switch (view)
-        {
-        case TIMER_SERVICE_IDLE:
-            lv_label_set_text(state->hint_label, "选择时长后开始");
-            app_ui_button_set_text(state->btn_primary, "开始");
-            lv_obj_set_hidden(state->btn_reset, true);
-            break;
-        case TIMER_SERVICE_RUNNING:
-            lv_label_set_text(state->hint_label, "倒计时进行中");
-            app_ui_button_set_text(state->btn_primary, "暂停");
-            lv_obj_set_hidden(state->btn_reset, false);
-            break;
-        case TIMER_SERVICE_PAUSED:
-            lv_label_set_text(state->hint_label, "已暂停");
-            app_ui_button_set_text(state->btn_primary, "继续");
-            lv_obj_set_hidden(state->btn_reset, false);
-            break;
-        default:
-            lv_label_set_text(state->hint_label, "时间到");
-            app_ui_button_set_text(state->btn_primary, "重新开始");
-            lv_obj_set_hidden(state->btn_reset, false);
-            break;
-        }
+        clock_ui_controls_set(state->btn_primary, state->options, view);
+        app_ui_sheet_dismiss(state->sheet);
+        state->sheet = NULL;
         clock_ui_pulse(state->ring);
     }
 }
@@ -187,13 +157,22 @@ static void _countdown_refresh(lv_timer_t *timer)
     _countdown_render(lv_timer_get_user_data(timer));
 }
 
-static void _countdown_chip_event(lv_event_t *event)
+static void _countdown_close(lv_event_t *event)
+{
+    clock_countdown_state_t *state = lv_event_get_user_data(event);
+    app_ui_sheet_dismiss(state->sheet);
+    state->sheet = NULL;
+}
+
+static void _countdown_choose(lv_event_t *event)
 {
     if (lv_event_get_code(event) != LV_EVENT_CLICKED)
     {
         return;
     }
     clock_countdown_state_t *state = lv_event_get_user_data(event);
+    const uint32_t index = (uint32_t)(uintptr_t)lv_obj_get_user_data(lv_event_get_target(event));
+    _countdown_close(event);
     timer_service_snapshot_t snapshot;
     if (timer_service_get_snapshot(&snapshot) != ESP_OK)
     {
@@ -203,7 +182,13 @@ static void _countdown_chip_event(lv_event_t *event)
     if (snapshot.countdown_state == TIMER_SERVICE_RUNNING ||
             snapshot.countdown_state == TIMER_SERVICE_PAUSED)
     {
-        (void)app_ui_toast_show(state->page.root, "运行中不能切换时长");
+        _countdown_render(state);
+        return;
+    }
+    if (index == 4U)
+    {
+        clock_ui_open_page_with_minutes(CLOCK_PAGE_DURATION,
+                                        state->minutes);
         return;
     }
     const bool was_completed = snapshot.countdown_state ==
@@ -211,13 +196,6 @@ static void _countdown_chip_event(lv_event_t *event)
     if (was_completed && timer_service_countdown_reset() != ESP_OK)
     {
         (void)app_ui_toast_show(state->page.root, "操作失败");
-        return;
-    }
-    const uint32_t index = lv_obj_get_index(lv_event_get_target(event));
-    if (index == 4U)
-    {
-        clock_ui_open_page_with_minutes(CLOCK_PAGE_DURATION,
-                                        state->minutes);
         return;
     }
     if (index < 4U)
@@ -278,8 +256,37 @@ static void _countdown_reset_event(lv_event_t *event)
         return;
     }
     clock_countdown_state_t *state = lv_event_get_user_data(event);
-    (void)timer_service_countdown_reset();
+    _countdown_close(event);
+    if (timer_service_countdown_reset() != ESP_OK)
+    {
+        (void)app_ui_toast_show(state->page.root, "重置失败，请重试");
+    }
     _countdown_render(state);
+}
+
+static void _countdown_options(lv_event_t *event)
+{
+    clock_countdown_state_t *state = lv_event_get_user_data(event);
+    _countdown_render(state);
+    const bool active = state->last_state == TIMER_SERVICE_RUNNING ||
+                        state->last_state == TIMER_SERVICE_PAUSED;
+    state->sheet = app_ui_options_open(state->page.root, active ? "计时选项" : "选择时长",
+                                       _countdown_close, state);
+    if (state->sheet == NULL)
+    {
+        return;
+    }
+    if (active)
+    {
+        (void)app_ui_sheet_add_action(state->sheet, "重置倒计时", true, _countdown_reset_event, state);
+        return;
+    }
+    for (size_t index = 0U; index < 5U; ++index)
+    {
+        const bool selected = index < 4U && state->minutes == k_presets[index];
+        (void)clock_ui_choice(state->sheet, index == 4U ? "自定义" : k_preset_text[index],
+                              index, selected, _countdown_choose, state);
+    }
 }
 
 static void _countdown_mount(const app_manager_page_context_t *context)
@@ -287,14 +294,9 @@ static void _countdown_mount(const app_manager_page_context_t *context)
     clock_countdown_state_t *state = context->state;
     memset(state, 0, sizeof(*state));
     state->minutes = clock_ui_minutes_get();
-    state->last_minutes = UINT32_MAX;
     state->last_span = UINT32_MAX;
     state->last_color = UINT32_MAX;
-    app_ui_page_create(&state->page, "倒计时", true);
-    lv_obj_set_style_pad_row(state->page.content, APP_UI_GAP_TIGHT, 0);
-    lv_obj_set_style_pad_bottom(state->page.content, APP_UI_PAGE_MARGIN, 0);
-    lv_obj_set_scroll_dir(state->page.content, LV_DIR_NONE);
-    lv_obj_set_scrollable(state->page.content, false);
+    app_ui_page_create_task(&state->page, "倒计时", APP_UI_PAGE_FOCUS);
 
     lv_obj_t *stage = lv_obj_create(state->page.content);
     lv_obj_remove_style_all(stage);
@@ -304,10 +306,10 @@ static void _countdown_mount(const app_manager_page_context_t *context)
     lv_obj_set_flex_flow(stage, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(stage, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_row(stage, 2, 0);
+    lv_obj_set_style_pad_row(stage, APP_UI_GAP, 0);
     app_ui_make_passive(stage, false);
 
-    state->ring = app_ui_ring_create(stage, 156, 12, APP_UI_COLOR_TRACK);
+    state->ring = app_ui_ring_create(stage, 232, 12, APP_UI_COLOR_TRACK);
     state->value_label = clock_ui_label_create(state->ring, "05:00",
         APP_THEME_FONT_HUGE, APP_UI_COLOR_TEXT);
     state->last_value_font = APP_THEME_FONT_HUGE;
@@ -316,33 +318,13 @@ static void _countdown_mount(const app_manager_page_context_t *context)
         APP_THEME_FONT_SMALL, APP_UI_COLOR_MUTED);
     lv_obj_align(state->phase_label, LV_ALIGN_CENTER, 0, 42);
 
-    state->hint_label = clock_ui_label_create(stage, "选择时长后开始",
-        APP_THEME_FONT_SMALL, APP_UI_COLOR_MUTED);
     state->detail_label = clock_ui_label_create(stage, "",
         APP_THEME_FONT_SMALL, APP_UI_COLOR_FAINT);
 
-    lv_obj_t *chip_row = app_ui_chip_row_create(state->page.content);
-    for (size_t index = 0U; index < 4U; ++index)
-    {
-        state->chips[index] = app_ui_chip_create(chip_row, k_preset_text[index],
-            _countdown_chip_event, state);
-    }
-    state->chips[4] = app_ui_chip_create(chip_row, "自定义",
-                                         _countdown_chip_event, state);
-    /* The three-character custom caption is wider than an equal fifth of the
-     * 320 px target; give it a fixed width and let the four presets flex. */
-    lv_obj_set_width(state->chips[4], 64);
-    lv_obj_set_flex_grow(state->chips[4], 0);
-
-    lv_obj_t *controls = app_ui_button_row_create(state->page.content,
-        APP_UI_BUTTON_HEIGHT);
-    state->btn_primary = app_ui_button_create(controls, "开始",
+    state->options = app_ui_page_set_action(&state->page, APP_IMAGE_UI_EDIT, LV_SYMBOL_EDIT,
+                                            _countdown_options, state);
+    state->btn_primary = clock_ui_primary_create(state->page.content,
         _countdown_primary_event, state);
-    app_ui_button_set_kind(state->btn_primary, APP_UI_BUTTON_PRIMARY);
-    state->btn_reset = app_ui_button_create(controls, "重置",
-                                            _countdown_reset_event, state);
-    lv_obj_set_hidden(state->btn_reset, true);
-
     state->refresh_timer = app_ui_timer_create_passive(_countdown_refresh, 250U, state);
     _countdown_render(state);
 }
@@ -350,6 +332,8 @@ static void _countdown_mount(const app_manager_page_context_t *context)
 static esp_err_t _countdown_pause(const app_manager_page_context_t *context)
 {
     clock_countdown_state_t *state = context->state;
+    app_ui_sheet_dismiss(state->sheet);
+    state->sheet = NULL;
     if (state->refresh_timer != NULL)
     {
         lv_timer_pause(state->refresh_timer);
@@ -363,7 +347,6 @@ static void _countdown_resume(const app_manager_page_context_t *context)
     state->minutes = clock_ui_minutes_get();
     state->last_state = TIMER_SERVICE_IDLE;
     state->state_valid = false;
-    state->last_minutes = UINT32_MAX;
     state->last_value[0] = '\0';
     state->last_phase[0] = '\0';
     state->last_detail[0] = '\0';
@@ -385,14 +368,7 @@ static void _countdown_unmount(const app_manager_page_context_t *context)
         state->refresh_timer = NULL;
     }
     app_ui_page_destroy(&state->page);
-    memset(state->chips, 0, sizeof(state->chips));
-    state->ring = NULL;
-    state->value_label = NULL;
-    state->phase_label = NULL;
-    state->hint_label = NULL;
-    state->detail_label = NULL;
-    state->btn_primary = NULL;
-    state->btn_reset = NULL;
+    memset(state, 0, sizeof(*state));
 }
 
 static void _countdown_new_intent(const app_manager_page_context_t *context)

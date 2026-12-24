@@ -47,31 +47,14 @@ lv_obj_t *settings_ui_add_readout(lv_obj_t *parent, const char *caption,
                                   lv_obj_t **value_out);
 
 /**
- * @brief Add a labeled level control with a full-width slider.
- *
- * @param parent receives the row.
- * @param title names the adjusted level.
- * @param image_id is an APP_IMAGE_* id, or 0 to use fallback_symbol.
- * @param fallback_symbol is used when the image is not staged.
- * @param accent is the filled track colour.
- * @param minimum is the slider minimum.
- * @param maximum is the slider maximum.
- * @param value is the initial value.
- * @param callback receives VALUE_CHANGED, RELEASED and PRESS_LOST, or NULL
- *                 for a display-only slider.
- * @param user_data is passed to callback.
- * @param slider_out receives the slider object.
+ * @brief Add a single navigation target with a prominent live value.
+ * @param parent receives the readout.
+ * @param level identifies the full-screen system task.
  * @param value_out receives the percentage label.
- * @return the row object.
+ * @return The complete clickable entry.
  */
-lv_obj_t *settings_ui_add_level_row(lv_obj_t *parent, const char *title, uint32_t image_id,
-                                    const char *fallback_symbol,
-                                    uint32_t accent,
-                                    int32_t minimum, int32_t maximum,
-                                    int32_t value,
-                                    lv_event_cb_t callback, void *user_data,
-                                    lv_obj_t **slider_out,
-                                    lv_obj_t **value_out);
+lv_obj_t *settings_ui_add_level_entry(lv_obj_t *parent, app_manager_level_t level,
+                                      lv_obj_t **value_out);
 
 /**
  * @brief Add a 60 px segmented-control track whose chips are 52 px tall.

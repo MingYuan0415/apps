@@ -19,6 +19,7 @@ typedef struct recorder_detail_state
     recorder_service_file_t file;
     uint32_t delete_operation_id;
     uint32_t stop_operation_id;
+    bool showing_stop;
     bool has_file;
     bool target_current;
     bool delete_pending;
@@ -88,11 +89,15 @@ static void _detail_render(recorder_detail_state_t *state)
     const bool recording = snapshot.state == RECORDER_SERVICE_RECORDING ||
                            snapshot.state == RECORDER_SERVICE_PAUSED;
 
-    app_ui_button_set_text(state->btn_play, playing_this ? "停止" : "播放");
+    if (state->showing_stop != playing_this)
+    {
+        state->showing_stop = playing_this;
+        app_ui_icon_button_set(state->btn_play, playing_this ? APP_IMAGE_UI_STOP : APP_IMAGE_UI_PLAY,
+                               playing_this ? LV_SYMBOL_STOP : LV_SYMBOL_PLAY, APP_UI_BUTTON_PRIMARY);
+    }
     recorder_ui_set_visible(state->btn_play, state->target_current);
     recorder_ui_set_visible(state->btn_delete, state->target_current);
-    recorder_ui_set_visible(state->bar, playing_this &&
-                            snapshot.playback_duration_ms > 0U);
+    recorder_ui_set_visible(state->bar, state->target_current);
     if (playing_this && snapshot.playback_duration_ms > 0U)
     {
         lv_bar_set_value(state->bar,
@@ -113,7 +118,10 @@ static void _detail_render(recorder_detail_state_t *state)
     {
         char total[16];
         recorder_ui_format_mmss(state->file.duration_ms, total, sizeof(total));
-        app_ui_label_set_text_if(state->position_label, total);
+        char text[40];
+        (void)snprintf(text, sizeof(text), "0:00 / %s", total);
+        lv_bar_set_value(state->bar, 0, LV_ANIM_OFF);
+        app_ui_label_set_text_if(state->position_label, text);
     }
 
     const bool busy = snapshot.operation_pending || state->delete_pending ||
@@ -341,8 +349,7 @@ static void _detail_mount(const app_manager_page_context_t *context)
 {
     recorder_detail_state_t *state = context->state;
     memset(state, 0, sizeof(*state));
-    app_ui_page_create(&state->page, "录音详情", true);
-    lv_obj_set_style_pad_row(state->page.content, APP_UI_GAP, 0);
+    app_ui_page_create_task(&state->page, "录音详情", APP_UI_PAGE_SELECTION);
     lv_obj_set_scroll_dir(state->page.content, LV_DIR_VER);
 
     state->has_file = recorder_app_copy_selection(&state->file) == ESP_OK;
@@ -380,12 +387,11 @@ static void _detail_mount(const app_manager_page_context_t *context)
 
     lv_obj_t *controls = app_ui_button_row_create(state->page.content,
         APP_UI_BUTTON_HEIGHT);
-    state->btn_play = app_ui_button_create(controls, "播放",
-                                           _detail_play_event, state);
-    app_ui_button_set_kind(state->btn_play, APP_UI_BUTTON_PRIMARY);
-    state->btn_delete = app_ui_button_create(controls, "删除",
+    lv_obj_set_flex_align(controls, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    state->btn_play = app_ui_icon_button_create(controls, APP_IMAGE_UI_PLAY, LV_SYMBOL_PLAY,
+        APP_UI_BUTTON_HEIGHT, APP_UI_BUTTON_PRIMARY, _detail_play_event, state);
+    state->btn_delete = app_ui_page_set_action(&state->page, APP_IMAGE_UI_TRASH, LV_SYMBOL_TRASH,
         _detail_delete_event, state);
-    app_ui_button_set_kind(state->btn_delete, APP_UI_BUTTON_DANGER);
 
     if (state->has_file)
     {

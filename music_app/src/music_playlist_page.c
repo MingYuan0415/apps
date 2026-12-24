@@ -19,6 +19,7 @@
 typedef struct music_playlist_state
 {
     app_ui_page_t page;
+    music_ui_pager_t pager;
     lv_obj_t *hero;
     lv_obj_t *details;
     lv_obj_t *title_label;
@@ -299,19 +300,8 @@ static void _playlist_build_hero(music_playlist_state_t *state)
     app_ui_label_set_text_if(state->creator_label,
                              state->info.creator[0] == '\0' ?
                              "QQ 音乐" : state->info.creator);
-    char count[80];
-    if (state->page_count > 1U)
-    {
-        (void)snprintf(count, sizeof(count), "共 %u 首 · 第 %u / %u 页",
-                       (unsigned)state->total,
-                       (unsigned)(state->current_page + 1U),
-                       (unsigned)state->page_count);
-    }
-    else
-    {
-        (void)snprintf(count, sizeof(count), "共 %u 首",
-                       (unsigned)state->total);
-    }
+    char count[32];
+    (void)snprintf(count, sizeof(count), "共 %u 首", (unsigned)state->total);
     app_ui_label_set_text_if(state->track_count_label, count);
     const uint32_t token = music_ui_url_token(state->info.cover_url);
     if (token != state->cover_token)
@@ -445,58 +435,23 @@ static void _playlist_build_page(music_playlist_state_t *state)
         return;
     }
     lv_obj_clean(state->song_list);
+    music_ui_pager_update(&state->pager, state->current_page, state->page_count);
     const music_playlist_snapshot_t *snapshot =
         _playlist_page_snapshot(state, state->current_page);
     if (snapshot == NULL)
     {
-        const uint16_t page_count = state->page_count > 0U ?
-                                    state->page_count : 1U;
-        if (state->current_page > 0U)
-        {
-            char subtitle[48];
-            (void)snprintf(subtitle, sizeof(subtitle), "第 %u / %u 页",
-                           (unsigned)(state->current_page + 1U),
-                           (unsigned)page_count);
-            (void)app_ui_add_action(state->song_list, LV_SYMBOL_PREV,
-                                    "上一页", subtitle,
-                                    _playlist_prev_clicked, state);
-        }
         if (state->failed)
         {
             (void)_playlist_add_notice(state->song_list, "歌单加载失败",
                                        APP_UI_STATUS_WARNING);
-            (void)app_ui_add_action(state->song_list, LV_SYMBOL_REFRESH,
-                                    "重新加载", "重试获取这份歌单",
-                                    _playlist_retry_clicked, state);
+            (void)music_ui_retry_button(state->song_list, _playlist_retry_clicked, state);
         }
         else
         {
             (void)_playlist_add_notice(state->song_list, "正在加载歌单…",
                                        APP_UI_STATUS_NEUTRAL);
         }
-        if (state->current_page + 1U < page_count)
-        {
-            char subtitle[48];
-            (void)snprintf(subtitle, sizeof(subtitle), "第 %u / %u 页",
-                           (unsigned)(state->current_page + 2U),
-                           (unsigned)page_count);
-            (void)app_ui_add_action(state->song_list, LV_SYMBOL_NEXT,
-                                    "下一页", subtitle,
-                                    _playlist_next_clicked, state);
-        }
         return;
-    }
-    const uint16_t page_count = state->page_count > 0U ?
-                                state->page_count : 1U;
-    if (state->current_page > 0U)
-    {
-        char subtitle[48];
-        (void)snprintf(subtitle, sizeof(subtitle), "第 %u / %u 页",
-                       (unsigned)(state->current_page + 1U),
-                       (unsigned)page_count);
-        (void)app_ui_add_action(state->song_list, LV_SYMBOL_PREV,
-                                "上一页", subtitle,
-                                _playlist_prev_clicked, state);
     }
     for (uint16_t index = 0U; index < snapshot->count; ++index)
     {
@@ -515,16 +470,6 @@ static void _playlist_build_page(music_playlist_state_t *state)
         (void)_playlist_add_notice(state->song_list,
                                    "这个歌单还没有歌曲",
                                    APP_UI_STATUS_NEUTRAL);
-    }
-    if (state->current_page + 1U < page_count)
-    {
-        char subtitle[48];
-        (void)snprintf(subtitle, sizeof(subtitle), "第 %u / %u 页",
-                       (unsigned)(state->current_page + 2U),
-                       (unsigned)page_count);
-        (void)app_ui_add_action(state->song_list, LV_SYMBOL_NEXT,
-                                "下一页", subtitle,
-                                _playlist_next_clicked, state);
     }
     if (snapshot->count > 0U)
     {
@@ -866,7 +811,8 @@ static void _playlist_mount(const app_manager_page_context_t *context)
     }
     _playlist_copy_arguments(state, context->arguments);
     app_ui_page_create(&state->page, "歌单", true);
-    music_ui_add_header_back(&state->page);
+    music_ui_pager_create(&state->pager, state->page.root,
+                          _playlist_prev_clicked, _playlist_next_clicked, state);
     lv_obj_set_style_pad_top(state->page.content, 12, 0);
     lv_obj_set_style_pad_row(state->page.content, 12, 0);
     state->play_all_button = music_ui_icon_button(
@@ -890,6 +836,8 @@ static void _playlist_mount(const app_manager_page_context_t *context)
     lv_obj_set_width(state->song_list, LV_PCT(100));
     lv_obj_set_height(state->song_list, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(state->song_list, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(state->song_list, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(state->song_list, 4, 0);
     lv_obj_set_scroll_dir(state->song_list, LV_DIR_NONE);
     app_ui_make_passive(state->song_list, false);

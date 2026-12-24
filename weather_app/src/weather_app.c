@@ -1,4 +1,5 @@
 #include "weather_app_internal.h"
+#include "app_wifi_credentials.h"
 
 static const app_manager_page_route_t s_weather_routes[] =
 {
@@ -20,6 +21,16 @@ static const app_manager_page_route_t s_weather_routes[] =
     {
         .page_id = WEATHER_PAGE_DETAIL,
         .definition = &weather_alert_detail_page_definition,
+        .user_data = NULL,
+    },
+    {
+        .page_id = APP_MANAGER_ID_SETTINGS_WIFI,
+        .definition = &settings_wifi_page_definition,
+        .user_data = NULL,
+    },
+    {
+        .page_id = APP_WIFI_CREDENTIALS_PAGE_ID,
+        .definition = &app_wifi_credentials_page_definition,
         .user_data = NULL,
     },
 };

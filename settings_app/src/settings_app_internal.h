@@ -32,7 +32,6 @@
 
 extern const app_manager_page_definition_t settings_root_page_definition;
 extern const app_manager_page_definition_t settings_display_page_definition;
-extern const app_manager_page_definition_t settings_wifi_page_definition;
 extern const app_manager_page_definition_t settings_bluetooth_page_definition;
 extern const app_manager_page_definition_t settings_device_page_definition;
 extern const app_manager_page_definition_t settings_about_page_definition;

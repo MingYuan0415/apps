@@ -3,6 +3,7 @@
 
 #include "notes_app_internal.h"
 
+#include "app_image_ids.h"
 #include "app_manager.h"
 #include "app_ui.h"
 #include "app_ui_ime.h"
@@ -18,11 +19,6 @@
 #define NOTES_EDITOR_SAVE_DELAY_MS 600U
 #define NOTES_EDITOR_POLL_PERIOD_MS 20U
 #define NOTES_EDITOR_LIMIT_TEXT "已达到长度上限"
-#define NOTES_EDITOR_HEADER_ACTION_WIDTH 52
-#define NOTES_EDITOR_HEADER_ACTION_HEIGHT 42
-#define NOTES_EDITOR_HEADER_ACTION_EXT_CLICK 5
-#define NOTES_EDITOR_HEADER_ACTION_RESERVE \
-    (NOTES_EDITOR_HEADER_ACTION_WIDTH + APP_UI_GAP_TIGHT)
 
 typedef enum notes_editor_failure_kind
 {
@@ -37,7 +33,8 @@ typedef struct notes_editor_state
     app_ui_page_t page;
     app_ui_ime_t ime;
     lv_obj_t *textarea;
-    lv_obj_t *action_label;
+    lv_obj_t *keyboard_action;
+    bool keyboard_open;
     lv_timer_t *save_timer;
     lv_timer_t *poll_timer;
     lv_obj_t *failure_sheet;
@@ -112,9 +109,12 @@ static void _notes_editor_update_mode(notes_editor_state_t *state)
         return;
     }
     const bool editing = state->ime.visible;
-    if (state->action_label != NULL)
+    if (state->keyboard_action != NULL && state->keyboard_open != editing)
     {
-        app_ui_label_set_text_if(state->action_label, editing ? "收起" : "编辑");
+        state->keyboard_open = editing;
+        app_ui_icon_button_set(state->keyboard_action, editing ? APP_IMAGE_UI_CHECK : APP_IMAGE_UI_EDIT,
+                               editing ? LV_SYMBOL_OK : LV_SYMBOL_EDIT, APP_UI_BUTTON_SECONDARY);
+        app_ui_icon_set_color(lv_obj_get_child(state->keyboard_action, 0), APP_UI_COLOR_RAIN);
     }
     lv_obj_set_style_border_width(state->textarea, editing ? 2 : 0, LV_PART_CURSOR);
     lv_obj_set_style_pad_bottom(state->page.content, editing ? APP_UI_GAP_TIGHT : 24, 0);
@@ -721,52 +721,6 @@ static void _notes_editor_keyboard_event(lv_event_t *event)
     _notes_editor_update_mode(state);
 }
 
-static lv_obj_t *_notes_editor_create_keyboard_action(
-    notes_editor_state_t *state)
-{
-    if (state == NULL || state->page.header == NULL ||
-            state->page.header_text == NULL)
-    {
-        return NULL;
-    }
-    lv_obj_set_style_pad_right(state->page.header_text,
-                               NOTES_EDITOR_HEADER_ACTION_RESERVE, 0);
-    lv_obj_t *button = lv_button_create(state->page.header);
-    if (button == NULL)
-    {
-        return NULL;
-    }
-    app_ui_click_only(button);
-    lv_obj_set_size(button, NOTES_EDITOR_HEADER_ACTION_WIDTH,
-                    NOTES_EDITOR_HEADER_ACTION_HEIGHT);
-    lv_obj_set_ext_click_area(button, NOTES_EDITOR_HEADER_ACTION_EXT_CLICK);
-    lv_obj_set_ignore_layout(button, true);
-    lv_obj_align(button, LV_ALIGN_BOTTOM_RIGHT, 0, 2);
-    lv_obj_set_style_radius(button, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(button, lv_color_hex(APP_UI_COLOR_RAIN_TINT),
-                              0);
-    lv_obj_set_style_bg_opa(button, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(button, 0, 0);
-    lv_obj_set_style_shadow_width(button, 0, 0);
-    lv_obj_set_style_bg_color(button,
-                              lv_color_hex(APP_UI_COLOR_SURFACE_HI),
-                              LV_STATE_PRESSED);
-    lv_obj_add_event_cb(button, _notes_editor_keyboard_event,
-                        LV_EVENT_CLICKED, state);
-    lv_obj_t *label = lv_label_create(button);
-    if (label != NULL)
-    {
-        lv_obj_set_style_text_font(label,
-                                   app_ui_font(APP_THEME_FONT_SMALL), 0);
-        lv_obj_set_style_text_color(label, lv_color_hex(APP_UI_COLOR_RAIN), 0);
-        state->action_label = label;
-        lv_label_set_text(label, "编辑");
-        app_ui_make_passive(label, false);
-        lv_obj_center(label);
-    }
-    return button;
-}
-
 static void _notes_editor_retry_event(lv_event_t *event);
 static void _notes_editor_discard_event(lv_event_t *event);
 static void _notes_editor_delete_confirm_event(lv_event_t *event);
@@ -1096,7 +1050,8 @@ static void _notes_editor_mount(const app_manager_page_context_t *context)
     state->resumed = false;
     memset(&state->ime, 0, sizeof(state->ime));
     state->textarea = NULL;
-    state->action_label = NULL;
+    state->keyboard_action = NULL;
+    state->keyboard_open = false;
     state->save_timer = NULL;
     state->poll_timer = NULL;
     state->failure_sheet = NULL;
@@ -1170,7 +1125,8 @@ static void _notes_editor_mount(const app_manager_page_context_t *context)
     lv_obj_set_scrollbar_mode(state->textarea, LV_SCROLLBAR_MODE_AUTO);
     lv_obj_add_event_cb(state->textarea, _notes_editor_text_event,
                         LV_EVENT_ALL, state);
-    (void)_notes_editor_create_keyboard_action(state);
+    state->keyboard_action = app_ui_page_set_action(&state->page, APP_IMAGE_UI_EDIT, LV_SYMBOL_EDIT,
+        _notes_editor_keyboard_event, state);
 
     state->save_timer = app_ui_timer_create_passive(
                             _notes_editor_save_timer_callback,
@@ -1314,7 +1270,8 @@ static void _notes_editor_unmount(const app_manager_page_context_t *context)
     app_ui_ime_destroy(&state->ime);
     app_ui_page_destroy(&state->page);
     state->textarea = NULL;
-    state->action_label = NULL;
+    state->keyboard_action = NULL;
+    state->keyboard_open = false;
     state->syncing_text = false;
     state->dirty = false;
     state->delete_confirmed = false;

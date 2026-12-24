@@ -31,6 +31,7 @@ typedef struct setup_root
     lv_obj_t *primary;
     lv_obj_t *secondary;
     lv_obj_t *later;
+    lv_obj_t *back;
     lv_timer_t *timer;
     setup_wifi_adapter_t adapter;
     setup_stage_t stage;
@@ -86,7 +87,11 @@ static void _setup_present(setup_root_t *state, const char *title, const char *d
     app_ui_label_set_text_if(state->detail, detail);
     lv_obj_set_hidden(lv_obj_get_parent(state->primary), primary == NULL);
     lv_obj_set_hidden(lv_obj_get_parent(state->secondary), secondary == NULL);
-    lv_obj_set_hidden(lv_obj_get_parent(state->later), !later);
+    lv_obj_set_hidden(lv_obj_get_parent(state->later), !later || (!state->first_run && !state->changing));
+    if (state->back != NULL)
+    {
+        lv_obj_set_hidden(state->back, state->stage == SETUP_SAVING || state->stage == SETUP_LEAVING);
+    }
     if (primary != NULL)
     {
         app_ui_button_set_text(state->primary, primary);
@@ -133,7 +138,7 @@ static void _setup_refresh(setup_root_t *state)
     if (state->stage == SETUP_SAVE_FAILED)
     {
         _setup_present(state, "引导记录未保存", state->first_run ? "下次开机将再次引导" : "请重试",
-                       "重试保存", state->first_run ? "仅本次进入主页" : "返回设置", false);
+                       "重试保存", state->first_run ? "仅本次进入主页" : NULL, false);
         return;
     }
 
@@ -176,7 +181,7 @@ static void _setup_refresh(setup_root_t *state)
         detail = current;
     }
     app_ui_button_set_text(state->later, state->changing ? "使用当前网络" :
-                           state->first_run ? "稍后设置" : "返回设置");
+                           "稍后设置");
     const char *title = state->first_run ? "欢迎使用 MicroTech" : "连接向导";
     if (state->changing)
     {
@@ -317,12 +322,26 @@ static void _setup_start(const app_manager_page_context_t *context)
     }
 }
 
+static void _setup_back(lv_event_t *event)
+{
+    _setup_leave(lv_event_get_user_data(event));
+}
+
 static void _setup_mount(const app_manager_page_context_t *context)
 {
     setup_root_t *state = context->state;
     app_ui_page_create_home(&state->page);
     lv_obj_t *content = state->page.content;
     lv_obj_set_flex_align(content, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    state->back = NULL;
+    if (!state->first_run)
+    {
+        state->back = app_ui_icon_button_create(content, APP_IMAGE_UI_BACK, LV_SYMBOL_LEFT,
+                                                APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY, _setup_back, state);
+        lv_obj_set_ignore_layout(state->back, true);
+        lv_obj_align(state->back, LV_ALIGN_TOP_LEFT, 0, APP_UI_GAP_TIGHT - APP_UI_BUTTON_HEIGHT);
+        lv_obj_set_style_pad_top(content, APP_UI_BUTTON_HEIGHT, 0);
+    }
     lv_obj_t *intro = lv_obj_create(content);
     lv_obj_remove_style_all(intro);
     lv_obj_set_size(intro, LV_PCT(100), 0);

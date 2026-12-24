@@ -287,7 +287,7 @@ static void _files_detail_mount(const app_manager_page_context_t *context)
     state->request_pending = false;
     state->deleting = false;
     state->can_delete = false;
-    app_ui_page_create(&state->page, "文件详情", true);
+    app_ui_page_create_task(&state->page, "文件详情", APP_UI_PAGE_SELECTION);
     lv_obj_set_style_pad_row(state->page.content, APP_UI_GAP, 0);
     lv_obj_set_scroll_dir(state->page.content, LV_DIR_VER);
     lv_obj_set_scrollable(state->page.content, true);
@@ -307,16 +307,9 @@ static void _files_detail_mount(const app_manager_page_context_t *context)
         return;
     }
 
-    /* The name and the volume path are required information: both wrap
-     * instead of being truncated. */
-    /* Compact first screen: the delete row and its status must be reachable
-     * without scrolling, so the long fields wrap in one shared card and the
-     * fixed facts use the single-line value rows. */
-    lv_obj_t *action_group = app_ui_group_create(state->page.content);
-    state->delete_button = app_ui_group_add_danger(action_group,
-        LV_SYMBOL_TRASH, "删除",
-        "从存储卡移除该项", _files_detail_delete_event,
-        state);
+    state->delete_button = app_ui_page_set_action(&state->page, APP_IMAGE_UI_TRASH, LV_SYMBOL_TRASH,
+        _files_detail_delete_event, state);
+    lv_obj_set_style_opa(state->delete_button, LV_OPA_40, LV_STATE_DISABLED);
     lv_obj_add_state(state->delete_button, LV_STATE_DISABLED);
     state->status_label = app_ui_add_body_label(state->page.content,
         "读取中");

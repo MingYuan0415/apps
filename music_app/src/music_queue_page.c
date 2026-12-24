@@ -12,6 +12,7 @@
 typedef struct music_queue_state
 {
     app_ui_page_t page;
+    music_ui_pager_t pager;
     lv_obj_t *summary_label;
     lv_obj_t *list;
     lv_obj_t *status_label;
@@ -329,16 +330,7 @@ static void _queue_build_page(music_queue_state_t *state)
     }
     _queue_update_summary(state);
     lv_obj_clean(state->list);
-    const uint16_t page_count = state->page_count > 0U ? state->page_count : 1U;
-    if (state->current_page > 0U)
-    {
-        char subtitle[48];
-        (void)snprintf(subtitle, sizeof(subtitle), "第 %u / %u 页",
-                       (unsigned)(state->current_page + 1U),
-                       (unsigned)page_count);
-        (void)app_ui_add_action(state->list, LV_SYMBOL_PREV, "上一页",
-                                subtitle, _queue_prev_clicked, state);
-    }
+    music_ui_pager_update(&state->pager, state->current_page, state->page_count);
     if (state->queue == NULL)
     {
         if (state->failed)
@@ -455,7 +447,7 @@ static void _queue_build_page(music_queue_state_t *state)
 
             lv_obj_t *remove = music_ui_plain_icon_button(
                                    row, APP_IMAGE_UI_TRASH, LV_SYMBOL_TRASH,
-                                   MUSIC_UI_CONTROL_SIZE, 26,
+                                   MUSIC_UI_CONTROL_SIZE, 28,
                                    APP_UI_COLOR_FAINT, _queue_delete_clicked,
                                    state);
             if (remove != NULL)
@@ -470,15 +462,7 @@ static void _queue_build_page(music_queue_state_t *state)
                                          "从歌单播放歌曲后可在这里管理");
         }
     }
-    if (state->current_page + 1U < page_count)
-    {
-        char subtitle[48];
-        (void)snprintf(subtitle, sizeof(subtitle), "第 %u / %u 页",
-                       (unsigned)(state->current_page + 2U),
-                       (unsigned)page_count);
-        (void)app_ui_add_action(state->list, LV_SYMBOL_NEXT, "下一页",
-                                subtitle, _queue_next_clicked, state);
-    }
+
 }
 
 static void _queue_store_view(music_queue_state_t *state,
@@ -704,7 +688,10 @@ static void _queue_mount(const app_manager_page_context_t *context)
     state->request_page = UINT16_MAX;
     state->dirty = true;
     app_ui_page_create(&state->page, "播放列表", true);
-    music_ui_add_header_back(&state->page);
+    music_ui_pager_create(&state->pager, state->page.root,
+                          _queue_prev_clicked, _queue_next_clicked, state);
+    lv_obj_set_flex_align(state->page.content, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_top(state->page.content, 12, 0);
     lv_obj_set_style_pad_row(state->page.content, 8, 0);
     state->summary_label = app_ui_add_body_label(state->page.content,
@@ -719,10 +706,7 @@ static void _queue_mount(const app_manager_page_context_t *context)
     lv_obj_set_style_text_font(state->status_label,
                                app_ui_font(APP_THEME_FONT_SMALL), 0);
     lv_obj_set_hidden(state->status_label, true);
-    state->retry_button = app_ui_add_action(state->page.content,
-                                            LV_SYMBOL_REFRESH,
-                                            "重新加载队列", NULL,
-                                            _queue_retry_clicked, state);
+    state->retry_button = music_ui_retry_button(state->page.content, _queue_retry_clicked, state);
     if (state->retry_button != NULL)
     {
         lv_obj_set_hidden(state->retry_button, true);

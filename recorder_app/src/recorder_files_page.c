@@ -88,7 +88,7 @@ static uint32_t _files_selected_count(const recorder_files_state_t *state)
  * @brief Paint one row for the current mode and selection.
  *
  * The trailing glyph carries the state: a chevron while browsing, a check while
- * selecting. Both come from the same label, so a row never grows a control.
+ * selecting. The same passive slot outlines unselected rows in selection mode.
  */
 static void _files_apply_row(recorder_files_state_t *state, size_t index)
 {
@@ -104,23 +104,28 @@ static void _files_apply_row(recorder_files_state_t *state, size_t index)
     }
     const bool selected = state->selection_mode &&
                           (state->selected_mask & (1UL << index)) != 0U;
-    /* lv_obj_set_local_style_prop always invalidates the widget, so painting
-     * every row on every pass would repaint the whole list four times a second
-     * for a pixel-identical result. Only the rows that changed state are
-     * touched, keyed off the mark label that carries the mode. */
-    const char *const glyph = state->selection_mode ?
-                              (selected ? LV_SYMBOL_OK : LV_SYMBOL_DUMMY) :
-                              LV_SYMBOL_RIGHT;
-    if (lv_label_get_text(mark) != NULL &&
-            strcmp(lv_label_get_text(mark), glyph) == 0)
+    const uint32_t mode = !state->selection_mode ? 1U : selected ? 2U : 3U;
+    if ((uint32_t)(uintptr_t)lv_obj_get_user_data(mark) == mode)
     {
         return;
     }
+    lv_obj_set_user_data(mark, (void *)(uintptr_t)mode);
     lv_obj_set_style_bg_color(row, lv_color_hex(selected ?
             APP_UI_COLOR_RAIN_TINT : APP_UI_COLOR_SURFACE), 0);
-    lv_obj_set_style_text_color(mark, lv_color_hex(selected ?
+    lv_obj_set_style_border_width(mark, state->selection_mode ? 2 : 0, 0);
+    lv_obj_set_style_border_color(mark, lv_color_hex(selected ?
             APP_UI_COLOR_RAIN : APP_UI_COLOR_FAINT), 0);
-    lv_label_set_text(mark, glyph);
+    lv_obj_clean(mark);
+    if (!state->selection_mode || selected)
+    {
+        lv_obj_t *icon = app_ui_image(mark, selected ? APP_IMAGE_UI_CHECK : APP_IMAGE_UI_CHEVRON_RIGHT,
+                                      selected ? LV_SYMBOL_OK : LV_SYMBOL_RIGHT, 28);
+        if (icon != NULL)
+        {
+            app_ui_icon_set_color(icon, selected ? APP_UI_COLOR_RAIN : APP_UI_COLOR_FAINT);
+            lv_obj_center(icon);
+        }
+    }
 }
 
 static void _files_update_selection_ui(recorder_files_state_t *state)
@@ -209,14 +214,14 @@ static void _files_add_row(recorder_files_state_t *state,
     lv_label_set_text(duration, subtitle);
     app_ui_make_passive(duration, false);
 
-    lv_obj_t *chevron = lv_label_create(row);
-    lv_obj_set_style_text_color(chevron, lv_color_hex(APP_UI_COLOR_FAINT), 0);
-    lv_obj_set_style_text_font(chevron, app_ui_font(APP_THEME_FONT_BODY), 0);
-    lv_label_set_text(chevron, LV_SYMBOL_RIGHT);
-    app_ui_make_passive(chevron, false);
-
+    lv_obj_t *mark = lv_obj_create(row);
+    lv_obj_remove_style_all(mark);
+    lv_obj_set_size(mark, 32, 32);
+    lv_obj_set_style_radius(mark, LV_RADIUS_CIRCLE, 0);
+    app_ui_make_passive(mark, false);
     state->rows[file_index] = row;
-    state->marks[file_index] = chevron;
+    state->marks[file_index] = mark;
+    _files_apply_row(state, file_index);
 }
 
 static void _files_rebuild(recorder_files_state_t *state)
@@ -757,7 +762,7 @@ static void _files_delete_event(lv_event_t *event)
         return;
     }
     char message[64];
-    (void)snprintf(message, sizeof(message), "删除 %u 个录音？此操作无法撤销。",
+    (void)snprintf(message, sizeof(message), "删除 %u 个录音？无法撤销。",
                    (unsigned)selected);
     state->confirm_sheet = app_ui_sheet_open(state->page.root, "删除录音",
         message);
@@ -783,7 +788,7 @@ static void _files_mount(const app_manager_page_context_t *context)
     state->last_state = RECORDER_SERVICE_ERROR;
     state->files = recorder_payload_alloc(RECORDER_SERVICE_MAX_FILES *
                                           sizeof(*state->files));
-    app_ui_page_create(&state->page, "播放库", true);
+    app_ui_page_create_task(&state->page, "播放库", APP_UI_PAGE_SELECTION);
     lv_obj_set_style_pad_bottom(state->page.content, APP_UI_PAGE_MARGIN, 0);
     lv_obj_set_scroll_dir(state->page.content, LV_DIR_NONE);
     lv_obj_set_scrollable(state->page.content, false);
@@ -808,12 +813,12 @@ static void _files_mount(const app_manager_page_context_t *context)
     /* The batch bar is a mode, not a permanent slot: it takes its height only
      * while selecting, so browsing keeps the full list height. */
     state->selection_bar = app_ui_button_row_create(state->page.root,
-        APP_UI_BUTTON_HEIGHT);
+        APP_UI_CHIP_HEIGHT + APP_UI_PAGE_MARGIN);
     lv_obj_set_style_pad_left(state->selection_bar, APP_UI_PAGE_MARGIN, 0);
     lv_obj_set_style_pad_right(state->selection_bar, APP_UI_PAGE_MARGIN, 0);
     lv_obj_set_style_pad_bottom(state->selection_bar, APP_UI_PAGE_MARGIN, 0);
-    state->btn_cancel = app_ui_button_create(state->selection_bar, "取消",
-        _files_cancel_event, state);
+    state->btn_cancel = app_ui_icon_button_create(state->selection_bar, APP_IMAGE_UI_CLOSE,
+        LV_SYMBOL_CLOSE, APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY, _files_cancel_event, state);
     state->btn_select_all = app_ui_button_create(state->selection_bar, "全选",
         _files_select_all_event, state);
     state->btn_delete = app_ui_button_create(state->selection_bar, "删除",

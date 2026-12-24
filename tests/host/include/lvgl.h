@@ -27,6 +27,10 @@ int32_t lv_font_get_glyph_width(const lv_font_t *font, uint32_t letter,
 typedef struct lv_image_dsc_t
 {
     uint32_t marker;
+    struct
+    {
+        uint32_t w;
+    } header;
 } lv_image_dsc_t;
 /** @brief Opaque fake LVGL style. */
 typedef struct lv_style_t
@@ -62,6 +66,7 @@ typedef struct lv_draw_buf
 typedef int lv_text_align_t;
 
 #define LV_ALIGN_TOP_LEFT           0
+#define LV_ALIGN_TOP_RIGHT          9
 #define LV_ALIGN_TOP_MID            5
 #define LV_ALIGN_BOTTOM_RIGHT       6
 #define LV_ALIGN_BOTTOM_MID          7
@@ -115,6 +120,7 @@ typedef int lv_text_align_t;
 #define LV_OBJ_FLAG_IGNORE_LAYOUT     512
 #define LV_OBJ_FLAG_FLOATING          1024
 #define LV_OPA_COVER                 255
+#define LV_OPA_40                    102
 #define LV_OPA_60                    153
 #define LV_OPA_TRANSP                  0
 #define LV_PART_MAIN                   0
@@ -142,6 +148,9 @@ void lv_free(void *memory);
 #define LV_TEXT_ALIGN_CENTER         0
 #define LV_TEXT_ALIGN_RIGHT          1
 #define LV_PCT(value)                (value)
+#define LV_SYMBOL_UP    "up"
+#define LV_SYMBOL_EYE_OPEN    "eye_open"
+#define LV_SYMBOL_EYE_CLOSE    "eye_close"
 #define LV_SYMBOL_LEFT              "left"
 #define LV_SYMBOL_RIGHT             "right"
 #define LV_SYMBOL_TRASH             "trash"
@@ -299,10 +308,10 @@ lv_obj_t *lv_obj_get_child(lv_obj_t *object, int32_t index);
 uint32_t lv_obj_get_child_count(const lv_obj_t *object);
 /** @brief Delete a fake object. */
 void lv_obj_delete(lv_obj_t *object);
-/** @brief No-op deferred delete post for layout-only host tests. */
+/** @brief Drain deletion immediately in the single-threaded fake event loop. */
 static inline void lv_obj_delete_async(lv_obj_t *object)
 {
-    (void)object;
+    lv_obj_delete(object);
 }
 /** @brief Register a fake object event callback and return its descriptor. */
 void *lv_obj_add_event_cb(lv_obj_t *object, lv_event_cb_t callback,
@@ -468,6 +477,7 @@ APPS_HOST_LV_NOOP_3(lv_bar_set_range, lv_obj_t *, int32_t, int32_t)
 APPS_HOST_LV_NOOP_3(lv_bar_set_value, lv_obj_t *, int32_t, int)
 APPS_HOST_LV_NOOP_3(lv_slider_set_range, lv_obj_t *, int32_t, int32_t)
 APPS_HOST_LV_NOOP_3(lv_slider_set_value, lv_obj_t *, int32_t, int)
+APPS_HOST_LV_NOOP_2(lv_roller_set_visible_row_count, lv_obj_t *, int)
 APPS_HOST_LV_NOOP_2(lv_obj_set_flex_flow, lv_obj_t *, int)
 APPS_HOST_LV_NOOP_2(lv_obj_set_flex_grow, lv_obj_t *, int)
 APPS_HOST_LV_NOOP_2(lv_obj_set_ext_click_area, lv_obj_t *, int32_t)

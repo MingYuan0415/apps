@@ -17,6 +17,7 @@ set(MT_APP_PRIVATE_REQUIRES
     app_theme
     event_bus
     freertos
+    heap
     lvgl__lvgl
     mt_log
     time_service

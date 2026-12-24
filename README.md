@@ -10,8 +10,11 @@ drivers directly.
 
 ## Directory Structure and Apps
 
-- `common/`: shared page skeleton for the 368 x 448 S3 AMOLED and 320 x 480 P4
-  IPS targets (64 px title bar, 36 px title), circular icon-base
+- `common/` provides the page shell for the S3 AMOLED and P4 IPS panels.
+  `app_ui_page_create_task()` supports overview, focus, selection and status
+  layouts. The header reserves space for a Back arrow and a trailing action.
+  `app_ui_icon_button_create()` separates the button target from its artwork,
+  with an LVGL symbol fallback. Shared components include
   navigation/command rows, value rows and semantic status, retaining the async
   navigation API; grouped lists (`app_ui_group_*`, 1 px separators between
   rows), capsule buttons (`app_ui_button_set_kind` primary/secondary/danger),
@@ -20,7 +23,7 @@ drivers directly.
   (`app_ui_toast_show`) and the shared SVG icon set
   (`assets/ui_*.svg`, used through `app_ui_image` / `app_ui_icon_set_color` and
   the `image_id` variants of rows / actions /
-  group rows). Size and spacing constants (4 px grid, 12/20/full radii, touch
+  group rows). Size and spacing constants (4 px grid, 12/20/28/full radii, touch
   height) live in `app_ui_theme.h`. `app_ui_ime` adds a page-owned bottom
   keyboard host: Chinese pinyin uses the 4,011-character MIT 100ask dictionary
   through an app-owned T9 state machine, while English, number and symbol input
@@ -62,7 +65,7 @@ drivers directly.
   Timers remain in the control center. There is no fixed footer: swipe left on
   the face for a panel of up to four favorite Apps, two per row, and swipe
   right on that panel to return; two page dots mark the current page.
-  “编辑常用” opens the selection list; an empty panel offers “添加常用应用”.
+  The pencil opens the favorites picker. An empty panel uses a plus icon.
   Selection order follows `launcher_order`, and the default skips Weather.
   The HOME key opens the complete directory from the face and returns to the
   face from either subpage.
@@ -70,24 +73,19 @@ drivers directly.
   Every visible App uses the same two-line navigation row with its icon, name,
   launcher summary and a chevron; adding an App extends the scrollable list
   without introducing fixed feature slots or per-App layout branches.
-- `clock_app/`: the clock hub is a full-height time dashboard with a
-  second-resolution digital clock, weekday and source pill, a day-progress
-  rail, and countdown, stopwatch and focus rows with live ring summaries.
-  Countdown shows the state inside its ring, the expected end time, preset or
-  custom duration, and start/pause/reset actions. Stopwatch uses a stable
-  digit display plus a minute rail and records the latest and fastest lap.
-  Focus shows work/break phase and cycle progress and supports the three
-  work/break presets. Custom duration combines hour and minute rollers with
-  four common presets. Every timer-state transition uses one bounded 120 ms
-  opacity pulse rather than an ambient or looping animation; transient
-  conflicts such as changing a running session's preset use the shared
-  auto-dismissing toast instead of moving page controls.
-- `recorder_app/`: three pages: dual-channel recording home, playback library
-  and recording detail. The home page puts the "开始/停止" (start/stop) round
-  button and "暂停/继续" (pause/resume) in the same fixed-height control band
-  (the pause slot is always reserved, only the button itself appears or
-  disappears); when recording ends it shows an "已保存 m:ss" (saved) receipt;
-  when a command is rejected the status row gives the reason (insufficient
+- `clock_app/` shows the local time, weekday, clock source, progress through
+  the day and live summaries for countdown, stopwatch and focus. Each timer
+  has a large central play/pause action. The pencil opens duration or
+  work/break presets. Custom duration uses successive hour and minute
+  rollers. The bottom arrow returns from minutes to hours with the draft
+  intact. The top-left close icon discards the draft at either step.
+  The check mark applies the duration. While the stopwatch runs, the flag to the right of Pause records
+  a lap in one tap. Reset stays in the options menu.
+- `recorder_app/` contains the recording home, playback library and details.
+  A round record button becomes Stop with the caption “停止并保存”.
+  The options button opens pause or resume. When recording ends,
+  the page shows an “已保存 m:ss” receipt.
+  When a command is rejected the status row gives the reason (insufficient
   free space, storage card or audio unavailable, read/write failure); the
   auto-stop receipt at the 30-minute limit is "已保存 m:ss · 达到上限" (limit
   reached); the service entering ERROR does not lock the round button, and the
@@ -103,12 +101,11 @@ drivers directly.
   the content revision does not match, the list refuses the jump and the
   detail page hides play and delete and shows "内容已变化" (content has
   changed). Long-pressing any row in the list enters multi-select: the row-end
-  arrow becomes a check mark, an action bar "取消 / 全选 / 删除 N" (cancel /
-  select all / delete N) appears at the bottom, tapping or long-pressing a row
-  toggles the selection, and clearing the selection exits; deletion is
-  submitted one by one after a single confirmation, on full success the
-  receipt is "已删除 N 个录音" (deleted N recordings), and any failure aborts
-  and shows the reason. During multi-select the list is frozen to the rows
+  arrow becomes a check mark. The bottom bar has a close icon, “全选” or
+  “全不选”, and “删除 N”. Tapping or holding a row toggles selection, and
+  clearing the selection exits. After a single confirmation, the app
+  deletes the selected recordings one at a time. It reports “已删除 N 个录音”
+  on success and stops at the first failure to show the reason. During multi-select the list is frozen to the rows
   present on entry; the service republishing the index after each delete does
   not refresh rows or lose the scroll position, and the batch is rebuilt once
   at the end.
@@ -117,8 +114,9 @@ drivers directly.
   generation snapshots; library rows submit the row action directly.
 - `calendar_app/`: Gregorian month calendar page, reading only `time_service`
   local time and quality; provides previous month / next month / today
-  navigation, a 7-column date grid and selected-date information (weekday, ISO
-  week number, day of year). Today is marked with an accent tint and the
+  navigation, a read-only seven-column grid and a date summary (weekday, ISO
+  week number, day of year). Tap the summary to open the day roller and
+  confirm with the check mark. Today has an accent tint and the
   selected day with an accent outline; a day rollover is followed by its own
   1 s timer, the grid is rebuilt for the displayed month, and the page fits a
   single screen without scrolling.
@@ -132,9 +130,11 @@ drivers directly.
 - `level_app/`: IMU bubble level; the calibration offset is read and written
   through `chore_service` short tasks and retained across mounts; after a
   factory reset it is reloaded as zero.
-- `files_app/`: paginated storage card browsing and details. File rows wrap on
-  the full name and their height is determined by content; tapping a directory
-  enters it, and the "当前目录详情" (current directory details) of a non-root
+- `files_app/` provides paginated storage card browsing and details. The
+  header offers refresh in the browser and a trash icon in details. Below
+  root, the up arrow opens the parent directory. Page arrows appear as
+  needed. Rows wrap to show full file names and grow to fit the content.
+  Tapping a directory opens it. The "当前目录详情" (current directory details) of a non-root
   directory supports explicitly deleting an empty directory. 16 entries per
   batch, and the previous batch is restored through a bounded re-enumeration;
   the directory, batch position and versioned selection are retained for the
@@ -152,9 +152,11 @@ drivers directly.
   With no card the hint points to storage management to remount, and busy
   versus media failure are hinted separately. The device status page treats
   both READY and BUSY as mounted, and BUSY keeps the warning color.
- - `notes_app/`: notes and to-do list with `root` and `editor` routes. Records
-  are stored one file each through `app_storage` under the injected data root;
-  at most 64 records of 1 to 2048 UTF-8 bytes are retained, each with normalized
+- `notes_app/` provides `root` and `editor` routes. The plus icon opens the
+  creation menu. A row opens the editor, with read-only to-do status on the
+  second line. The ellipsis opens completion, pin, conversion and deletion
+  actions. Each record has a file in the configured `app_storage` data root.
+  The app retains up to 64 records of 1 to 2048 UTF-8 bytes, with normalized
   `TODO`, `DONE` and `PINNED` flags; whitespace-only text is rejected. Pinned
   records come first, followed by non-pinned incomplete to-dos, plain notes and
   completed to-dos, newest ID first within each group. Loading and storage
@@ -187,20 +189,21 @@ drivers directly.
   page (mount status, total/free amount, current operation, remount, refresh
   capacity, safe unmount, twice-confirmed format and format recovery, with a
   hint and a refusal of destructive operations while occupied) and a factory
-  reset confirmation page. On the sound page, dragging previews volume through
-  `audio_service_set_volume()` without writing flash. Release or a 5-point
-  step that changes the level queues one commit through
-  `audio_service_set_volume_persisted()`. Speaker mute leaves the volume
+  reset confirmation page. Tap the level summary on the display or sound
+  page for the shared system editor. Short relative drags make fine changes,
+  longer drags increase the rate and a changed release commits once.
+  Releasing outside the pad cancels the preview. Speaker mute leaves the volume
   intact. Without an audio path the controls are disabled and the level is
   “--”. Forget network and
   unbind are confirmed twice in
   the in-page bottom sheet; a reset request enters the non-repeatable
   reboot-wait state only after the reset journal is persisted successfully;
   when saving fails the page stays and allows a retry. The Wi-Fi page also opens
-  a local credential page for an unsaved scan row or "手动添加网络" (manual add):
+  a credential page from the plus icon or an unsaved scan result. The eye
+  icon controls password visibility. The refresh icon scans for networks.
   SSID/password entry uses `app_ui_ime`, validates the connectivity-manager
   SSID/password policy, and submits through
-  `connectivity_manager_request_connect()`. Settings and Setup share this
+  `connectivity_manager_request_connect()`. Settings, Setup and Weather share this
   credential page in `common/`. The active IPv4 link, nearby networks and other
   saved networks are grouped without repeating an SSID/security pair. Saved
   rows offer direct connection, password replacement for personal networks
@@ -253,14 +256,26 @@ drivers directly.
   readings, and daily ranges share one temperature scale. Alert severity,
   status, and type names accept both English API values and localized Chinese
   values; known English vocabulary is mapped to Chinese while non-ASCII Chinese
-  values pass through unchanged. The alert list
-  leads to the validity period and protective advice before the description.
-  The root page shows the observation update time and highlights cached,
-  expired or reused-location readings in the warning colour; the forecast and
-  alert pages label cached, expired and truncated data. Pull down or tap refresh;
-  when offline without a reading, open Wi-Fi settings from the page. The App
-  reads `weather_service` snapshots and the local clock from `time_service`;
-  it performs no network, JSON or cache I/O.
+  values pass through unchanged. Home and Weather count a warning from its
+  start time (or issue time when missing) until its end time. Cancelled or
+  expired warnings and unverified cached data do not contribute to the count.
+  The list initially shows active warnings first. Time changes update the
+  labels in place, including “未生效”, “已结束” and “已解除”. Details show the
+  validity period and protective advice before the description.
+  The location and refresh button stay in the header while the forecast
+  scrolls. Pull down or tap refresh to request an update. When offline
+  without a reading, open Wi-Fi settings and return directly to Weather.
+  With a reading, the offline header shows the cache or expiry label and
+  the last known update time. The date appears when the local day changes.
+  The root page labels cached or expired observations and highlights reused
+  locations. Other service errors take precedence over the timestamp. Forecasts and
+  alerts identify cached, expired and truncated data.
+  The sky behind the temperature and translucent panels follows the current
+  condition. Explicit day and night codes take precedence over the local
+  clock. Cached and expired readings mute the sky. A previous location or
+  missing observation uses a neutral gradient. Forecasts and alerts use a
+  darker version of the same sky. The App reads `weather_service` snapshots
+  and local time from `time_service` and performs no network, JSON or cache I/O.
 - `music_app/`: QQ Music online player with eight routes: a startup gate
   used as the code root, the player interaction home, sidebar,
   playlist, queue, lyrics, login-method selection and QR login. The start page
@@ -273,18 +288,20 @@ drivers directly.
   in the same navigation. Back returns to the previous App. With no track,
   the player opens all playlists or goes directly to daily recommendations
   and liked songs when available. During playback, tap the cover or title for
-  full track details and the three-line preview for lyrics. The player shows
-  queue position, read-only progress, transport controls and the current play
-  mode. It supports volume adjustment, retry for recoverable playback errors
-  and confirmation before stopping and clearing the queue.
+  full track details and the three-line preview for lyrics. The transport
+  row keeps previous and next (64 px each) beside play/pause (80 px).
+  Queue position and elapsed time are read-only. The top-right button
+  opens the catalog. Volume opens the system editor. The ellipsis opens
+  the queue, mode and stop actions. Stopping clears the queue after
+  confirmation. Returning to the catalog or login closes any open track
+  details, playback options or stop confirmation. Recoverable failures offer retry.
   The sidebar is a long scrolling page that shows the current signed-in account
   avatar and display name, and includes personal radio, daily recommendation,
   liked playlist, self-created and available collected playlists, and confirmed
-  logout. Playlist
-  uses 10-track pages with previous/next controls at the list ends, prefetches the
-  current page and the two adjacent pages, and returns to the list top after a
-  page change; queue shows the live playback queue with a summary, switch and
-  confirmed delete actions. Lyrics reuses seven rows, wraps long lines and
+  logout. The playlist uses 10-track pages with adjacent prefetch. The
+  queue uses 20-track pages with a live summary, track selection and
+  confirmed removal. A fixed footer provides page numbers and direction
+  buttons only for multi-page lists. Lyrics reuses seven rows, wraps long lines and
   follows the current line. Paging or scrolling pauses following without
   pausing playback. Tap "回到当前" to resume following; a new track also
   restores it. Login is split into channel
@@ -298,12 +315,12 @@ drivers directly.
   immediately. The App
   consumes `music_service` snapshots only and performs no network, JSON,
   image-decode or audio I/O; playback, login and queue state live in the
-  middleware service, while the player applies the product volume through
+  middleware service. The system editor applies the product volume via
   `audio_service`. `music_service` builds the queue from one playlist, exposes
   queue snapshots and supports queue switch/remove; collected playlists come
   from the account catalog, and the whole collected section is hidden when
   `collected_ok` is false. Seeking, buffered ranges and downloads are absent.
-- `flybirds_app/`: tap the field or select "起飞" to start through the opening
+- `flybirds_app/`: tap the field or the play icon to start through the opening
   shown at rest. `flybirds_game` centres the first gap, limits subsequent
   height changes to 64 px and increases speed from 80 to 120 px/s over the
   first 20 points. Restarts advance the course generator. The header shows the
@@ -356,9 +373,8 @@ A plain `lv_image` draws at its original size, center-crops inside the object
 box and does not scale unless the caller applies `lv_image_set_scale`, so
 **the icon's artwork must fall inside the window the consumer actually
 draws**: App icons are drawn in a 64-unit design box and exported at 72 px,
-the Home quick panel gives 72 px, the shortcut picker gives 52 px and the
-task switcher gives 56 px; all artwork must
-fall inside `x,y = 13..50` centered in the design box.
+the Home quick panel uses 72 px. The shortcut picker and task switcher use
+52 px. The artwork fits inside `x,y = 13..50` in the design box.
 `tests/resources/test_icon_fit.py` records every drawing window by semantic ID
 and validates the ink box; adding or changing an icon must keep it passing.
 
@@ -366,22 +382,25 @@ The shared UI icon set lives in `common/assets/`, is registered by
 `common/resource_manifest.cmake` into the `APP_IMAGE_UI_*` semantic segment,
 is committed with a neutral INK final color, and is recolored at runtime via
 `lv_obj_set_style_image_recolor`; `app_ui_image()` falls back to an LVGL symbol
-when the image is missing. Setup uses the shared check icon for success. The
-page-header action button (`app_ui_page_set_action`) is a 42 x 42 circle,
-bottom-right aligned, and sits below the system control center's top
-pull-down capture band (the top 52 px of the screen, with 76 px reserved at
-both corners for page controls), so page-header content must not occupy that
-top region. Each `app_ui_page_set_action()` call adds another button at the
-same anchor; pages that switch actions retain the returned handles and toggle
-their visibility.
+when the image is missing. Setup uses the shared check icon for success.
+
+The shared header uses a 52 × 52 px Back button on the left and reserves a
+matching space on the right when `app_ui_page_set_action()` adds an action.
+Both buttons use 28 px icons. The system control center leaves 76 px clear
+at each end of its 52 px top capture band. Header text wraps between the
+buttons. Multiple actions occupy the same anchor, so pages keep the handles
+and switch which action is visible.
+
+`app_ui_group_add_switch()` uses one touch target for the label, gap and
+switch. The row changes the switch state on an accepted click and sends
+`LV_EVENT_VALUE_CHANGED` once. A drag onto the knob leaves the state intact.
 
 Pull-to-refresh is configured by `app_ui_pull_refresh_attach()` in MOUNT and
-enabled by `app_ui_pull_refresh_resume()` in RESUME: a hint bar that stays
-hidden while the page is at rest is placed at the page top; dragging down on
-`content` (and on a clickable root) moves the whole page (header + content)
-down with the displacement and reveals the hint bar; releasing
-past the threshold (about 25 px / 56 px) fires the page refresh callback and
-keeps "正在刷新…" (refreshing) until the page springs back via
+enabled by `app_ui_pull_refresh_resume()` in RESUME. Dragging down on
+`content` or a clickable root moves the content up to 56 px. The header and
+weather sky stay fixed. The hint appears below the header when a line of
+text fits in the gap. Releasing at 25 px or more fires the refresh callback
+and keeps “正在刷新…” visible until the 140 ms return animation starts via
 `app_ui_pull_refresh_set_refreshing(false)` (or the 8 s fallback). The weather
 root page reuses `weather_service_request_refresh()`, and the settings Wi-Fi
 page reuses the scan request; when the drag starts on a clickable row it is
@@ -402,8 +421,8 @@ card) go into the `.app_manager_apps` link section; the `apps` component uses
 section. A control-card provider is App-owned: it mounts only beneath the host
 passed by the control center, implements `is_active` from a service snapshot,
 and releases all card state in `unmount`. The Music, Clock and Recorder Apps use
-this for their live playback, timer and recording cards; changing visual
-content and controls remains inside the owning App. When adding an app, implement the lifecycle ops in a separate
+this for live playback, timer and recording summaries. Each row opens its
+source. Playback and timer controls live on their respective pages. When adding an app, implement the lifecycle ops in a separate
 directory, add one entry to `app_catalog.cmake` and declare its sources,
 includes, services and capabilities in that App's `app.cmake`; the active
 product manifest decides whether the App is compiled, linked and packaged.
@@ -439,10 +458,14 @@ retained lease defensively because rollback and failed-STOP paths can bypass a
 normal PAUSE. Alert details
 read the alert key from the START/NEWINTENT arguments of a versioned Typed
 Blob and do not depend on a mutable global shared across pages. The detail
-page's temporary formatting buffer lives on the UI worker task stack. Images
-are looked up as mmap descriptors by semantic ID, a missing resource uses an
-LVGL symbol, and file paths or mutable image payloads are never stored in page
-state.
+page's temporary formatting buffer lives on the UI worker task stack. Weather
+icons reference mmap descriptors by semantic ID and fall back to LVGL symbols.
+Each mounted weather or alert view owns a separate RGB565 sky buffer in
+PSRAM. A one-second timer runs on the foreground page to track time changes,
+including when the image allocation fails. A change of condition, day or night phase, or freshness repaints the
+buffer. UNMOUNT removes the image before releasing its pixels. If allocation
+fails, the page keeps its solid background. `weather_theme_test` checks scene
+selection and text contrast.
 
 The recording app writes 16 kHz/16-bit/dual-channel WAV through
 `recorder_service`. Recording, playback, deletion and the `.part` to `.wav`

@@ -73,9 +73,9 @@
 /* Shared app_ui glyph set: 0x5780-0x57BF reserved for common-owned assets.
  * Baked in the neutral INK color and recolored at runtime. */
 #define APP_IMAGE_UI_REFRESH                  0x5780U
-#define APP_IMAGE_UI_CLOSE                    0x5781U
+#define APP_IMAGE_UI_CLOSE                    APP_MANAGER_IMAGE_UI_CLOSE
 #define APP_IMAGE_UI_CHECK                    0x5782U
-#define APP_IMAGE_UI_TRASH                    0x5783U
+#define APP_IMAGE_UI_TRASH                    APP_MANAGER_IMAGE_UI_TRASH
 #define APP_IMAGE_UI_LOOP                     0x5784U
 #define APP_IMAGE_UI_VOLUME                   APP_MANAGER_IMAGE_UI_VOLUME
 #define APP_IMAGE_UI_PLUS                     0x5786U
@@ -90,6 +90,21 @@
 #define APP_IMAGE_UI_FILE                     0x578FU
 #define APP_IMAGE_UI_MORE                     0x5790U
 #define APP_IMAGE_UI_PIN                      0x5791U
+#define APP_IMAGE_UI_BACK                     APP_MANAGER_IMAGE_UI_BACK
+#define APP_IMAGE_UI_FORWARD                  0x5793U
+#define APP_IMAGE_UI_PLAY                     0x5794U
+#define APP_IMAGE_UI_PAUSE                    0x5795U
+#define APP_IMAGE_UI_STOP                     0x5796U
+#define APP_IMAGE_UI_RECORD                   0x5797U
+#define APP_IMAGE_UI_EDIT                     0x5798U
+#define APP_IMAGE_UI_SELECT                   0x5799U
+#define APP_IMAGE_UI_CHEVRON_LEFT             0x579AU
+#define APP_IMAGE_UI_UP                       0x579BU
+#define APP_IMAGE_UI_EYE_OPEN                 0x579CU
+#define APP_IMAGE_UI_EYE_CLOSE                0x579DU
+#define APP_IMAGE_UI_HOME                     0x579EU
+#define APP_IMAGE_UI_MUTE                     APP_MANAGER_IMAGE_UI_MUTE
+#define APP_IMAGE_UI_LAP                      0x57A0U
 
 /* Music playback and navigation glyphs: 0x57C0-0x57CF reserved for
  * music_app-owned controls. Baked in neutral INK and recolored at runtime. */

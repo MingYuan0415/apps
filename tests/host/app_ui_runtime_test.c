@@ -967,6 +967,17 @@ void lv_image_set_scale(lv_obj_t *object, uint32_t scale)
     (void)scale;
 }
 
+static unsigned s_back_requests;
+
+esp_err_t app_manager_navigate_async(const app_manager_nav_request_t *request,
+                                     app_manager_nav_completion_cb_t completion, void *context)
+{
+    assert(request->operation == APP_MANAGER_NAV_OP_BACK);
+    ++s_back_requests;
+    completion(ESP_OK, context);
+    return ESP_OK;
+}
+
 const lv_font_t *app_manager_get_font(app_theme_font_id_t id)
 {
     (void)id;
@@ -1045,7 +1056,13 @@ static void _test_pull_refresh(void)
 
     _fake_reset();
     app_ui_page_t page;
+    app_ui_page_create(&page, "返回测试", true);
+    assert(lv_obj_get_child_count(page.header) == 2U);
+    _fake_fire(lv_obj_get_child(page.header, 1), LV_EVENT_CLICKED);
+    assert(s_back_requests == 1U);
+    app_ui_page_destroy(&page);
     app_ui_page_create(&page, "测试", false);
+    assert(lv_obj_get_child_count(page.header) == 1U);
     memset(&pull, 0xA5, sizeof(pull));
     app_ui_pull_refresh_attach(&pull, &page, NULL, NULL);
     assert(pull.root == page.root && pull.content == page.content);

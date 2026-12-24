@@ -17,7 +17,8 @@ typedef struct clock_stopwatch_state
     lv_obj_t *lap_summary;
     lv_obj_t *btn_primary;
     lv_obj_t *btn_lap;
-    lv_obj_t *btn_reset;
+    lv_obj_t *options;
+    lv_obj_t *sheet;
     lv_timer_t *refresh_timer;
     uint64_t lap_start_ms;
     uint64_t last_lap_ms;
@@ -106,35 +107,20 @@ static void _stopwatch_render(clock_stopwatch_state_t *state)
     {
         state->state_valid = true;
         state->last_state = view;
-        switch (view)
+        app_ui_sheet_dismiss(state->sheet);
+        state->sheet = NULL;
+        clock_ui_controls_set(state->btn_primary, NULL, view);
+        const bool running = view == TIMER_SERVICE_RUNNING;
+        const bool paused = view == TIMER_SERVICE_PAUSED;
+        lv_label_set_text(state->hint_label, running ? "正在计时" : paused ? "已暂停" : "轻触开始计时");
+        lv_obj_set_hidden(state->options, !running && !paused);
+        lv_obj_set_hidden(state->btn_lap, !running);
+        lv_obj_set_style_text_color(state->value_label, lv_color_hex(paused ?
+                APP_UI_COLOR_MUTED : APP_UI_COLOR_TEXT), 0);
+        if (state->lap_count == 0U)
         {
-        case TIMER_SERVICE_RUNNING:
-            lv_label_set_text(state->hint_label, "正在计时");
-            app_ui_button_set_text(state->btn_primary, "暂停");
-            lv_obj_set_hidden(state->btn_lap, false);
-            lv_obj_set_hidden(state->btn_reset, false);
-            lv_obj_set_style_text_color(state->value_label,
-                                        lv_color_hex(APP_UI_COLOR_TEXT),
-                                        0);
-            break;
-        case TIMER_SERVICE_PAUSED:
-            lv_label_set_text(state->hint_label, "已暂停");
-            app_ui_button_set_text(state->btn_primary, "继续");
-            lv_obj_set_hidden(state->btn_lap, true);
-            lv_obj_set_hidden(state->btn_reset, false);
-            lv_obj_set_style_text_color(state->value_label,
-                                        lv_color_hex(APP_UI_COLOR_MUTED),
-                                        0);
-            break;
-        default:
-            lv_label_set_text(state->hint_label, "轻触开始计时");
-            app_ui_button_set_text(state->btn_primary, "开始");
-            lv_obj_set_hidden(state->btn_lap, true);
-            lv_obj_set_hidden(state->btn_reset, true);
-            lv_obj_set_style_text_color(state->value_label,
-                                        lv_color_hex(APP_UI_COLOR_TEXT),
-                                        0);
-            break;
+            lv_label_set_text(state->lap_summary, running ? "轻触旗帜记录分段" :
+                              paused ? "继续后可记录分段" : "开始后可记录每一圈");
         }
         clock_ui_pulse(state->display_card);
     }
@@ -174,6 +160,13 @@ static void _stopwatch_primary_event(lv_event_t *event)
     _stopwatch_render(state);
 }
 
+static void _stopwatch_close(lv_event_t *event)
+{
+    clock_stopwatch_state_t *state = lv_event_get_user_data(event);
+    app_ui_sheet_dismiss(state->sheet);
+    state->sheet = NULL;
+}
+
 static void _stopwatch_lap_event(lv_event_t *event)
 {
     if (lv_event_get_code(event) != LV_EVENT_CLICKED)
@@ -206,7 +199,12 @@ static void _stopwatch_reset_event(lv_event_t *event)
         return;
     }
     clock_stopwatch_state_t *state = lv_event_get_user_data(event);
-    (void)timer_service_stopwatch_reset();
+    _stopwatch_close(event);
+    if (timer_service_stopwatch_reset() != ESP_OK)
+    {
+        (void)app_ui_toast_show(state->page.root, "重置失败，请重试");
+        return;
+    }
     state->lap_start_ms = 0U;
     state->last_lap_ms = 0U;
     state->fastest_lap_ms = 0U;
@@ -216,16 +214,26 @@ static void _stopwatch_reset_event(lv_event_t *event)
     _stopwatch_render(state);
 }
 
+static void _stopwatch_options(lv_event_t *event)
+{
+    clock_stopwatch_state_t *state = lv_event_get_user_data(event);
+    _stopwatch_render(state);
+    state->sheet = app_ui_options_open(state->page.root, "秒表选项", _stopwatch_close, state);
+    if (state->sheet == NULL)
+    {
+        return;
+    }
+    (void)app_ui_sheet_add_action(state->sheet, "重置秒表", true, _stopwatch_reset_event, state);
+}
+
 static void _stopwatch_mount(const app_manager_page_context_t *context)
 {
     clock_stopwatch_state_t *state = context->state;
     memset(state, 0, sizeof(*state));
     state->last_minute_progress = UINT32_MAX;
-    app_ui_page_create(&state->page, "秒表", true);
-    lv_obj_set_style_pad_row(state->page.content, APP_UI_GAP_TIGHT, 0);
-    lv_obj_set_style_pad_bottom(state->page.content, APP_UI_PAGE_MARGIN, 0);
-    lv_obj_set_scroll_dir(state->page.content, LV_DIR_NONE);
-    lv_obj_set_scrollable(state->page.content, false);
+    app_ui_page_create_task(&state->page, "秒表", APP_UI_PAGE_FOCUS);
+    state->options = app_ui_page_set_action(&state->page, APP_IMAGE_UI_MORE, LV_SYMBOL_LIST,
+                                            _stopwatch_options, state);
 
     state->display_card = clock_ui_card_create(state->page.content);
     lv_obj_set_height(state->display_card, 0);
@@ -315,18 +323,13 @@ static void _stopwatch_mount(const app_manager_page_context_t *context)
     state->lap_summary = clock_ui_label_create(laps, "开始后可记录每一圈",
         APP_THEME_FONT_SMALL, APP_UI_COLOR_MUTED);
 
-    lv_obj_t *controls = app_ui_button_row_create(state->page.content,
-        APP_UI_BUTTON_HEIGHT);
-    state->btn_primary = app_ui_button_create(controls, "开始",
-        _stopwatch_primary_event, state);
-    app_ui_button_set_kind(state->btn_primary, APP_UI_BUTTON_PRIMARY);
-    state->btn_lap = app_ui_button_create(controls, "分段",
-                                          _stopwatch_lap_event, state);
-    state->btn_reset = app_ui_button_create(controls, "重置",
-                                            _stopwatch_reset_event, state);
-    lv_obj_set_hidden(state->btn_lap, true);
-    lv_obj_set_hidden(state->btn_reset, true);
-
+    state->btn_primary = clock_ui_primary_create(state->page.content, _stopwatch_primary_event, state);
+    /* Keep play and pause at the same point. The 64 px lap target leaves
+     * a 24 px gap to the central 80 px button on both panels. */
+    state->btn_lap = app_ui_icon_button_create(lv_obj_get_parent(state->btn_primary),
+        APP_IMAGE_UI_LAP, LV_SYMBOL_PLUS, 64, APP_UI_BUTTON_SECONDARY, _stopwatch_lap_event, state);
+    lv_obj_set_ignore_layout(state->btn_lap, true);
+    lv_obj_align(state->btn_lap, LV_ALIGN_CENTER, 96, 0);
     state->refresh_timer = app_ui_timer_create_passive(_stopwatch_refresh, 250U, state);
     _stopwatch_render_laps(state);
     _stopwatch_render(state);
@@ -335,6 +338,8 @@ static void _stopwatch_mount(const app_manager_page_context_t *context)
 static esp_err_t _stopwatch_pause(const app_manager_page_context_t *context)
 {
     clock_stopwatch_state_t *state = context->state;
+    app_ui_sheet_dismiss(state->sheet);
+    state->sheet = NULL;
     if (state->refresh_timer != NULL)
     {
         lv_timer_pause(state->refresh_timer);
@@ -366,16 +371,7 @@ static void _stopwatch_unmount(const app_manager_page_context_t *context)
         state->refresh_timer = NULL;
     }
     app_ui_page_destroy(&state->page);
-    state->display_card = NULL;
-    state->value_label = NULL;
-    state->ms_label = NULL;
-    state->hint_label = NULL;
-    state->minute_bar = NULL;
-    state->last_lap_label = NULL;
-    state->lap_summary = NULL;
-    state->btn_primary = NULL;
-    state->btn_lap = NULL;
-    state->btn_reset = NULL;
+    memset(state, 0, sizeof(*state));
 }
 
 static const app_manager_page_ops_t s_clock_stopwatch_ops =

@@ -194,7 +194,8 @@ static const char *_test_row_title(size_t row_index)
     size_t rows = 0U;
     for (size_t index = 0U; index < TEST_OBJECT_CAPACITY; ++index)
     {
-        if (!s_objects[index].live || !s_objects[index].button)
+        if (!s_objects[index].live || !s_objects[index].button ||
+                lv_obj_get_child_count(&s_objects[index]) < 2U)
         {
             continue;
         }
@@ -627,6 +628,7 @@ static void _test_dynamic_registry(void)
     definition->ops->mount(&context);
 
     assert(_test_find_live_label("应用") != NULL);
+    assert(_test_find_button_for_label(LV_SYMBOL_LEFT) != NULL);
     assert(_test_find_live_label("共 6 个") != NULL);
     assert(_test_find_live_label("天气") != NULL);
     assert(_test_find_live_label("当前与预报") != NULL);
@@ -719,8 +721,8 @@ static void _test_partial_row_failure(void)
     memset(s_objects, 0, sizeof(s_objects));
     _test_reset_faults();
     _test_reset_registry();
-    /* Rows are created in order, so fail only the row for "计算器". */
-    s_fail_button_create_at = 1U;
+    /* The Back button and first row precede the Calculator row. */
+    s_fail_button_create_at = 2U;
     s_fail_button_create_count = 1U;
 
     const app_manager_page_definition_t *definition =

@@ -365,7 +365,7 @@ static void _sidebar_rebuild(music_sidebar_state_t *state,
                                shortcuts, APP_IMAGE_MUSIC_DAILY,
                                LV_SYMBOL_IMAGE, "每日推荐",
                                daily != NULL ? daily->title : "暂无推荐",
-                               APP_UI_GAP_TIGHT, 30,
+                               APP_UI_GAP_TIGHT, 28,
                                APP_THEME_FONT_HEAD,
                                daily_ref != NULL ? _sidebar_shortcut_clicked :
                                NULL, daily_ref);
@@ -373,7 +373,7 @@ static void _sidebar_rebuild(music_sidebar_state_t *state,
                                shortcuts, APP_IMAGE_MUSIC_HEART,
                                LV_SYMBOL_AUDIO, "喜欢",
                                liked != NULL ? liked->title : "暂无喜欢的歌曲",
-                               APP_UI_GAP_TIGHT, 30,
+                               APP_UI_GAP_TIGHT, 28,
                                APP_THEME_FONT_HEAD,
                                liked_ref != NULL ? _sidebar_shortcut_clicked :
                                NULL, liked_ref);
@@ -679,6 +679,9 @@ static void _sidebar_mount(const app_manager_page_context_t *context)
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(identity, 10, 0);
     app_ui_make_passive(identity, false);
+    (void)app_ui_icon_button_create(identity, APP_IMAGE_UI_BACK, LV_SYMBOL_LEFT,
+                                    MUSIC_UI_CONTROL_SIZE, APP_UI_BUTTON_SECONDARY,
+                                    _sidebar_close_clicked, state);
     music_ui_cover_create(&state->avatar, identity, LV_SYMBOL_AUDIO,
                           MUSIC_SIDEBAR_AVATAR_SIZE);
     if (state->avatar.frame != NULL)
@@ -699,10 +702,6 @@ static void _sidebar_mount(const app_manager_page_context_t *context)
     lv_obj_set_style_text_color(title, lv_color_hex(APP_UI_COLOR_RAIN), 0);
     state->account_label = music_ui_scroll_label(text, "正在连接…",
         APP_THEME_FONT_SMALL, APP_UI_COLOR_MUTED, LV_PCT(100));
-    (void)music_ui_plain_icon_button(identity, APP_IMAGE_UI_CLOSE,
-                                     LV_SYMBOL_CLOSE, MUSIC_UI_CONTROL_SIZE,
-                                     26, APP_UI_COLOR_MUTED,
-                                     _sidebar_close_clicked, state);
 
     state->scroll = lv_obj_create(state->page.content);
     lv_obj_remove_style_all(state->scroll);

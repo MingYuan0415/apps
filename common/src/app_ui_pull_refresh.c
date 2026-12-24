@@ -6,7 +6,7 @@
 
 #define APP_UI_PULL_HEIGHT   56
 #define APP_UI_PULL_TRIGGER  25
-#define APP_UI_PULL_ANIM_MS  180
+#define APP_UI_PULL_ANIM_MS  140
 #define APP_UI_PULL_TIMEOUT_MS 8000
 
 static void _pull_translate(app_ui_pull_refresh_t *refresh, int32_t value)
@@ -18,15 +18,12 @@ static void _pull_translate(app_ui_pull_refresh_t *refresh, int32_t value)
     refresh->offset = value;
     if (refresh->hint != NULL)
     {
-        if (refresh->header == NULL)
-        {
-            lv_obj_set_style_translate_y(refresh->hint, value - APP_UI_PULL_HEIGHT, 0);
-        }
-        lv_obj_set_hidden(refresh->hint, value <= 0);
-    }
-    if (refresh->header != NULL)
-    {
-        lv_obj_set_style_translate_y(refresh->header, value, 0);
+        /* Center the label between the fixed header and the moving content.
+         * The background stays anchored, including under transparent pages. */
+        const int32_t top = refresh->header != NULL ?
+                            lv_obj_get_y(refresh->header) + lv_obj_get_height(refresh->header) : 0;
+        lv_obj_set_style_translate_y(refresh->hint, top + (value - APP_UI_PULL_HEIGHT) / 2, 0);
+        lv_obj_set_hidden(refresh->hint, value < lv_font_get_line_height(app_ui_font(APP_THEME_FONT_SMALL)));
     }
     if (refresh->content != NULL && refresh->content != refresh->root)
     {
@@ -329,7 +326,6 @@ void app_ui_pull_refresh_detach(app_ui_pull_refresh_t *refresh)
         return;
     }
     app_ui_pull_refresh_pause(refresh);
-    /* The root, hint, header, and content are Page-owned and released with the
-     * Page Screen; only the caller's state is cleared here. */
+    /* The page owns the hint and content widgets. */
     memset(refresh, 0, sizeof(*refresh));
 }

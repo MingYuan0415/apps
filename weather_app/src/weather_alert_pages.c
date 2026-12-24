@@ -3,15 +3,27 @@
 
 #include "weather_app_internal.h"
 #include "weather_alert_text.h"
+#include "apps_weather_alerts.h"
 
 #include <stdio.h>
 #include <string.h>
 
+typedef struct weather_alert_row
+{
+    lv_obj_t *icon;
+    lv_obj_t *subtitle;
+    apps_weather_alert_phase_t phase;
+} weather_alert_row_t;
+
 typedef struct weather_alerts_state
 {
     app_ui_page_t page;
+    weather_sky_t sky;
     lv_obj_t *status_label;
     lv_obj_t *list;
+    weather_alert_row_t rows[WEATHER_SERVICE_MAX_ALERTS];
+    time_t last_time;
+    int64_t next_change;
     const weather_service_snapshot_t *snapshot;
     event_bus_sub_handle_t subscription;
 } weather_alerts_state_t;
@@ -19,6 +31,7 @@ typedef struct weather_alerts_state
 typedef struct weather_alert_detail_state
 {
     app_ui_page_t page;
+    weather_sky_t sky;
     lv_obj_t *status_label;
     lv_obj_t *details;
     lv_obj_t *title_label;
@@ -30,6 +43,7 @@ typedef struct weather_alert_detail_state
     const weather_service_snapshot_t *snapshot;
     event_bus_sub_handle_t subscription;
     uint64_t selected_alert_key;
+    apps_weather_alert_phase_t phase;
 } weather_alert_detail_state_t;
 
 _Static_assert(sizeof(weather_alerts_state_t) <= APP_MANAGER_PAGE_STATE_BYTES,
@@ -162,8 +176,24 @@ static void _weather_alert_open(lv_event_t *event)
     }
 }
 
-static lv_obj_t *_weather_alert_add_action(weather_alerts_state_t *state,
-        uint8_t index)
+static const char *_weather_alert_status(const weather_service_alert_t *alert, apps_weather_alert_phase_t phase)
+{
+    switch (phase)
+    {
+    case APPS_WEATHER_ALERT_ACTIVE:
+        return weather_alert_status_text(alert->status);
+    case APPS_WEATHER_ALERT_UPCOMING:
+        return "未生效";
+    case APPS_WEATHER_ALERT_ENDED:
+        return "已结束";
+    case APPS_WEATHER_ALERT_CANCELLED:
+        return "已解除";
+    default:
+        return "状态未知";
+    }
+}
+
+static void _weather_alert_add_action(weather_alerts_state_t *state, uint8_t index)
 {
     const weather_service_alert_t *alert =
         &state->snapshot->alerts.items[index];
@@ -182,28 +212,83 @@ static lv_obj_t *_weather_alert_add_action(weather_alerts_state_t *state,
     app_ui_make_passive(title, false);
     lv_label_set_text(title, alert->title[0] ? alert->title : "气象预警");
     char period[64];
-    char text[128];
     _weather_alert_format_period(&alert->starts_at, &alert->ends_at, period,
                                  sizeof(period));
-    (void)snprintf(text, sizeof(text), "%s · %s",
-                   weather_alert_severity_text(alert->severity),
-                   weather_alert_status_text(alert->status));
     lv_obj_t *level = weather_ui_container(content, LV_SIZE_CONTENT, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(level, APP_UI_GAP_TIGHT, 0);
     lv_obj_set_flex_align(level, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    weather_ui_symbol(level, LV_SYMBOL_WARNING, WEATHER_COLOR_WARNING);
-    lv_obj_t *subtitle = weather_ui_caption(level, "", WEATHER_COLOR_WARNING);
-    lv_obj_set_width(subtitle, 0);
-    lv_obj_set_flex_grow(subtitle, 1);
-    lv_label_set_text(subtitle, text);
+    weather_alert_row_t *row = &state->rows[index];
+    row->icon = weather_ui_symbol(level, LV_SYMBOL_WARNING, WEATHER_COLOR_WARNING);
+    row->subtitle = weather_ui_caption(level, "", WEATHER_COLOR_MUTED);
+    lv_obj_set_width(row->subtitle, 0);
+    lv_obj_set_flex_grow(row->subtitle, 1);
     lv_obj_t *window = weather_ui_caption(content, "", WEATHER_COLOR_MUTED);
     lv_obj_set_width(window, LV_PCT(100));
     lv_label_set_text(window, period);
     weather_ui_symbol(button, LV_SYMBOL_RIGHT, WEATHER_COLOR_MUTED);
-    return button;
 }
 
-static void _weather_alerts_render(weather_alerts_state_t *state)
+static void _weather_alerts_update_rows(weather_alerts_state_t *state, time_t now, bool rebuild)
+{
+    const weather_service_alerts_t *alerts = &state->snapshot->alerts;
+    apps_weather_alert_phase_t phases[WEATHER_SERVICE_MAX_ALERTS];
+    unsigned active = 0;
+    state->next_change = 0;
+    for (uint8_t i = 0; i < alerts->count; ++i)
+    {
+        const apps_weather_alert_window_t window = apps_weather_alert_window(&alerts->items[i], &alerts->meta, now);
+        phases[i] = window.phase;
+        if (window.phase == APPS_WEATHER_ALERT_ACTIVE)
+        {
+            ++active;
+            if (rebuild)
+            {
+                _weather_alert_add_action(state, i);
+            }
+        }
+        if (window.next_change > now && (!state->next_change || window.next_change < state->next_change))
+        {
+            state->next_change = window.next_change;
+        }
+    }
+    /* Put active rows first on entry. Keep each touch target in place as the clock advances. */
+    for (uint8_t i = 0; i < alerts->count; ++i)
+    {
+        weather_alert_row_t *row = &state->rows[i];
+        if (!rebuild && row->phase == phases[i])
+        {
+            continue;
+        }
+        const bool urgent = phases[i] == APPS_WEATHER_ALERT_ACTIVE;
+        if (rebuild && !urgent)
+        {
+            _weather_alert_add_action(state, i);
+        }
+        row->phase = phases[i];
+        lv_obj_set_hidden(row->icon, !urgent);
+        const weather_service_alert_t *alert = &alerts->items[i];
+        char text[128];
+        snprintf(text, sizeof(text), "%s · %s", weather_alert_severity_text(alert->severity),
+                 _weather_alert_status(alert, row->phase));
+        weather_ui_status(row->subtitle, text, urgent ? APP_UI_STATUS_ERROR : APP_UI_STATUS_NEUTRAL);
+    }
+    char text[96];
+    const char *freshness = alerts->meta.expired ? "，数据已过期" :
+                            alerts->meta.stale ? "，使用缓存数据" : now <= 0 ? "，时间未校准" : "";
+    const char *truncated = alerts->truncated ? "，列表已截断" : "";
+    if (!freshness[0] && active != alerts->count)
+    {
+        snprintf(text, sizeof(text), "生效 %u 条 · 共 %u 条%s", active, (unsigned)alerts->count, truncated);
+    }
+    else
+    {
+        snprintf(text, sizeof(text), "共 %u 条气象预警%s%s", (unsigned)alerts->count, freshness, truncated);
+    }
+    weather_ui_status(state->status_label, text, freshness[0] || alerts->truncated ?
+                      APP_UI_STATUS_WARNING : APP_UI_STATUS_NEUTRAL);
+}
+
+static void _weather_alerts_render(weather_alerts_state_t *state, time_t now)
 {
     lv_obj_clean(state->list);
     if (state->snapshot == NULL || !state->snapshot->alerts.meta.available)
@@ -212,14 +297,14 @@ static void _weather_alerts_render(weather_alerts_state_t *state)
         if (weather_service_get_status(&status) == ESP_OK &&
                 status.state != WEATHER_SERVICE_STATE_READY)
         {
-            app_ui_set_status_text(state->status_label,
-                                   weather_ui_state_short_text(status.state),
-                                   weather_ui_state_color(status.state));
+            weather_ui_status(state->status_label,
+                              weather_ui_state_short_text(status.state),
+                              weather_ui_state_color(status.state));
         }
         else
         {
-            app_ui_set_status_text(state->status_label, "预警数据不可用",
-                                   APP_UI_STATUS_WARNING);
+            weather_ui_status(state->status_label, "预警数据不可用",
+                              APP_UI_STATUS_WARNING);
         }
         return;
     }
@@ -227,47 +312,51 @@ static void _weather_alerts_render(weather_alerts_state_t *state)
     {
         if (state->snapshot->alerts.meta.expired)
         {
-            app_ui_set_status_text(state->status_label,
-                                   "预警数据已过期，当前预警未知",
-                                   APP_UI_STATUS_WARNING);
+            weather_ui_status(state->status_label,
+                              "预警数据已过期，当前预警未知",
+                              APP_UI_STATUS_WARNING);
         }
         else if (state->snapshot->alerts.meta.stale)
         {
-            app_ui_set_status_text(state->status_label,
-                                   "预警数据来自缓存，当前预警未知",
-                                   APP_UI_STATUS_WARNING);
+            weather_ui_status(state->status_label,
+                              "预警数据来自缓存，当前预警未知",
+                              APP_UI_STATUS_WARNING);
         }
         else
         {
-            app_ui_set_status_text(state->status_label, "当前没有生效预警",
-                                   APP_UI_STATUS_SUCCESS);
+            weather_ui_status(state->status_label, "当前没有生效预警",
+                              APP_UI_STATUS_SUCCESS);
         }
         return;
     }
-    char text[80];
-    const char *freshness = state->snapshot->alerts.meta.expired ?
-                            "，数据已过期" :
-                            (state->snapshot->alerts.meta.stale ?
-                             "，使用缓存数据" : "");
-    (void)snprintf(text, sizeof(text), "共 %u 条气象预警%s%s",
-                   (unsigned)state->snapshot->alerts.count,
-                   freshness,
-                   state->snapshot->alerts.truncated ? "，列表已截断" : "");
-    app_ui_set_status_text(state->status_label, text, freshness[0] || state->snapshot->alerts.truncated ?
-                           APP_UI_STATUS_WARNING : APP_UI_STATUS_NEUTRAL);
-    for (uint8_t index = 0U; index < state->snapshot->alerts.count; ++index)
+    _weather_alerts_update_rows(state, now, true);
+}
+
+static void _weather_alerts_update(weather_alerts_state_t *state, bool rebuild)
+{
+    const time_t now = weather_ui_sky_detail(&state->sky, state->snapshot);
+    if (rebuild)
     {
-        (void)_weather_alert_add_action(state, index);
+        _weather_alerts_render(state, now);
     }
+    else if (state->snapshot != NULL && state->snapshot->alerts.meta.available && state->snapshot->alerts.count &&
+             (now < state->last_time || (now > 0 && state->last_time <= 0) ||
+              (state->next_change && now >= state->next_change)))
+    {
+        _weather_alerts_update_rows(state, now, false);
+    }
+    state->last_time = now;
+}
+
+static void _weather_alerts_tick(lv_timer_t *timer)
+{
+    _weather_alerts_update(lv_timer_get_user_data(timer), false);
 }
 
 static void _weather_alerts_refresh(weather_alerts_state_t *state)
 {
-    if (_weather_alerts_sync(&state->snapshot, NULL) || state->snapshot == NULL ||
-            !state->snapshot->alerts.meta.available)
-    {
-        _weather_alerts_render(state);
-    }
+    const bool changed = _weather_alerts_sync(&state->snapshot, NULL);
+    _weather_alerts_update(state, changed || state->snapshot == NULL || !state->snapshot->alerts.meta.available);
 }
 
 static void _weather_alerts_event(event_bus_msg_id_t msg_id, uint32_t sub_type,
@@ -286,6 +375,7 @@ static void _weather_alerts_event(event_bus_msg_id_t msg_id, uint32_t sub_type,
 static void _weather_alerts_build(weather_alerts_state_t *state)
 {
     app_ui_page_create(&state->page, "气象预警", true);
+    weather_ui_sky_create(&state->sky, &state->page, false, _weather_alerts_tick, state);
     lv_obj_set_style_pad_row(state->page.content, APP_UI_GAP_TIGHT, 0);
     state->status_label = weather_ui_text_label(state->page.content,
         APP_THEME_FONT_SMALL);
@@ -312,10 +402,12 @@ static void _weather_alerts_resume(weather_alerts_state_t *state)
         }
     }
     _weather_alerts_refresh(state);
+    weather_ui_clock_set_active(&state->sky, true);
 }
 
 static esp_err_t _weather_alerts_pause(weather_alerts_state_t *state)
 {
+    weather_ui_clock_set_active(&state->sky, false);
     esp_err_t result = weather_ui_unsubscribe(&state->subscription);
     weather_ui_release_snapshot(&state->snapshot);
     return result;
@@ -344,7 +436,7 @@ static void _weather_alerts_unmount(
 {
     weather_alerts_state_t *state = context->state;
     weather_ui_release_snapshot(&state->snapshot);
-    app_ui_page_destroy(&state->page);
+    weather_ui_page_destroy(&state->sky, &state->page);
     state->status_label = NULL;
     state->list = NULL;
 }
@@ -362,7 +454,7 @@ static lv_obj_t *_weather_alert_detail_section(lv_obj_t *parent,
 {
     lv_obj_t *label = weather_ui_text_label(parent, APP_THEME_FONT_SMALL);
     lv_obj_set_width(label, LV_PCT(100));
-    lv_obj_set_style_text_color(label, lv_color_hex(APP_UI_COLOR_FAINT), 0);
+    lv_obj_set_style_text_color(label, lv_color_hex(WEATHER_COLOR_MUTED), 0);
     lv_obj_set_style_pad_top(label, 8, 0);
     lv_obj_set_style_pad_left(label, 4, 0);
     lv_label_set_text(label, title);
@@ -381,28 +473,47 @@ static lv_obj_t *_weather_alert_detail_value(lv_obj_t *parent,
     return label;
 }
 
-static void _weather_alert_detail_render(weather_alert_detail_state_t *state)
+static void _weather_alert_detail_update(weather_alert_detail_state_t *state, bool render)
 {
+    const time_t now = weather_ui_sky_detail(&state->sky, state->snapshot);
     const weather_service_alert_t *alert =
         _weather_alert_find_selected(state->snapshot,
                                      state->selected_alert_key);
-    lv_obj_set_hidden(state->details, alert == NULL);
+    if (render)
+    {
+        lv_obj_set_hidden(state->details, alert == NULL);
+    }
     if (alert == NULL)
     {
+        if (!render)
+        {
+            return;
+        }
         const bool missing = state->snapshot == NULL || !state->snapshot->alerts.meta.available;
-        app_ui_set_status_text(state->status_label, missing ? "暂时无法获取预警" : "该预警已失效或被撤销",
-                               APP_UI_STATUS_WARNING);
+        weather_ui_status(state->status_label, missing ? "暂时无法获取预警" : "该预警已失效或被撤销",
+                          APP_UI_STATUS_WARNING);
         lv_obj_scroll_to_y(state->page.content, 0, LV_ANIM_OFF);
         return;
     }
     const weather_service_dataset_meta_t *meta = &state->snapshot->alerts.meta;
-    char status[96];
+    const apps_weather_alert_window_t window = apps_weather_alert_window(alert, meta, now);
+    if (!render && window.phase == state->phase)
+    {
+        return;
+    }
+    state->phase = window.phase;
+    char status[128];
     snprintf(status, sizeof(status), "%s%s · %s", meta->expired ? "已过期 · " :
              meta->stale ? "缓存 · " : "",
              weather_alert_severity_text(alert->severity),
-             weather_alert_status_text(alert->status));
-    app_ui_set_status_text(state->status_label, status, meta->expired || meta->stale ?
-                           APP_UI_STATUS_WARNING : APP_UI_STATUS_ERROR);
+             _weather_alert_status(alert, state->phase));
+    weather_ui_status(state->status_label, status, meta->expired || meta->stale ?
+                      APP_UI_STATUS_WARNING : state->phase == APPS_WEATHER_ALERT_ACTIVE ?
+                      APP_UI_STATUS_ERROR : APP_UI_STATUS_NEUTRAL);
+    if (!render)
+    {
+        return;
+    }
     lv_label_set_text(state->title_label, alert->title[0] ? alert->title : "气象预警");
     lv_label_set_text(state->type_value,
                       weather_alert_type_text(alert->type_name));
@@ -424,13 +535,16 @@ static void _weather_alert_detail_render(weather_alert_detail_state_t *state)
     lv_obj_set_hidden(state->truncated_label, !alert->content_truncated);
 }
 
+static void _weather_alert_detail_tick(lv_timer_t *timer)
+{
+    _weather_alert_detail_update(lv_timer_get_user_data(timer), false);
+}
+
 static void _weather_alert_detail_refresh(
     weather_alert_detail_state_t *state)
 {
-    if (_weather_alerts_sync(&state->snapshot, &state->selected_alert_key))
-    {
-        _weather_alert_detail_render(state);
-    }
+    const bool changed = _weather_alerts_sync(&state->snapshot, &state->selected_alert_key);
+    _weather_alert_detail_update(state, changed);
 }
 
 static void _weather_alert_detail_event(event_bus_msg_id_t msg_id,
@@ -451,6 +565,7 @@ static void _weather_alert_detail_event(event_bus_msg_id_t msg_id,
 static void _weather_alert_detail_build(weather_alert_detail_state_t *state)
 {
     app_ui_page_create(&state->page, "预警详情", true);
+    weather_ui_sky_create(&state->sky, &state->page, false, _weather_alert_detail_tick, state);
     lv_obj_set_style_pad_row(state->page.content, 4, 0);
     state->status_label = weather_ui_text_label(state->page.content,
         APP_THEME_FONT_SMALL);
@@ -496,11 +611,13 @@ static void _weather_alert_detail_resume(weather_alert_detail_state_t *state)
         }
     }
     _weather_alert_detail_refresh(state);
+    weather_ui_clock_set_active(&state->sky, true);
 }
 
 static esp_err_t _weather_alert_detail_pause(
     weather_alert_detail_state_t *state)
 {
+    weather_ui_clock_set_active(&state->sky, false);
     esp_err_t result = weather_ui_unsubscribe(&state->subscription);
     weather_ui_release_snapshot(&state->snapshot);
     return result;
@@ -551,7 +668,7 @@ static void _weather_alert_detail_unmount(
 {
     weather_alert_detail_state_t *state = context->state;
     weather_ui_release_snapshot(&state->snapshot);
-    app_ui_page_destroy(&state->page);
+    weather_ui_page_destroy(&state->sky, &state->page);
     state->status_label = NULL;
     state->title_label = NULL;
     state->type_value = NULL;
@@ -570,7 +687,7 @@ static void _weather_alert_detail_new_intent(
     if (state->page.root != NULL)
     {
         lv_obj_scroll_to_y(state->page.content, 0, LV_ANIM_OFF);
-        _weather_alert_detail_render(state);
+        _weather_alert_detail_update(state, true);
     }
 }
 

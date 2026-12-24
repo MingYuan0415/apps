@@ -1,10 +1,176 @@
 #include "weather_app_internal.h"
 
-#include "app_weather_ui.h"
-
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+
+#include "weather_background.h"
+#include "time_service.h"
+#include "esp_heap_caps.h"
+
+static void _weather_ui_header(app_ui_page_t *page, bool overview)
+{
+    lv_obj_set_style_bg_opa(page->header, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_text_color(page->title, lv_color_hex(WEATHER_COLOR_TEXT), 0);
+    if (page->subtitle != NULL)
+    {
+        lv_obj_set_style_text_color(page->subtitle, lv_color_hex(WEATHER_COLOR_MUTED), 0);
+    }
+    if (overview)
+    {
+        lv_obj_set_style_text_align(page->title, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_style_text_align(page->subtitle, LV_TEXT_ALIGN_CENTER, 0);
+    }
+    const uint32_t count = lv_obj_get_child_count(page->header);
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        lv_obj_t *button = lv_obj_get_child(page->header, (int32_t)i);
+        if (lv_obj_is_clickable(button))
+        {
+            lv_obj_set_style_bg_color(button, lv_color_hex(WEATHER_COLOR_TEXT), 0);
+            lv_obj_set_style_bg_opa(button, 32, 0);
+            lv_obj_set_style_bg_color(button, lv_color_hex(WEATHER_COLOR_SURFACE), LV_STATE_PRESSED);
+            lv_obj_set_style_bg_opa(button, LV_OPA_60, LV_STATE_PRESSED);
+            app_ui_icon_set_color(lv_obj_get_child(button, 0), WEATHER_COLOR_TEXT);
+        }
+    }
+}
+
+void weather_ui_sky_create(weather_sky_t *sky, app_ui_page_t *page, bool overview,
+                           lv_timer_cb_t tick, void *state)
+{
+    _weather_ui_header(page, overview);
+    lv_obj_set_style_bg_color(page->root, lv_color_hex(WEATHER_COLOR_BACKGROUND), 0);
+    lv_obj_set_style_bg_opa(page->content, LV_OPA_TRANSP, 0);
+    sky->overview = overview;
+    sky->clock = app_ui_timer_create_passive(tick, 1000U, state);
+    sky->pixels = heap_caps_aligned_alloc(LV_DRAW_BUF_ALIGN, WEATHER_SKY_PIXELS * sizeof(uint16_t),
+                                          MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (sky->pixels == NULL)
+    {
+        return;
+    }
+    sky->image = lv_image_create(page->root);
+    if (sky->image == NULL)
+    {
+        heap_caps_free(sky->pixels);
+        sky->pixels = NULL;
+        return;
+    }
+    lv_obj_remove_style_all(sky->image);
+    app_ui_make_passive(sky->image, false);
+    lv_obj_set_ignore_layout(sky->image, true);
+    lv_obj_set_floating(sky->image, true);
+    /* Overscan covers the bilinear filter's partially transparent edge. */
+    lv_obj_set_size(sky->image, LV_PCT(103), LV_PCT(103));
+    lv_obj_center(sky->image);
+    lv_obj_move_to_index(sky->image, 0);
+    lv_image_set_inner_align(sky->image, LV_IMAGE_ALIGN_COVER);
+    lv_image_set_antialias(sky->image, true);
+    lv_obj_set_hidden(sky->image, true);
+}
+
+void weather_ui_sky_update(weather_sky_t *sky, const weather_service_snapshot_t *snapshot,
+                           bool previous_location, int hour)
+{
+    if (sky->image == NULL)
+    {
+        return;
+    }
+    const weather_service_current_t *current = snapshot != NULL && snapshot->current.meta.available ?
+        &snapshot->current : NULL;
+    weather_sky_selection_t next = {0};
+    weather_theme_resolve(current != NULL ? current->condition_code : 0U, current != NULL,
+                          previous_location, current != NULL && (current->meta.stale || current->meta.expired),
+                          hour, hour >= 0, &next);
+    if (sky->source.data != NULL && sky->selection.family == next.family &&
+            sky->selection.phase == next.phase && sky->selection.motif == next.motif &&
+            sky->selection.quality == next.quality)
+    {
+        return;
+    }
+    sky->selection = next;
+    weather_background_paint(&next, sky->overview, sky->pixels);
+    if (sky->source.data == NULL)
+    {
+        sky->source = (lv_image_dsc_t)
+        {
+            .header =
+            {
+                .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565,
+                .w = WEATHER_SKY_WIDTH, .h = WEATHER_SKY_HEIGHT,
+                .stride = WEATHER_SKY_WIDTH * sizeof(uint16_t),
+            },
+            .data_size = WEATHER_SKY_PIXELS * sizeof(uint16_t),
+            .data = (const uint8_t *)sky->pixels,
+        };
+        lv_image_set_src(sky->image, &sky->source);
+        lv_obj_set_hidden(sky->image, false);
+    }
+    lv_obj_invalidate(sky->image);
+}
+
+void weather_ui_clock_set_active(weather_sky_t *sky, bool active)
+{
+    if (sky->clock == NULL)
+    {
+        return;
+    }
+    if (active)
+    {
+        lv_timer_resume(sky->clock);
+    }
+    else
+    {
+        lv_timer_pause(sky->clock);
+    }
+}
+
+time_t weather_ui_sky_detail(weather_sky_t *sky, const weather_service_snapshot_t *snapshot)
+{
+    struct tm local;
+    const int hour = time_service_get_local(&local) == ESP_OK ? local.tm_hour : -1;
+    weather_ui_sky_update(sky, snapshot, false, hour);
+    const time_t now = hour >= 0 ? mktime(&local) : 0;
+    return now > 0 ? now : 0;
+}
+
+void weather_ui_page_destroy(weather_sky_t *sky, app_ui_page_t *page)
+{
+    if (sky->clock != NULL)
+    {
+        lv_timer_delete(sky->clock);
+    }
+    app_ui_page_destroy(page);
+    heap_caps_free(sky->pixels);
+    *sky = (weather_sky_t)
+    {
+        0
+    };
+}
+
+void weather_ui_status(lv_obj_t *label, const char *text, app_ui_status_t status)
+{
+    uint32_t color = WEATHER_COLOR_MUTED;
+    if (status == APP_UI_STATUS_ERROR)
+    {
+        color = WEATHER_COLOR_WARNING;
+    }
+    else if (status == APP_UI_STATUS_WARNING)
+    {
+        color = WEATHER_COLOR_SUN;
+    }
+    else if (status == APP_UI_STATUS_ACCENT)
+    {
+        color = WEATHER_COLOR_RAIN;
+    }
+    else if (status == APP_UI_STATUS_SUCCESS)
+    {
+        color = WEATHER_COLOR_SUCCESS;
+    }
+    lv_obj_set_style_text_color(label, lv_color_hex(color), 0);
+    app_ui_label_set_text_if(label, text);
+}
 
 lv_obj_t *weather_ui_action(lv_obj_t *parent, int flow, lv_event_cb_t callback, void *data)
 {
@@ -17,7 +183,8 @@ lv_obj_t *weather_ui_action(lv_obj_t *parent, int flow, lv_event_cb_t callback, 
     lv_obj_set_style_pad_hor(button, APP_UI_GAP, 0);
     lv_obj_set_style_pad_gap(button, APP_UI_GAP_TIGHT, 0);
     lv_obj_set_style_radius(button, APP_UI_RADIUS_CARD, 0);
-    lv_obj_set_style_bg_opa(button, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_opa(button, WEATHER_PANEL_OPA, 0);
+    lv_obj_set_style_bg_opa(button, LV_OPA_COVER, LV_STATE_PRESSED);
     lv_obj_set_style_bg_color(button, lv_color_hex(WEATHER_COLOR_SURFACE), 0);
     lv_obj_set_style_bg_color(button, lv_color_hex(WEATHER_COLOR_SURFACE_HI), LV_STATE_PRESSED);
     lv_obj_set_flex_flow(button, flow);
@@ -85,7 +252,7 @@ lv_obj_t *weather_ui_surface(lv_obj_t *parent, int32_t height)
     lv_obj_set_width(surface, LV_PCT(100));
     lv_obj_set_height(surface, height);
     lv_obj_set_style_bg_color(surface, lv_color_hex(WEATHER_COLOR_SURFACE), 0);
-    lv_obj_set_style_bg_opa(surface, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_opa(surface, WEATHER_PANEL_OPA, 0);
     lv_obj_set_style_radius(surface, APP_UI_RADIUS_CARD, 0);
     lv_obj_set_style_pad_all(surface, 12, 0);
     app_ui_make_passive(surface, false);
@@ -104,12 +271,42 @@ lv_obj_t *weather_ui_container(lv_obj_t *parent, int32_t height,
     return container;
 }
 
+bool weather_ui_set_icon(lv_obj_t *image, uint16_t code)
+{
+    if (!app_weather_ui_set_image(image, code, true))
+    {
+        return false;
+    }
+    uint32_t color = WEATHER_COLOR_TEXT;
+    switch (app_weather_ui_image_id(code, true))
+    {
+    case APP_IMAGE_WEATHER_CLEAR_DAY_SMALL:
+    case APP_IMAGE_WEATHER_PARTLY_DAY_SMALL:
+    case APP_IMAGE_WEATHER_HOT_SMALL:
+    case APP_IMAGE_WEATHER_THUNDER_SMALL:
+        color = WEATHER_COLOR_SUN;
+        break;
+    case APP_IMAGE_WEATHER_RAIN_SMALL:
+    case APP_IMAGE_WEATHER_HEAVY_RAIN_SMALL:
+    case APP_IMAGE_WEATHER_DRIZZLE_SMALL:
+    case APP_IMAGE_WEATHER_FREEZING_RAIN_SMALL:
+    case APP_IMAGE_WEATHER_SLEET_SMALL:
+    case APP_IMAGE_WEATHER_HAIL_SMALL:
+        color = WEATHER_COLOR_RAIN;
+        break;
+    default:
+        break;
+    }
+    app_ui_icon_set_color(image, color);
+    return true;
+}
+
 lv_obj_t *weather_ui_small_icon(lv_obj_t *parent, uint16_t code)
 {
     lv_obj_t *image = lv_image_create(parent);
     app_ui_make_passive(image, false);
     lv_obj_set_size(image, 40, 40);
-    if (app_weather_ui_set_image(image, code, true))
+    if (weather_ui_set_icon(image, code))
     {
         return image;
     }

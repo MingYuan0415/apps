@@ -82,6 +82,16 @@ void clock_ui_ring_update(lv_obj_t *ring, bool active, uint32_t remaining_ms,
  */
 void clock_ui_pulse(lv_obj_t *object);
 
+/** @brief Create the centered primary button for one timer. */
+lv_obj_t *clock_ui_primary_create(lv_obj_t *parent, lv_event_cb_t click, void *state);
+
+/** @brief Update the controls once when the timer changes phase. */
+void clock_ui_controls_set(lv_obj_t *primary, lv_obj_t *options, timer_service_state_t view);
+
+/** @brief Append a time choice and indicate selection by a check and contrast. */
+lv_obj_t *clock_ui_choice(lv_obj_t *sheet, const char *text, size_t index,
+                          bool selected, lv_event_cb_t callback, void *state);
+
 /**
  * @brief Create a tonal clock card with the shared radius and inset.
  * @param parent is the page content.

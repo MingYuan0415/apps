@@ -243,11 +243,11 @@ static void _flybirds_build_ready(flybirds_page_state_t *state)
         lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
         lv_obj_set_pos(dot, left - 2, center - arc[index]);
     }
-    lv_obj_t *row = app_ui_button_row_create(state->ready, APP_UI_CHIP_HEIGHT);
-    lv_obj_set_width(row, APP_UI_BUTTON_HEIGHT * 2);
+    lv_obj_t *row = app_ui_button_row_create(state->ready, APP_UI_BUTTON_HEIGHT);
+    lv_obj_set_width(row, APP_UI_BUTTON_HEIGHT);
     lv_obj_align(row, LV_ALIGN_CENTER, 0, center / 3);
-    lv_obj_t *launch = app_ui_button_create(row, "起飞", _flybirds_launch_clicked, state);
-    app_ui_button_set_kind(launch, APP_UI_BUTTON_PRIMARY);
+    (void)app_ui_icon_button_create(row, APP_IMAGE_UI_PLAY, LV_SYMBOL_PLAY, APP_UI_BUTTON_HEIGHT,
+                                    APP_UI_BUTTON_PRIMARY, _flybirds_launch_clicked, state);
 }
 
 static void _flybirds_set_value(lv_obj_t *label, const char *prefix, uint16_t score)
@@ -446,10 +446,13 @@ static void _flybirds_options_clicked(lv_event_t *event)
     _flybirds_sound_switch(group, "背景音乐", &s_preferences.music);
     _flybirds_sound_switch(group, "音效", &s_preferences.sfx);
     lv_obj_t *row = app_ui_button_row_create(panel, APP_UI_BUTTON_HEIGHT);
-    (void)app_ui_button_create(row, "返回主页", _flybirds_home_clicked, state);
-    lv_obj_t *resume = app_ui_button_create(row, playing ? "继续" : "完成",
-                                            _flybirds_resume_clicked, state);
-    app_ui_button_set_kind(resume, APP_UI_BUTTON_PRIMARY);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(row, APP_UI_BUTTON_HEIGHT, 0);
+    (void)app_ui_icon_button_create(row, APP_IMAGE_UI_HOME, LV_SYMBOL_HOME, APP_UI_BUTTON_HEIGHT,
+                                    APP_UI_BUTTON_SECONDARY, _flybirds_home_clicked, state);
+    (void)app_ui_icon_button_create(row, playing ? APP_IMAGE_UI_PLAY : APP_IMAGE_UI_CHECK,
+                                    playing ? LV_SYMBOL_PLAY : LV_SYMBOL_OK, APP_UI_BUTTON_HEIGHT,
+                                    APP_UI_BUTTON_PRIMARY, _flybirds_resume_clicked, state);
 }
 
 static void _flybirds_build_header(flybirds_page_state_t *state)
@@ -457,7 +460,7 @@ static void _flybirds_build_header(flybirds_page_state_t *state)
     app_ui_page_t *page = &state->page;
     state->sound_button = app_ui_page_set_action(page, APP_IMAGE_UI_VOLUME, LV_SYMBOL_VOLUME_MAX,
         _flybirds_options_clicked, state);
-    state->pause_button = app_ui_page_set_action(page, 0U, LV_SYMBOL_PAUSE,
+    state->pause_button = app_ui_page_set_action(page, APP_IMAGE_UI_PAUSE, LV_SYMBOL_PAUSE,
         _flybirds_options_clicked, state);
     lv_obj_set_hidden(state->pause_button, true);
     lv_label_set_long_mode(page->title, LV_LABEL_LONG_WRAP);
@@ -494,9 +497,12 @@ static void _flybirds_build_result(flybirds_page_state_t *state)
     state->over_score = _flybirds_label(card, "0", APP_THEME_FONT_HUGE, APP_UI_COLOR_TEXT);
     state->over_best = _flybirds_label(card, "", APP_THEME_FONT_SMALL, APP_UI_COLOR_MUTED);
     lv_obj_t *row = app_ui_button_row_create(card, APP_UI_BUTTON_HEIGHT);
-    (void)app_ui_button_create(row, "返回主页", _flybirds_home_clicked, state);
-    lv_obj_t *again = app_ui_button_create(row, "再来一局", _flybirds_launch_clicked, state);
-    app_ui_button_set_kind(again, APP_UI_BUTTON_PRIMARY);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(row, APP_UI_BUTTON_HEIGHT, 0);
+    (void)app_ui_icon_button_create(row, APP_IMAGE_UI_HOME, LV_SYMBOL_HOME, APP_UI_BUTTON_HEIGHT,
+                                    APP_UI_BUTTON_SECONDARY, _flybirds_home_clicked, state);
+    (void)app_ui_icon_button_create(row, APP_IMAGE_UI_REFRESH, LV_SYMBOL_REFRESH, APP_UI_BUTTON_HEIGHT,
+                                    APP_UI_BUTTON_PRIMARY, _flybirds_launch_clicked, state);
     lv_obj_set_hidden(card, true);
 }
 
@@ -519,7 +525,7 @@ static void _flybirds_start(const app_manager_page_context_t *context)
 static void _flybirds_mount(const app_manager_page_context_t *context)
 {
     flybirds_page_state_t *state = context->state;
-    app_ui_page_create(&state->page, "飞鸟", false);
+    app_ui_page_create(&state->page, "飞鸟", true);
     _flybirds_build_header(state);
     lv_obj_t *content = state->page.content;
     lv_obj_set_style_pad_all(content, 0, 0);

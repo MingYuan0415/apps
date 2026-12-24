@@ -714,6 +714,13 @@ const char *lv_label_get_text(const lv_obj_t *label)
     return label->text;
 }
 
+void lv_obj_set_style_opa(lv_obj_t *object, int value, int selector)
+{
+    (void)object;
+    (void)value;
+    (void)selector;
+}
+
 void lv_obj_set_style_text_font(lv_obj_t *object, const lv_font_t *font,
                                 int selector)
 {
@@ -1190,7 +1197,7 @@ static void _test_detail_reads_and_deletes(void)
     assert(_test_has_live_label_containing("相册/照片一.jpg"));
 
     /* Delete is confirmed through a sheet, then the service is asked. */
-    lv_obj_t *delete_button = _test_find_button_for_label("删除");
+    lv_obj_t *delete_button = _test_find_button_for_label(LV_SYMBOL_TRASH);
     assert(delete_button != NULL);
     _test_click(delete_button);
     assert(_test_has_live_label_containing("删除文件"));
@@ -1327,7 +1334,7 @@ static void _test_rows_ignore_pending_refresh(void)
     lv_obj_t *old_row = _test_find_button_for_label("stable.txt");
     assert(old_row != NULL);
     _fake_auto_complete = false;
-    _test_click_label("刷新");
+    _test_click_label(LV_SYMBOL_REFRESH);
     _test_click(old_row);
     assert(s_nav.calls == 0U);
     files_browse_page_definition.ops->unmount(&context);
@@ -1378,7 +1385,7 @@ static void _test_busy_delete_is_not_nonempty(void)
     files_detail_page_definition.ops->resume(&context);
     _test_step_timers();
     s_delete_reason = FILE_SERVICE_ERROR_BUSY;
-    _test_click_label("删除");
+    _test_click_label(LV_SYMBOL_TRASH);
     _test_click_label("删除");
     _test_step_timers();
     assert(_test_has_live_label_containing("正在使用"));
@@ -1533,7 +1540,7 @@ static void _test_recorder_root_reports_failure(void)
     assert(_test_has_live_label_containing("上限 30:00"));
     assert(_test_has_live_label_containing("就绪"));
     s_recorder_start_error = ESP_ERR_NO_MEM;
-    _test_click_label("开始");
+    _test_click_label(LV_SYMBOL_AUDIO);
     assert(s_recorder_starts == 1U);
     assert(_test_has_live_label_containing(recorder_ui_error_text(ESP_ERR_NO_MEM)));
     assert(!_test_has_live_label_containing("就绪"));
@@ -1578,16 +1585,19 @@ static void _test_recorder_root_pause_and_receipt(void)
     assert(_test_has_live_label_containing("剩余 29:53"));
     assert(_test_live_objects() == baseline);
 
-    _test_click_label("暂停");
+    assert(_test_find_live_label(LV_SYMBOL_PAUSE) == NULL);
+    _test_click_label(LV_SYMBOL_LIST);
+    _test_click_label(LV_SYMBOL_PAUSE);
     assert(s_recorder_pauses == 1U);
     s_recorder_snapshot.state = RECORDER_SERVICE_PAUSED;
     ++s_recorder_snapshot.generation;
     _test_step_timers();
     assert(_test_has_live_label_containing("已暂停"));
-    assert(_test_find_live_label("继续") != NULL);
+    assert(_test_find_live_label("停止并保存") != NULL);
     assert(_test_live_objects() == baseline);
 
-    _test_click_label("继续");
+    _test_click_label(LV_SYMBOL_LIST);
+    _test_click_label(LV_SYMBOL_PLAY);
     assert(s_recorder_resumes == 1U);
     /* Stopping reports what was kept: the receipt names the saved length. */
     s_recorder_snapshot.state = RECORDER_SERVICE_IDLE;
@@ -1607,12 +1617,12 @@ static void _test_recorder_root_circle_stops(void)
     const app_manager_page_context_t context = _context(&state);
     recorder_root_page_definition.ops->mount(&context);
     recorder_root_page_definition.ops->resume(&context);
-    assert(_test_find_live_label("开始") != NULL);
+    assert(_test_find_live_label(LV_SYMBOL_AUDIO) != NULL);
     s_recorder_snapshot.state = RECORDER_SERVICE_RECORDING;
     ++s_recorder_snapshot.generation;
     _test_step_timers();
-    assert(_test_find_live_label("停止") != NULL);
-    _test_click_label("停止");
+    assert(_test_find_live_label(LV_SYMBOL_STOP) != NULL);
+    _test_click_label(LV_SYMBOL_STOP);
     assert(s_recorder_stops == 1U);
     assert(s_recorder_pauses == 0U);
     recorder_root_page_definition.ops->unmount(&context);
@@ -1708,7 +1718,7 @@ static void _test_recorder_detail_plays_and_stops(void)
     assert(recorder_app_copy_selection(&selected) == ESP_OK);
     assert(strcmp(selected.target.name, s_recorder_row.target.name) == 0);
 
-    _test_click_label("播放");
+    _test_click_label(LV_SYMBOL_PLAY);
     assert(s_recorder_plays == 1U);
     s_recorder_snapshot.state = RECORDER_SERVICE_PLAYING;
     s_recorder_snapshot.playback_duration_ms = 2000U;
@@ -1721,7 +1731,7 @@ static void _test_recorder_detail_plays_and_stops(void)
     assert(_test_has_live_label_containing("播放中"));
     assert(_test_has_live_label_containing("0:00 / 0:02") ||
            _test_has_live_label_containing("0:01 / 0:02"));
-    _test_click_label("停止");
+    _test_click_label(LV_SYMBOL_STOP);
     assert(s_recorder_stops == 1U);
     recorder_detail_page_definition.ops->unmount(&context);
     assert(recorder_detail_page_definition.ops->stop(&context) == ESP_OK);
@@ -1741,7 +1751,7 @@ static void _test_recorder_detail_survives_screen_cycle(void)
     recorder_detail_page_definition.ops->mount(&context);
     recorder_detail_page_definition.ops->resume(&context);
     _test_step_timers();
-    _test_click_label("播放");
+    _test_click_label(LV_SYMBOL_PLAY);
     assert(s_recorder_plays == 1U);
     s_recorder_snapshot.state = RECORDER_SERVICE_PLAYING;
     s_recorder_snapshot.playback_duration_ms = 2000U;
@@ -1765,9 +1775,9 @@ static void _test_recorder_detail_survives_screen_cycle(void)
     assert(!_test_has_live_label_containing("无法打开该录音"));
     assert(_test_has_live_label_containing(_recorder_time_text()));
     assert(_test_has_live_label_containing("播放中"));
-    assert(_test_find_live_label("停止") != NULL);
-    assert(_test_find_live_label("删除") != NULL);
-    _test_click_label("停止");
+    assert(_test_find_live_label(LV_SYMBOL_STOP) != NULL);
+    assert(_test_find_live_label(LV_SYMBOL_TRASH) != NULL);
+    _test_click_label(LV_SYMBOL_STOP);
     assert(s_recorder_stops == 1U);
 
     /* The retained selection belongs to the App, not to the Page instance. */
@@ -1788,7 +1798,7 @@ static void _test_recorder_detail_delete_returns(void)
         recorder_detail_page_definition.ops->mount(&context);
         recorder_detail_page_definition.ops->resume(&context);
         _test_step_timers();
-        _test_click_label("删除");
+        _test_click_label(LV_SYMBOL_TRASH);
         assert(_test_has_live_label_containing("删除录音"));
         _test_click_label("删除");
         assert(s_recorder_deletes == 1U);
@@ -1828,7 +1838,7 @@ static void _test_recorder_detail_stop_then_delete(void)
     recorder_detail_page_definition.ops->mount(&context);
     recorder_detail_page_definition.ops->resume(&context);
     _test_step_timers();
-    _test_click_label("删除");
+    _test_click_label(LV_SYMBOL_TRASH);
     _test_click_label("删除");
     assert(s_recorder_stops == 1U && s_recorder_deletes == 0U);
     s_recorder_snapshot.state = RECORDER_SERVICE_IDLE;
@@ -1863,8 +1873,8 @@ static void _test_recorder_detail_blocks_stale_target(void)
     _test_step_timers();
     assert(_test_has_live_label_containing("内容已变化"));
     /* Stale controls are hidden rather than left as silent no-ops. */
-    assert(_test_find_live_label("播放") == NULL);
-    assert(_test_find_live_label("删除") == NULL);
+    assert(_test_find_live_label(LV_SYMBOL_PLAY) == NULL);
+    assert(_test_find_live_label(LV_SYMBOL_TRASH) == NULL);
     assert(s_recorder_plays == 0U);
     assert(s_recorder_deletes == 0U);
     recorder_detail_page_definition.ops->unmount(&context);
@@ -1880,7 +1890,7 @@ static void _test_recorder_detail_requires_selection(void)
     recorder_detail_page_definition.ops->resume(&context);
     _test_step_timers();
     assert(_test_has_live_label_containing("不可用"));
-    _test_click_label("播放");
+    _test_click_label(LV_SYMBOL_PLAY);
     assert(s_recorder_plays == 0U);
     assert(s_recorder_deletes == 0U);
     recorder_detail_page_definition.ops->unmount(&context);
@@ -1924,11 +1934,14 @@ static void _test_recorder_long_press_enters_selection(void)
     recorder_service_file_t selected = {0};
     assert(recorder_app_copy_selection(&selected) == ESP_ERR_NOT_FOUND);
     assert(_test_find_live_label("全选") != NULL);
-    assert(_test_find_live_label("取消") != NULL);
+    assert(_test_find_live_label(LV_SYMBOL_CLOSE) != NULL);
     assert(_test_find_live_label("删除 1") != NULL);
     _test_step_timers();
     assert(_test_has_live_label_containing("已选 1 个"));
-    assert(_test_live_objects() == rows);
+    /* The row survives and only the two unselected chevrons disappear. */
+    assert(_test_find_button_for_label(_recorder_time_text()) == row);
+    assert(_test_find_live_label(LV_SYMBOL_OK) != NULL);
+    assert(_test_live_objects() == rows - 2U);
     recorder_files_page_definition.ops->unmount(&context);
 }
 
@@ -1998,7 +2011,7 @@ static void _test_recorder_selection_cancel(void)
     recorder_files_page_definition.ops->resume(&context);
     _test_step_timers();
     _test_long_press(_test_find_button_for_label(_recorder_time_text()));
-    _test_click_label("取消");
+    _test_click_label(LV_SYMBOL_CLOSE);
     assert(_test_find_live_label("全选") == NULL);
     assert(s_recorder_deletes == 0U);
     recorder_files_page_definition.ops->unmount(&context);
@@ -2231,7 +2244,7 @@ static void _test_recorder_root_error_is_retryable(void)
     ++s_recorder_snapshot.generation;
     _test_step_timers();
     assert(_test_has_live_label_containing(recorder_ui_error_text(ESP_FAIL)));
-    lv_obj_t *circle = _test_find_button_for_label("开始");
+    lv_obj_t *circle = _test_find_button_for_label(LV_SYMBOL_AUDIO);
     assert(circle != NULL);
     assert(!lv_obj_has_state(circle, LV_STATE_DISABLED));
     _test_click(circle);

@@ -28,12 +28,6 @@ static uint8_t s_session_cleanup_target;
 static uint32_t s_session_cleanup_retry_ms;
 static lv_timer_t *s_session_cleanup_timer;
 
-static void _music_ui_back_clicked(lv_event_t *event)
-{
-    (void)event;
-    app_ui_request_back();
-}
-
 static esp_err_t _music_ui_remove_page(
     const char *page_id,
     app_manager_nav_completion_cb_t completion, void *context);
@@ -57,31 +51,7 @@ lv_obj_t *music_ui_image(lv_obj_t *parent, uint32_t image_id,
     {
         return NULL;
     }
-    (void)image_id;
-    if (size <= 0)
-    {
-        size = 28;
-    }
-#ifndef HOST_TEST
-    const lv_image_dsc_t *descriptor = NULL;
-    if (image_id != 0U &&
-            app_manager_get_image(image_id, &descriptor) == ESP_OK &&
-            descriptor != NULL && descriptor->header.w > 0U)
-    {
-        lv_obj_t *image = lv_image_create(parent);
-        if (image == NULL)
-        {
-            return NULL;
-        }
-        lv_obj_set_size(image, size, size);
-        lv_image_set_src(image, descriptor);
-        lv_image_set_scale(image, (uint32_t)size * 256U /
-                           descriptor->header.w);
-        app_ui_make_passive(image, false);
-        return image;
-    }
-#endif
-    return app_ui_image(parent, 0U, fallback_symbol, size);
+    return app_ui_image(parent, image_id, fallback_symbol, size);
 }
 
 void music_ui_flat_button_reset(lv_obj_t *button, int32_t radius)
@@ -101,44 +71,40 @@ void music_ui_flat_button_reset(lv_obj_t *button, int32_t radius)
     lv_obj_set_style_pad_all(button, 0, 0);
 }
 
-lv_obj_t *music_ui_plain_text_button(lv_obj_t *parent, const char *text,
-                                     int32_t size, app_theme_font_id_t font,
-                                     uint32_t color, lv_event_cb_t callback,
-                                     void *user_data)
+void music_ui_pager_create(music_ui_pager_t *pager, lv_obj_t *parent,
+                           lv_event_cb_t previous, lv_event_cb_t next, void *user_data)
 {
-    if (parent == NULL)
+    pager->row = lv_obj_create(parent);
+    lv_obj_remove_style_all(pager->row);
+    lv_obj_set_size(pager->row, LV_PCT(100), MUSIC_UI_CONTROL_SIZE + 2 * APP_UI_GAP_TIGHT);
+    app_ui_make_passive(pager->row, false);
+    lv_obj_set_hidden(pager->row, true);
+    pager->previous = app_ui_icon_button_create(pager->row, APP_IMAGE_UI_CHEVRON_LEFT,
+        LV_SYMBOL_LEFT, MUSIC_UI_CONTROL_SIZE, APP_UI_BUTTON_SECONDARY, previous, user_data);
+    lv_obj_align(pager->previous, LV_ALIGN_LEFT_MID, APP_UI_PAGE_MARGIN, 0);
+    pager->position = music_ui_row_label(pager->row, "", APP_THEME_FONT_SMALL,
+                                         APP_UI_COLOR_MUTED, LV_SIZE_CONTENT);
+    lv_obj_center(pager->position);
+    pager->next = app_ui_icon_button_create(pager->row, APP_IMAGE_UI_CHEVRON_RIGHT,
+                                            LV_SYMBOL_RIGHT, MUSIC_UI_CONTROL_SIZE, APP_UI_BUTTON_SECONDARY, next, user_data);
+    lv_obj_align(pager->next, LV_ALIGN_RIGHT_MID, -APP_UI_PAGE_MARGIN, 0);
+}
+
+void music_ui_pager_update(music_ui_pager_t *pager, uint16_t page, uint16_t count)
+{
+    lv_obj_set_hidden(pager->row, count < 2U);
+    if (count > 1U)
     {
-        return NULL;
+        lv_obj_set_hidden(pager->previous, page == 0U);
+        lv_obj_set_hidden(pager->next, page + 1U >= count);
+        lv_label_set_text_fmt(pager->position, "第 %u / %u 页", (unsigned)page + 1U, (unsigned)count);
     }
-    lv_obj_t *button = lv_button_create(parent);
-    if (button == NULL)
-    {
-        return NULL;
-    }
-    const int32_t target = size > 0 ? size : MUSIC_UI_CONTROL_SIZE;
-    app_ui_click_only(button);
-    lv_obj_set_size(button, target, target);
-    music_ui_flat_button_reset(button, LV_RADIUS_CIRCLE);
-    lv_obj_set_style_bg_color(button, lv_color_hex(APP_UI_COLOR_SURFACE_HI),
-                              LV_STATE_PRESSED);
-    lv_obj_set_style_bg_opa(button, LV_OPA_COVER, LV_STATE_PRESSED);
-    lv_obj_set_style_opa(button, LV_OPA_40, LV_STATE_DISABLED);
-    lv_obj_t *label = lv_label_create(button);
-    if (label != NULL)
-    {
-        lv_obj_set_width(label, LV_PCT(100));
-        lv_obj_set_style_text_font(label, app_ui_font(font), 0);
-        lv_obj_set_style_text_color(label, lv_color_hex(color), 0);
-        lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
-        lv_label_set_text(label, text != NULL ? text : "");
-        app_ui_make_passive(label, false);
-        lv_obj_center(label);
-    }
-    if (callback != NULL)
-    {
-        lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, user_data);
-    }
-    return button;
+}
+
+lv_obj_t *music_ui_retry_button(lv_obj_t *parent, lv_event_cb_t callback, void *user_data)
+{
+    return app_ui_icon_button_create(parent, APP_IMAGE_UI_REFRESH, LV_SYMBOL_REFRESH,
+                                     APP_UI_BUTTON_HEIGHT, APP_UI_BUTTON_SECONDARY, callback, user_data);
 }
 
 lv_obj_t *music_ui_icon_button(lv_obj_t *parent, uint32_t image_id,
@@ -357,28 +323,6 @@ void music_ui_set_button_enabled(lv_obj_t *button, bool enabled)
     {
         lv_obj_add_state(button, LV_STATE_DISABLED);
     }
-}
-
-lv_obj_t *music_ui_add_header_back(app_ui_page_t *page)
-{
-    if (page == NULL || page->header == NULL)
-    {
-        return NULL;
-    }
-    lv_obj_t *button = music_ui_plain_icon_button(
-                           page->header, APP_IMAGE_MUSIC_BACK,
-                           LV_SYMBOL_LEFT, MUSIC_UI_CONTROL_SIZE, 32,
-                           APP_UI_COLOR_RAIN, _music_ui_back_clicked, NULL);
-    if (button != NULL)
-    {
-        lv_obj_move_to_index(button, 0);
-    }
-    if (page->title != NULL)
-    {
-        lv_obj_set_style_text_color(page->title,
-                                    lv_color_hex(APP_UI_COLOR_RAIN), 0);
-    }
-    return button;
 }
 
 lv_obj_t *music_ui_add_nav_row(lv_obj_t *parent, uint32_t image_id,
@@ -1119,19 +1063,4 @@ esp_err_t music_ui_play_playlist(const music_playlist_ref_t *ref,
         return result;
     }
     return music_ui_back_to_player();
-}
-
-uint32_t music_ui_mode_icon(music_play_mode_t mode)
-{
-    switch (mode)
-    {
-    case MUSIC_PLAY_MODE_REPEAT_ALL:
-        return APP_IMAGE_UI_LOOP;
-    case MUSIC_PLAY_MODE_REPEAT_ONE:
-        return APP_IMAGE_MUSIC_REPEAT_ONE;
-    case MUSIC_PLAY_MODE_SHUFFLE:
-        return APP_IMAGE_MUSIC_SHUFFLE;
-    default:
-        return APP_IMAGE_MUSIC_SEQUENTIAL;
-    }
 }

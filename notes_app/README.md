@@ -7,25 +7,23 @@ order `16`. It ships in `s3_reference` and `p4_reference`; `minimal` omits it.
 
 ## Pages and Data
 
-- `root` offers “写笔记” and “加待办” below the scrolling list when space is
-  available. Tap a filter or swipe left or right across the list to switch
-  views. Each view remembers its scroll position. “待办” shows only unfinished tasks. “全部” shows pinned records
-  in a separate group, followed by non-pinned incomplete
-  to-dos, plain notes, and completed to-dos; within each group newer IDs come
-  first. Rows toggle completion, open the record editor, or open the
-  per-record action sheet (pin, convert between note and to-do, delete) with
-  the record's first line as context. Delete confirmation also shows that
-  preview. Completed to-dos are cleared from a secondary action after the list
-  rows, after confirmation; clearing continues after one item fails and
-  reports both removed and failed counts. Loading shows a loading state
-  instead of an empty list; load failure (including storage IO errors) offers
-  retry. A corrupt-file warning banner states that the original files are
-  preserved. The empty state offers a direct create action.
+- `root` uses a plus icon for “写笔记” and “加待办” when space is available.
+  Tap a filter or swipe across the list to switch views. Each view remembers
+  its scroll position. “待办” shows unfinished tasks. “全部” starts with
+  pinned records, followed by unpinned unfinished tasks, notes and completed
+  tasks. Each group sorts newer IDs first.
+  Tap a row to open its editor. The first line is the title. Task status
+  and any preview text share the second line. The ellipsis opens completion,
+  pinning, type conversion and deletion actions. Delete confirmation includes
+  a preview. The cleanup action below the list confirms before removing
+  completed tasks and reports both removed and failed counts. Loading,
+  empty, corrupt and failed reads have distinct states. The banner for
+  corrupt files explains that the originals are preserved.
 - `editor`: one multiline UTF-8 text area with the shared Chinese T9 input
   method. New drafts open with the keyboard ready. Existing records open at
-  the start of the text. Tap the text to edit in place or “编辑” to append.
+  the start of the text. Tap the text to edit in place or the pencil icon to append.
   A swipe back or a scroll while reading leaves the keyboard closed.
-  Tap “收起” to hide the keyboard. Hiding it or leaving commits the first
+  Tap the check mark to hide the keyboard. Hiding it or leaving commits the first
   pending candidate; no separate save action is needed. The IME bottom-right key is a labeled “换行” key (↵ on the
   English keyboards) that commits the pending composition and inserts a newline
   without hiding the keyboard; when the text holds 2048 UTF-8 bytes or the

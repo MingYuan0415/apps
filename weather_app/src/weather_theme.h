@@ -8,12 +8,20 @@
 extern "C" {
 #endif
 
-#define WEATHER_SKY_MOTIF_SHADE        104U
-#define WEATHER_SKY_CELESTIAL_SHADE    152U
-#define WEATHER_SKY_CARD_OPA            196
-#define WEATHER_SKY_SUMMARY_PRESSED_OPA 224
-#define WEATHER_SKY_HORIZON_OPA          42
-#define WEATHER_SKY_HORIZON_TINT         64U
+/* Weather uses cool light ink and translucent panels over its own sky. */
+#define WEATHER_PANEL_OPA           180U
+#define WEATHER_COLOR_BACKGROUND    0x102441U
+#define WEATHER_COLOR_SURFACE       0x081F40U
+#define WEATHER_COLOR_SURFACE_HI    0x345582U
+#define WEATHER_COLOR_TEXT          0xFFFFFFU
+#define WEATHER_COLOR_MUTED         0xCFE3FAU
+#define WEATHER_COLOR_SUN           0xFFDC85U
+#define WEATHER_COLOR_RAIN          0xAEE5FFU
+#define WEATHER_COLOR_WARNING       0xFFDBA8U
+#define WEATHER_COLOR_SUCCESS       0xB3EEDBU
+#define WEATHER_COLOR_ALERT         0x222B48U
+#define WEATHER_COLOR_DIVIDER       0x55799EU
+#define WEATHER_COLOR_TRACK         0x476689U
 
 typedef enum
 {
@@ -64,22 +72,7 @@ typedef enum
     WEATHER_SKY_QUALITY_UNAVAILABLE
 } weather_sky_quality_t;
 
-/** @brief App-local sky, motif, and surface colors for one weather state. */
-typedef struct
-{
-    uint32_t sky_top;
-    uint32_t sky_mid;
-    uint32_t sky_low;
-    uint32_t celestial;
-    uint32_t motif;
-    uint32_t motif_hi;
-    uint32_t scrim;
-    uint32_t panel_pressed;
-    uint32_t hero_ink;
-    uint32_t sky_soft_ink;
-} weather_palette_t;
-
-/** @brief Resolved weather appearance state for the home background. */
+/** @brief Resolved condition, local phase and data quality for the weather illustration. */
 typedef struct
 {
     weather_sky_family_t family;
@@ -87,34 +80,6 @@ typedef struct
     weather_sky_motif_t motif;
     weather_sky_quality_t quality;
 } weather_sky_selection_t;
-
-/**
- * @brief Return the static palette for a weather family and phase.
- *
- * Out-of-range families fall back to UNKNOWN; any phase other than NIGHT
- * selects DAY. The returned pointer is never NULL.
- *
- * @param family selects the weather condition family.
- * @param phase selects the day or night palette.
- * @return Static palette owned by the weather theme table.
- */
-const weather_palette_t *weather_theme_palette(weather_sky_family_t family,
-        weather_sky_phase_t phase);
-
-/**
- * @brief Interpolate one vertical sky color between the palette's anchors.
- *
- * Row zero is sky_top, the middle row is sky_mid, and the last row is sky_low.
- * Out-of-range rows clamp to the nearest endpoint. NULL or rows == 0 returns
- * zero.
- *
- * @param palette selects the weather palette.
- * @param row selects the vertical position.
- * @param rows is the total number of rows in the sky.
- * @return Packed 0xRRGGBB color for the row.
- */
-uint32_t weather_theme_sky_row(const weather_palette_t *palette,
-                               uint32_t row, uint32_t rows);
 
 /**
  * @brief Resolve condition, data quality, and local hour into one sky state.

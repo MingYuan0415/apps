@@ -93,6 +93,48 @@ void clock_ui_pulse(lv_obj_t *object)
     (void)lv_anim_start(&animation);
 }
 
+lv_obj_t *clock_ui_primary_create(lv_obj_t *parent, lv_event_cb_t click, void *state)
+{
+    lv_obj_t *row = app_ui_button_row_create(parent, 80);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    return app_ui_icon_button_create(row, APP_IMAGE_UI_PLAY, LV_SYMBOL_PLAY,
+                                     80, APP_UI_BUTTON_PRIMARY, click, state);
+}
+
+void clock_ui_controls_set(lv_obj_t *primary, lv_obj_t *options, timer_service_state_t view)
+{
+    const bool running = view == TIMER_SERVICE_RUNNING;
+    const bool busy = running || view == TIMER_SERVICE_PAUSED;
+    app_ui_icon_button_set(primary, running ? APP_IMAGE_UI_PAUSE : APP_IMAGE_UI_PLAY,
+                           running ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY, APP_UI_BUTTON_PRIMARY);
+    if (options != NULL)
+    {
+        app_ui_icon_button_set(options, busy ? APP_IMAGE_UI_MORE : APP_IMAGE_UI_EDIT,
+                               busy ? LV_SYMBOL_LIST : LV_SYMBOL_EDIT, APP_UI_BUTTON_SECONDARY);
+    }
+}
+
+lv_obj_t *clock_ui_choice(lv_obj_t *sheet, const char *text, size_t index,
+                          bool selected, lv_event_cb_t callback, void *state)
+{
+    lv_obj_t *choice = app_ui_sheet_add_action(sheet, text, false, callback, state);
+    if (choice != NULL)
+    {
+        lv_obj_set_user_data(choice, (void *)(uintptr_t)index);
+        if (selected)
+        {
+            app_ui_button_set_kind(choice, APP_UI_BUTTON_PRIMARY);
+            lv_obj_t *check = app_ui_image(choice, APP_IMAGE_UI_CHECK, LV_SYMBOL_OK, 28);
+            if (check != NULL)
+            {
+                app_ui_icon_set_color(check, APP_UI_COLOR_ON_ACCENT);
+                lv_obj_align(check, LV_ALIGN_RIGHT_MID, -12, 0);
+            }
+        }
+    }
+    return choice;
+}
+
 lv_obj_t *clock_ui_card_create(lv_obj_t *parent)
 {
     lv_obj_t *card = lv_obj_create(parent);

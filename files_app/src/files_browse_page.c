@@ -15,6 +15,7 @@ typedef struct files_browse_state
 {
     app_ui_page_t page;
     lv_obj_t *path_label;
+    lv_obj_t *directory_actions;
     lv_obj_t *status_label;
     lv_obj_t *list;
     lv_obj_t *prev_button;
@@ -59,14 +60,13 @@ static void _files_browse_buttons(files_browse_state_t *state)
             lv_obj_remove_state(buttons[index], LV_STATE_DISABLED);
         }
     }
-    if (state->data->directory[0] == '\0')
-    {
-        lv_obj_set_hidden(state->detail_button, true);
-    }
-    else
-    {
-        lv_obj_set_hidden(state->detail_button, false);
-    }
+    const bool root = state->data->directory[0] == '\0';
+    const bool previous = state->has_batch && state->data->page_index > 0U;
+    const bool next = state->has_batch && state->data->batch.has_more && state->cursor.valid;
+    lv_obj_set_hidden(state->directory_actions, root);
+    lv_obj_set_hidden(state->detail_button, !state->has_batch);
+    lv_obj_set_hidden(state->prev_button, !previous);
+    lv_obj_set_hidden(state->next_button, !next);
 }
 
 static void _files_browse_submit(files_browse_state_t *state,
@@ -314,8 +314,7 @@ static void _files_browse_mount(const app_manager_page_context_t *context)
     {
         state->data = files_payload_alloc(sizeof(*state->data));
     }
-    app_ui_page_create(&state->page, "文件管理", true);
-    lv_obj_set_style_pad_row(state->page.content, APP_UI_GAP, 0);
+    app_ui_page_create_task(&state->page, "文件管理", APP_UI_PAGE_SELECTION);
     lv_obj_set_scroll_dir(state->page.content, LV_DIR_VER);
     lv_obj_set_scrollable(state->page.content, true);
     lv_obj_set_scrollbar_mode(state->page.content, LV_SCROLLBAR_MODE_OFF);
@@ -334,17 +333,23 @@ static void _files_browse_mount(const app_manager_page_context_t *context)
     state->data->page_index = 0U;
     state->path_label = app_ui_add_body_label(state->page.content,
         state->data->directory[0] ? state->data->directory : "存储卡 /");
-    lv_obj_t *toolbar = app_ui_button_row_create(state->page.content, APP_UI_BUTTON_HEIGHT);
-    state->up_button = app_ui_button_create(toolbar, "上级", _files_browse_toolbar_event, state);
-    state->refresh_button = app_ui_button_create(toolbar, "刷新", _files_browse_toolbar_event, state);
-    state->prev_button = app_ui_button_create(toolbar, "上一批", _files_browse_toolbar_event, state);
-    state->next_button = app_ui_button_create(toolbar, "下一批", _files_browse_toolbar_event, state);
-    state->detail_button = app_ui_button_create(state->page.content, "当前目录详情",
+    state->refresh_button = app_ui_page_set_action(&state->page, APP_IMAGE_UI_REFRESH,
+        LV_SYMBOL_REFRESH, _files_browse_toolbar_event, state);
+    state->directory_actions = app_ui_button_row_create(state->page.content, APP_UI_CHIP_HEIGHT);
+    state->up_button = app_ui_icon_button_create(state->directory_actions, APP_IMAGE_UI_UP, LV_SYMBOL_UP,
+        APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY, _files_browse_toolbar_event, state);
+    state->detail_button = app_ui_button_create(state->directory_actions, "当前目录详情",
         _files_browse_detail_event, state);
-    lv_obj_set_flex_grow(state->detail_button, 0);
-    lv_obj_set_width(state->detail_button, LV_PCT(100));
-    lv_obj_set_height(state->detail_button, APP_UI_BUTTON_HEIGHT);
-    state->status_label = app_ui_add_body_label(state->page.content, "读取中");
+
+    lv_obj_t *pager = app_ui_button_row_create(state->page.content, LV_SIZE_CONTENT);
+    state->prev_button = app_ui_icon_button_create(pager, APP_IMAGE_UI_CHEVRON_LEFT, LV_SYMBOL_LEFT,
+        APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY, _files_browse_toolbar_event, state);
+    state->status_label = app_ui_add_body_label(pager, "读取中");
+    lv_obj_set_width(state->status_label, 0);
+    lv_obj_set_flex_grow(state->status_label, 1);
+    lv_obj_set_style_text_font(state->status_label, app_ui_font(APP_THEME_FONT_SMALL), 0);
+    state->next_button = app_ui_icon_button_create(pager, APP_IMAGE_UI_CHEVRON_RIGHT, LV_SYMBOL_RIGHT,
+        APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY, _files_browse_toolbar_event, state);
     state->list = lv_obj_create(state->page.content);
     lv_obj_remove_style_all(state->list);
     lv_obj_set_width(state->list, LV_PCT(100));
@@ -390,6 +395,7 @@ static void _files_browse_unmount(const app_manager_page_context_t *context)
     }
     app_ui_page_destroy(&state->page);
     state->path_label = NULL;
+    state->directory_actions = NULL;
     state->status_label = NULL;
     state->list = NULL;
     state->prev_button = NULL;

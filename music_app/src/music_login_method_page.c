@@ -294,7 +294,7 @@ static void _method_mount(const app_manager_page_context_t *context)
     memset(state, 0, sizeof(*state));
     state->subscription = EVENT_BUS_SUB_HANDLE_INVALID;
     app_ui_page_create_home(&state->page);
-    lv_obj_set_style_pad_top(state->page.content, 12, 0);
+    lv_obj_set_style_pad_top(state->page.content, APP_UI_GAP_TIGHT, 0);
     lv_obj_set_style_pad_bottom(state->page.content, 8, 0);
     lv_obj_set_style_pad_hor(state->page.content, MUSIC_UI_PAGE_MARGIN, 0);
     lv_obj_set_style_pad_row(state->page.content, 8, 0);
@@ -310,10 +310,9 @@ static void _method_mount(const app_manager_page_context_t *context)
     lv_obj_set_flex_align(top, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     app_ui_make_passive(top, false);
-    (void)music_ui_plain_icon_button(top, APP_IMAGE_UI_CLOSE,
-                                     LV_SYMBOL_CLOSE, MUSIC_UI_CONTROL_SIZE,
-                                     26, APP_UI_COLOR_MUTED,
-                                     _method_close_clicked, state);
+    (void)app_ui_icon_button_create(top, APP_IMAGE_UI_BACK, LV_SYMBOL_LEFT,
+                                    MUSIC_UI_CONTROL_SIZE, APP_UI_BUTTON_SECONDARY,
+                                    _method_close_clicked, state);
 
     lv_obj_t *hero = lv_obj_create(state->page.content);
     lv_obj_remove_style_all(hero);
@@ -345,13 +344,9 @@ static void _method_mount(const app_manager_page_context_t *context)
                                 lv_color_hex(APP_UI_COLOR_MUTED), 0);
     lv_obj_set_style_text_align(state->subtitle_label,
                                 LV_TEXT_ALIGN_CENTER, 0);
-    state->retry_button = music_ui_plain_text_button(
-                              hero, "重新检查", MUSIC_UI_CONTROL_SIZE,
-                              APP_THEME_FONT_BODY, APP_UI_COLOR_RAIN,
-                              _method_retry_clicked, state);
+    state->retry_button = music_ui_retry_button(hero, _method_retry_clicked, state);
     if (state->retry_button != NULL)
     {
-        lv_obj_set_width(state->retry_button, 160);
         lv_obj_set_hidden(state->retry_button, true);
     }
 

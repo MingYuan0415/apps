@@ -197,15 +197,13 @@ static void _start_mount(const app_manager_page_context_t *context)
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(state->page.content, 12, 0);
 
-    lv_obj_t *close_button = music_ui_plain_icon_button(
-                                 state->page.content, APP_IMAGE_UI_CLOSE,
-                                 LV_SYMBOL_CLOSE, MUSIC_UI_CONTROL_SIZE, 26,
-                                 APP_UI_COLOR_MUTED, _start_close_clicked,
-                                 state);
-    if (close_button != NULL)
+    lv_obj_t *back = app_ui_icon_button_create(state->page.content,
+        APP_IMAGE_UI_BACK, LV_SYMBOL_LEFT, MUSIC_UI_CONTROL_SIZE, APP_UI_BUTTON_SECONDARY,
+        _start_close_clicked, state);
+    if (back != NULL)
     {
-        lv_obj_set_ignore_layout(close_button, true);
-        lv_obj_align(close_button, LV_ALIGN_TOP_RIGHT, -4, 4);
+        lv_obj_set_ignore_layout(back, true);
+        lv_obj_align(back, LV_ALIGN_TOP_LEFT, APP_UI_PAGE_MARGIN, APP_UI_GAP_TIGHT);
     }
 
     lv_obj_t *icon = music_ui_image(state->page.content,
@@ -231,13 +229,9 @@ static void _start_mount(const app_manager_page_context_t *context)
     lv_obj_set_style_text_align(state->status_label,
                                 LV_TEXT_ALIGN_CENTER, 0);
 
-    state->retry_button = music_ui_plain_text_button(
-                              state->page.content, "重新检查",
-                              MUSIC_UI_CONTROL_SIZE, APP_THEME_FONT_BODY,
-                              APP_UI_COLOR_RAIN, _start_retry_clicked, state);
+    state->retry_button = music_ui_retry_button(state->page.content, _start_retry_clicked, state);
     if (state->retry_button != NULL)
     {
-        lv_obj_set_width(state->retry_button, 160);
         lv_obj_set_hidden(state->retry_button, true);
     }
 }

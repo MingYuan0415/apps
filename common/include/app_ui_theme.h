@@ -4,7 +4,7 @@
 /**
  * @brief Shared dark visual language for all pages.
  *
- * Raw values live solely in app_theme_colors.h (Emissive AMOLED palette);
+ * Raw values live solely in app_theme_colors.h (Warm Dark palette);
  * these semantic aliases are the names page and widget code use. Never add a
  * colour literal in page or widget code.
  */

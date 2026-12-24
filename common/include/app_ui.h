@@ -17,10 +17,52 @@ typedef struct app_ui_page
     lv_obj_t *root;    /**< Full-screen root object. */
     lv_obj_t *header;  /**< Fixed page header. */
     lv_obj_t *header_text; /**< Passive title/subtitle container. */
+    lv_obj_t *back;    /**< Optional leading navigation action. */
     lv_obj_t *content; /**< Scrollable page content. */
     lv_obj_t *title;   /**< Header title label. */
     lv_obj_t *subtitle; /**< Optional header subtitle label. */
 } app_ui_page_t;
+
+/** @brief Page composition chosen by the task that owns the content. */
+typedef enum
+{
+    APP_UI_PAGE_OVERVIEW, /**< Live readouts and navigation entries. */
+    APP_UI_PAGE_SELECTION, /**< A scrollable list of destinations or choices. */
+    APP_UI_PAGE_FOCUS, /**< One fixed workspace that owns its own gestures. */
+    APP_UI_PAGE_STATUS /**< A result, explanation and recovery action. */
+} app_ui_page_kind_t;
+
+/**
+ * @brief Create a page with layout and scroll ownership for a specific task.
+ * @param page receives the page objects.
+ * @param title is the page heading.
+ * @param kind selects the content composition.
+ */
+void app_ui_page_create_task(app_ui_page_t *page, const char *title, app_ui_page_kind_t kind);
+
+/**
+ * @brief Style a full-width roller with three clearly separated choices.
+ * @param roller is a mounted LVGL roller.
+ */
+void app_ui_roller_style(lv_obj_t *roller);
+
+/** @brief Live summary with a single destination and no embedded actions. */
+typedef struct app_ui_activity
+{
+    lv_obj_t *title;
+    lv_obj_t *detail;
+    lv_obj_t *value;
+} app_ui_activity_t;
+
+/**
+ * @brief Create a navigable two-line status card.
+ * @param parent hosts the whole card.
+ * @param activity receives the labels refreshed by the service owner.
+ * @param open handles a click anywhere in the row.
+ * @return ESP_OK on success, or an allocation error.
+ */
+esp_err_t app_ui_activity_create(lv_obj_t *parent, app_ui_activity_t *activity,
+                                 lv_event_cb_t open);
 
 /** @brief Visual weight of a pill button. */
 typedef enum
@@ -44,8 +86,7 @@ typedef enum
  * @brief Create and style one full-screen application page.
  * @param page receives the created LVGL object handles.
  * @param title is the page header text.
- * @param show_back is retained for source compatibility; navigation uses the
- * App Manager edge gesture and system back path.
+ * @param show_back shows the same back action as the edge gesture.
  */
 void app_ui_page_create(app_ui_page_t *page, const char *title, bool show_back);
 
@@ -125,21 +166,21 @@ lv_timer_t *app_ui_timer_create_passive(void (*callback)(lv_timer_t *timer),
  */
 void app_ui_icon_set_color(lv_obj_t *icon, uint32_t color);
 
-/** @brief Receive a completed whole-page pull-to-refresh gesture. */
+/** @brief Receive a completed pull-to-refresh gesture. */
 typedef void (*app_ui_pull_refresh_cb_t)(void *user_data);
 
-/** @brief Caller-owned whole-page pull-to-refresh state for one page. */
+/** @brief Caller-owned pull-to-refresh state for one page. */
 typedef struct app_ui_pull_refresh
 {
     lv_obj_t *root;                  /**< Page root owning the occluded hint. */
     lv_obj_t *hint;                  /**< Top hint container, revealed on pull. */
     lv_obj_t *hint_label;            /**< Hint text label. */
-    lv_obj_t *header;                /**< Page header translated with the pull. */
+    lv_obj_t *header;                /**< Fixed header above the refresh hint. */
     lv_obj_t *content;               /**< Page scroll owner receiving the drag. */
     app_ui_pull_refresh_cb_t on_refresh; /**< Invoked on release past threshold. */
     void *user_data;                 /**< Forwarded to on_refresh. */
     int32_t start_y;                 /**< Press y captured at gesture start. */
-    int32_t offset;                  /**< Current whole-page downward offset. */
+    int32_t offset;                  /**< Downward offset of the scroll content. */
     bool armed;                      /**< Pull passed the trigger threshold. */
     bool tracking;                   /**< The gesture may still become a pull. */
     bool refreshing;                 /**< A refresh is in progress. */
@@ -151,13 +192,13 @@ typedef struct app_ui_pull_refresh
 } app_ui_pull_refresh_t;
 
 /**
- * @brief Enable whole-page pull-to-refresh on one page.
+ * @brief Enable pull-to-refresh under the page header.
  *
  * Adds a hint strip that stays hidden while the page is at rest and stores the
  * foreground gesture configuration. A later RESUME uses
- * app_ui_pull_refresh_resume() to install handlers. The header and content
- * translate downward as the user drags over the content scroll owner, revealing
- * the hint. Release past the threshold (about 25 px of 56) fires on_refresh; the
+ * app_ui_pull_refresh_resume() to install handlers. The header stays fixed
+ * while the content moves down to reveal a hint below it.
+ * Release past the threshold (about 25 px of 56) fires on_refresh; the
  * page then stays open at the hint until
  * app_ui_pull_refresh_set_refreshing(refresh, false). A drag that starts on a
  * clickable row is left to the row / normal scrolling.
@@ -267,11 +308,48 @@ lv_obj_t *app_ui_button_row_create(lv_obj_t *parent, int32_t height);
 lv_obj_t *app_ui_button_create(lv_obj_t *row, const char *text,
                                lv_event_cb_t callback, void *user_data);
 /**
+ * @brief Create a round icon button with a 52 px minimum hit area.
+ * @param parent owns the button.
+ * @param image_id selects a shared 28 px glyph.
+ * @param fallback_symbol is used when the resource is unavailable.
+ * @param size is the desired diameter in pixels.
+ * @param kind selects the surface and icon contrast.
+ * @param callback handles clicks.
+ * @param user_data is passed to the callback.
+ * @return The button, or NULL on allocation failure.
+ */
+lv_obj_t *app_ui_icon_button_create(lv_obj_t *parent, uint32_t image_id,
+                                    const char *fallback_symbol, int32_t size,
+                                    app_ui_button_kind_t kind,
+                                    lv_event_cb_t callback, void *user_data);
+/**
+ * @brief Replace a round button's glyph after a change of state.
+ * @param button is a button created by app_ui_icon_button_create().
+ * @param image_id selects a shared glyph.
+ * @param fallback_symbol is the LVGL symbol fallback.
+ * @param kind selects the surface and icon contrast.
+ */
+void app_ui_icon_button_set(lv_obj_t *button, uint32_t image_id,
+                            const char *fallback_symbol, app_ui_button_kind_t kind);
+/**
  * @brief Switch an app_ui_button_create button between pill variants.
  * @param button is an app_ui_button_create or sheet action button.
  * @param kind selects the secondary, primary, or danger fill.
  */
 void app_ui_button_set_kind(lv_obj_t *button, app_ui_button_kind_t kind);
+/**
+ * @brief Add a centered action with a familiar icon to a sheet.
+ * @param sheet receives the new action row.
+ * @param image_id selects a shared glyph.
+ * @param fallback_symbol is the LVGL symbol fallback.
+ * @param kind selects the surface and icon contrast.
+ * @param callback handles clicks.
+ * @param user_data is passed to the callback.
+ * @return The action, or NULL on allocation failure.
+ */
+lv_obj_t *app_ui_sheet_add_icon(lv_obj_t *sheet, uint32_t image_id,
+                                const char *fallback_symbol, app_ui_button_kind_t kind,
+                                lv_event_cb_t callback, void *user_data);
 /**
  * @brief Replace the caption of an app_ui_button_create button.
  * @param button is an app_ui_button_create button.
@@ -453,9 +531,8 @@ lv_obj_t *app_ui_group_add_switch(lv_obj_t *group, const char *title,
 /**
  * @brief Add a header trailing action button.
  *
- * The action is positioned at the bottom-right of the header. The header text
- * column reserves the action footprint so a long title or subtitle remains
- * readable instead of rendering underneath the control.
+ * The action occupies the upper-right slot. The header text column reserves
+ * the button width plus a gap, so titles and subtitles can wrap beside it.
  *
  * Each call adds another button at the same anchor; when a page switches
  * between multiple actions, keep the returned handles and toggle their
@@ -490,6 +567,18 @@ lv_obj_t *app_ui_page_set_action(app_ui_page_t *page, uint32_t image_id,
  */
 lv_obj_t *app_ui_sheet_open(lv_obj_t *parent, const char *title,
                             const char *message);
+
+/**
+ * @brief Open a compact list of choices with a visible return button.
+ * @param parent is the owning page root.
+ * @param title identifies the selection.
+ * @param close handles the return button and clears the page's sheet reference.
+ * @param user_data is delivered to close.
+ * @return A sheet for app_ui_sheet_add_action(), or NULL on allocation failure.
+ */
+lv_obj_t *app_ui_options_open(lv_obj_t *parent, const char *title,
+                              lv_event_cb_t close, void *user_data);
+
 
 /**
  * @brief Append a full-width pill action button to a sheet.
