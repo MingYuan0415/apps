@@ -24,6 +24,7 @@ set(MT_APP_CATALOG_IDS
     music
     notes
     diagnostics
+    camera
 )
 
 set(MT_APP_CATALOG_DIR "${CMAKE_CURRENT_LIST_DIR}")

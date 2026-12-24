@@ -66,6 +66,7 @@
 #define APP_IMAGE_FLYBIRDS_ICON               0x576BU
 #define APP_IMAGE_MUSIC_ICON                   0x576CU
 #define APP_IMAGE_NOTES_ICON                   0x576DU
+#define APP_IMAGE_CAMERA_ICON                  0x576EU
 
 /* Home App owns the 0x5770-0x577F segment. The former 40 px card glyphs and
  * the 28 px clock-ring glyph are retired; the quick panel uses the shared app icons. */

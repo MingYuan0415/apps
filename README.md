@@ -135,6 +135,19 @@ drivers directly.
 - `level_app/`: IMU bubble level; the calibration offset is read and written
   through `chore_service` short tasks and retained across mounts; after a
   factory reset it is reloaded as zero.
+- `camera_app/` (P4 reference only): 320 × 480 RGB565 full-screen live preview
+  (`preview` route) with Back and system back gesture. RESUME starts a
+  `camera_service` session; its 33 ms passive LVGL timer is created (paused)
+  once after hardware availability is confirmed and before
+  `camera_service_start`, and resumed only after start succeeds, borrowing
+  frames without copying. On stream failure the timer pauses and releases the
+  borrowed view without calling `camera_service_stop` in tick, showing Retry;
+  `ESP_ERR_NOT_FOUND` on acquire keeps the current frame. Missing hardware
+  shows a power-cycle cable-check hint without Retry. PAUSE pauses the timer,
+  unbinds and drops the image cache, returns the borrowed view and stops the
+  session, keeping session/retry state on failure. While the camera is in
+  the foreground the screen stays on, with auto-dim/off suspended (manual
+  screen-off remains available) and normal timeout behavior restored on exit.
 - `files_app/` provides paginated storage card browsing and details. The
   header offers refresh in the browser and a trash icon in details. Below
   root, the up arrow opens the parent directory. Page arrows appear as
