@@ -64,6 +64,7 @@ static const char *const s_action_text[APP_MANAGER_KEY_ACTION_COUNT] =
     "音量 +",
     "音量 -",
     "切换静音",
+    "电源菜单",
 };
 
 static app_manager_key_t s_selected_key = APP_MANAGER_KEY_HOME;

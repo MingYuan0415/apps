@@ -212,7 +212,7 @@ drivers directly.
   installed, “连接向导”. “按键设置” opens a two-page flow: choose “主页键” or
   “电源键”, then bind its “单击”, “双击” and “长按” rows from a picker of
   “无操作”, “系统主页”, “返回上一级”, “控制中心”, “最近任务”, “开关屏幕”,
-  “亮度 ±”, “音量 ±” and “切换静音”; unsupported audio actions are disabled and
+  “亮度 ±”, “音量 ±”, “切换静音” and “电源菜单”; unsupported audio actions are disabled and
   explained, the current value is marked “已选”, a selection saves immediately
   through App Manager and persists in NVS, and “恢复默认” asks for confirmation
   before restoring the default bindings. The device page links to storage and
