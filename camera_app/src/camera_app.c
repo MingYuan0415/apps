@@ -1,6 +1,7 @@
 #define DBG_TAG "camera_app"
 #include "mt_log.h"
 
+#include "album_intent.h"
 #include "app_image_ids.h"
 #include "app_manager.h"
 #include "app_manager_ids.h"
@@ -8,10 +9,10 @@
 #include "app_theme_colors.h"
 #include "app_ui.h"
 #include "app_ui_theme.h"
-#include "camera_album.h"
-#include "camera_photo.h"
 #include "camera_service.h"
+#include "photo_service.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #define CAMERA_TIMER_PERIOD_MS 33U
@@ -22,6 +23,10 @@
 #define CAMERA_STATUS_INTERRUPTED "预览中断"
 #define CAMERA_SHUTTER_SIZE 72
 #define CAMERA_NOTICE_HOLD_MS 1500U
+#if defined(MT_PRODUCT_HAS_ALBUM_APP)
+    #define CAMERA_RECENT_SIZE 52
+    #define CAMERA_THUMB_SIZE 48
+#endif
 
 typedef enum camera_notice
 {
@@ -30,6 +35,7 @@ typedef enum camera_notice
     CAMERA_NOTICE_SAVING,
     CAMERA_NOTICE_SAVED,
     CAMERA_NOTICE_FAILED,
+    CAMERA_NOTICE_SD_FULL,
 } camera_notice_t;
 
 typedef struct camera_page_state
@@ -44,15 +50,142 @@ typedef struct camera_page_state
     lv_timer_t *timer;
     lv_image_dsc_t descriptor;
     camera_preview_t view;
-    camera_photo_t *job;
+    photo_job_t *job;
     uint32_t session;
     uint32_t notice_deadline;
     camera_notice_t notice;
     bool image_bound;
+#if defined(MT_PRODUCT_HAS_ALBUM_APP)
+    lv_obj_t *recent;
+    lv_obj_t *thumb_image;
+    lv_image_dsc_t thumb_descriptor;
+    uint16_t *thumb_pixels;
+    uint16_t *pending_pixels;
+    album_intent_t shot_intent;
+    bool thumb_bound;
+#endif
 } camera_page_state_t;
 
+_Static_assert(CAMERA_PREVIEW_WIDTH == PHOTO_CAPTURE_WIDTH &&
+               CAMERA_PREVIEW_HEIGHT == PHOTO_CAPTURE_HEIGHT, "Preview and PNG dimensions differ");
 _Static_assert(sizeof(camera_page_state_t) <= APP_MANAGER_PAGE_STATE_BYTES,
                "Camera page state exceeds lifecycle arena slot");
+
+#if defined(MT_PRODUCT_HAS_ALBUM_APP)
+_Static_assert(sizeof(album_intent_t) <= APP_MANAGER_TYPED_BLOB_PAYLOAD_BYTES,
+               "Album intent exceeds typed blob payload");
+
+static void _camera_discard_pending(camera_page_state_t *state)
+{
+    if (state->pending_pixels != NULL)
+    {
+        free(state->pending_pixels);
+        state->pending_pixels = NULL;
+    }
+}
+
+static uint16_t *_camera_sample_thumbnail(const uint16_t *pixels)
+{
+    /* A square crop keeps the center of the captured portrait undistorted. */
+    uint16_t *thumb = malloc((size_t)CAMERA_THUMB_SIZE * CAMERA_THUMB_SIZE *
+                             sizeof(uint16_t));
+    if (thumb == NULL)
+    {
+        return NULL;
+    }
+    for (int32_t y = 0; y < CAMERA_THUMB_SIZE; ++y)
+    {
+        uint32_t sy = (CAMERA_PREVIEW_HEIGHT - CAMERA_PREVIEW_WIDTH) / 2U +
+                      (uint32_t)y * CAMERA_PREVIEW_WIDTH / CAMERA_THUMB_SIZE;
+        for (int32_t x = 0; x < CAMERA_THUMB_SIZE; ++x)
+        {
+            uint32_t sx = (uint32_t)((x * CAMERA_PREVIEW_WIDTH) / CAMERA_THUMB_SIZE);
+            thumb[y * CAMERA_THUMB_SIZE + x] = pixels[sy * CAMERA_PREVIEW_WIDTH + sx];
+        }
+    }
+    return thumb;
+}
+
+static void _camera_unbind_thumb(camera_page_state_t *state)
+{
+    if (state->thumb_bound && state->thumb_image != NULL)
+    {
+        lv_image_set_src(state->thumb_image, NULL);
+    }
+    if (state->thumb_bound)
+    {
+        lv_image_cache_drop(&state->thumb_descriptor);
+    }
+    state->thumb_bound = false;
+    memset(&state->thumb_descriptor, 0, sizeof(state->thumb_descriptor));
+}
+
+static void _camera_bind_thumb(camera_page_state_t *state)
+{
+    if (state->thumb_pixels == NULL || state->thumb_image == NULL)
+    {
+        return;
+    }
+    state->thumb_descriptor = (lv_image_dsc_t)
+    {
+        .header =
+        {
+            .magic = LV_IMAGE_HEADER_MAGIC,
+            .cf = LV_COLOR_FORMAT_RGB565,
+            .w = CAMERA_THUMB_SIZE,
+            .h = CAMERA_THUMB_SIZE,
+            .stride = CAMERA_THUMB_SIZE * sizeof(uint16_t),
+        },
+        .data_size = CAMERA_THUMB_SIZE * CAMERA_THUMB_SIZE * sizeof(uint16_t),
+        .data = (const uint8_t *)state->thumb_pixels,
+    };
+    state->thumb_bound = true;
+    lv_image_set_src(state->thumb_image, &state->thumb_descriptor);
+    lv_obj_invalidate(state->thumb_image);
+}
+
+static bool _camera_shot_valid(const camera_page_state_t *state)
+{
+    if (state->thumb_pixels == NULL)
+    {
+        return false;
+    }
+    uint32_t generation = photo_service_generation();
+    return generation != 0U && generation == state->shot_intent.generation &&
+           photo_service_revision() == state->shot_intent.revision;
+}
+
+static void _camera_update_shot_target(camera_page_state_t *state)
+{
+    if (state->recent == NULL)
+    {
+        return;
+    }
+    lv_obj_set_hidden(state->recent, !_camera_shot_valid(state));
+}
+
+static void _camera_commit_shot(camera_page_state_t *state,
+                                const photo_result_t *result)
+{
+    if (state->pending_pixels == NULL ||
+            strnlen(result->name, sizeof(state->shot_intent.name)) >= sizeof(state->shot_intent.name))
+    {
+        _camera_discard_pending(state);
+        return;
+    }
+    _camera_unbind_thumb(state);
+    uint16_t *old_pixels = state->thumb_pixels;
+    state->thumb_pixels = state->pending_pixels;
+    state->pending_pixels = NULL;
+    free(old_pixels);
+
+    state->shot_intent.generation = result->generation;
+    state->shot_intent.revision = result->revision;
+    memcpy(state->shot_intent.name, result->name, strlen(result->name) + 1U);
+    _camera_bind_thumb(state);
+    _camera_update_shot_target(state);
+}
+#endif
 
 static void _camera_apply_notice(camera_page_state_t *state, camera_notice_t notice)
 {
@@ -62,6 +195,7 @@ static void _camera_apply_notice(camera_page_state_t *state, camera_notice_t not
         [CAMERA_NOTICE_SAVING] = "保存中",
         [CAMERA_NOTICE_SAVED] = "已保存",
         [CAMERA_NOTICE_FAILED] = "保存失败",
+        [CAMERA_NOTICE_SD_FULL] = "SD 卡已满",
     };
     if (state->notice == notice)
     {
@@ -77,21 +211,41 @@ static void _camera_apply_notice(camera_page_state_t *state, camera_notice_t not
 
 static void _camera_hide_overlay(camera_page_state_t *state)
 {
-    camera_photo_release(&state->job);
+    /* The worker owns an accepted save. Keep its receipt for the next foreground tick. */
+#if defined(MT_PRODUCT_HAS_ALBUM_APP)
+    if (state->recent != NULL)
+    {
+        lv_obj_set_hidden(state->recent, true);
+    }
+#endif
     _camera_apply_notice(state, CAMERA_NOTICE_NONE);
     lv_obj_set_hidden(state->shutter, true);
 }
 
 static void _camera_sync_ui(camera_page_state_t *state)
 {
-    const uint32_t generation = camera_photo_generation();
-    const camera_photo_result_t *result = camera_photo_poll(state->job);
+    const uint32_t generation = photo_service_generation();
+    const photo_result_t *result = photo_service_poll(state->job);
     if (result != NULL)
     {
         bool saved = result->error == ESP_OK && result->generation == generation;
-        _camera_apply_notice(state, saved ? CAMERA_NOTICE_SAVED : CAMERA_NOTICE_FAILED);
+        if (saved)
+        {
+#if defined(MT_PRODUCT_HAS_ALBUM_APP)
+            _camera_commit_shot(state, result);
+#endif
+            _camera_apply_notice(state, CAMERA_NOTICE_SAVED);
+        }
+        else
+        {
+#if defined(MT_PRODUCT_HAS_ALBUM_APP)
+            _camera_discard_pending(state);
+#endif
+            _camera_apply_notice(state, result->error == ESP_ERR_INVALID_SIZE
+                                 ? CAMERA_NOTICE_SD_FULL : CAMERA_NOTICE_FAILED);
+        }
         state->notice_deadline = lv_tick_get() + CAMERA_NOTICE_HOLD_MS;
-        camera_photo_release(&state->job);
+        photo_service_release(&state->job);
     }
 
     if (state->job != NULL)
@@ -115,6 +269,9 @@ static void _camera_sync_ui(camera_page_state_t *state)
     {
         lv_obj_remove_state(state->shutter, LV_STATE_DISABLED);
     }
+#if defined(MT_PRODUCT_HAS_ALBUM_APP)
+    _camera_update_shot_target(state);
+#endif
 }
 
 static void _camera_set_status(camera_page_state_t *state, const char *text,
@@ -142,6 +299,9 @@ static void _camera_show_preview(camera_page_state_t *state)
     lv_obj_set_hidden(state->retry_row, true);
     lv_obj_set_hidden(state->preview_image, false);
     lv_obj_set_hidden(state->shutter, false);
+#if defined(MT_PRODUCT_HAS_ALBUM_APP)
+    _camera_update_shot_target(state);
+#endif
 }
 
 static void _camera_unbind_image(camera_page_state_t *state)
@@ -353,11 +513,51 @@ static void _camera_back_cb(lv_event_t *event)
     app_ui_request_back();
 }
 
+#if defined(MT_PRODUCT_HAS_ALBUM_APP)
 static void _camera_album_cb(lv_event_t *event)
 {
     (void)event;
-    app_ui_request_open_page(APP_MANAGER_ID_CAMERA, "album");
+    app_ui_request_open_page(APP_MANAGER_ID_ALBUM, "main");
 }
+
+static void _camera_album_intent_done(esp_err_t result, void *context)
+{
+    (void)context;
+    if (result != ESP_OK)
+    {
+        LOG_W("album open fail: %s", esp_err_to_name(result));
+    }
+}
+
+static void _camera_recent_cb(lv_event_t *event)
+{
+    camera_page_state_t *state = lv_event_get_user_data(event);
+    if (state == NULL || !_camera_shot_valid(state))
+    {
+        return;
+    }
+    app_manager_nav_request_t request =
+    {
+        0
+    };
+    request.operation = APP_MANAGER_NAV_OP_OPEN_PAGE;
+    request.app_id = APP_MANAGER_ID_ALBUM;
+    request.page_id = "main";
+    request.has_arguments = true;
+    request.arguments.version = APP_MANAGER_TYPED_BLOB_VERSION;
+    request.arguments.type = ALBUM_INTENT_CAPTURE;
+    request.arguments.size = (uint16_t)sizeof(album_intent_t);
+    request.arguments.reserved = 0U;
+    memcpy(request.arguments.payload, &state->shot_intent,
+           sizeof(state->shot_intent));
+    esp_err_t err = app_manager_navigate_async(&request,
+        _camera_album_intent_done, NULL);
+    if (err != ESP_OK)
+    {
+        LOG_W("album intent fail: %s", esp_err_to_name(err));
+    }
+}
+#endif
 
 static void _camera_shutter_cb(lv_event_t *event)
 {
@@ -367,27 +567,67 @@ static void _camera_shutter_cb(lv_event_t *event)
     {
         return;
     }
-    if (camera_photo_generation() == 0U)
+    if (photo_service_generation() == 0U)
     {
         _camera_sync_ui(state);
         return;
     }
-    esp_err_t err = camera_photo_save(&state->job, state->view.pixels);
+#if defined(MT_PRODUCT_HAS_ALBUM_APP)
+    _camera_discard_pending(state);
+    state->pending_pixels = _camera_sample_thumbnail(state->view.pixels);
+#endif
+    esp_err_t err = photo_service_save(&state->job, state->view.pixels);
     if (err != ESP_OK)
     {
+#if defined(MT_PRODUCT_HAS_ALBUM_APP)
+        _camera_discard_pending(state);
+#endif
         LOG_W("photo save fail: %s", esp_err_to_name(err));
         state->notice_deadline = lv_tick_get() + CAMERA_NOTICE_HOLD_MS;
-        _camera_apply_notice(state, CAMERA_NOTICE_FAILED);
+        _camera_apply_notice(state, err == ESP_ERR_INVALID_SIZE
+                             ? CAMERA_NOTICE_SD_FULL : CAMERA_NOTICE_FAILED);
     }
     _camera_sync_ui(state);
 }
 
 static void _camera_mount_controls(camera_page_state_t *state)
 {
+#if defined(MT_PRODUCT_HAS_ALBUM_APP)
     lv_obj_t *album = app_ui_button_row_create(state->root, APP_UI_CHIP_HEIGHT);
     lv_obj_set_width(album, 84);
     lv_obj_align(album, LV_ALIGN_TOP_RIGHT, -16, 12);
     app_ui_button_create(album, "相册", _camera_album_cb, NULL);
+
+    lv_obj_t *recent = lv_button_create(state->root);
+    state->recent = recent;
+    app_ui_click_only(recent);
+    lv_obj_remove_style_all(recent);
+    lv_obj_set_size(recent, CAMERA_RECENT_SIZE, CAMERA_RECENT_SIZE);
+    lv_obj_align(recent, LV_ALIGN_BOTTOM_LEFT, 24, -32);
+    lv_obj_set_style_radius(recent, APP_UI_RADIUS_CONTROL, 0);
+    lv_obj_set_style_clip_corner(recent, true, 0);
+    lv_obj_set_style_bg_color(recent, lv_color_hex(APP_THEME_COLOR_SHEET), 0);
+    lv_obj_set_style_bg_opa(recent, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(recent, 2, 0);
+    lv_obj_set_style_border_color(recent, lv_color_hex(APP_THEME_COLOR_INK), 0);
+    lv_obj_set_style_bg_color(recent, lv_color_hex(APP_THEME_COLOR_AMBER),
+                              LV_STATE_PRESSED);
+    lv_obj_set_style_border_color(recent, lv_color_hex(APP_THEME_COLOR_AMBER),
+                                  LV_STATE_PRESSED);
+    lv_obj_set_style_opa(recent, LV_OPA_40, LV_STATE_PRESSED);
+    lv_obj_add_event_cb(recent, _camera_recent_cb, LV_EVENT_CLICKED, state);
+    lv_obj_t *thumb = lv_image_create(recent);
+    state->thumb_image = thumb;
+    lv_obj_set_size(thumb, CAMERA_THUMB_SIZE, CAMERA_THUMB_SIZE);
+    lv_obj_set_style_radius(thumb, 10, 0);
+    app_ui_make_passive(thumb, false);
+    lv_obj_center(thumb);
+    lv_obj_set_hidden(recent, true);
+    if (state->thumb_pixels != NULL)
+    {
+        _camera_bind_thumb(state);
+    }
+#endif
 
     lv_obj_t *shutter = lv_button_create(state->root);
     state->shutter = shutter;
@@ -401,6 +641,8 @@ static void _camera_mount_controls(camera_page_state_t *state)
     lv_obj_set_style_bg_opa(shutter, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(shutter, 4, 0);
     lv_obj_set_style_border_color(shutter, lv_color_hex(APP_THEME_COLOR_INK), 0);
+    lv_obj_set_style_border_color(shutter, lv_color_hex(APP_THEME_COLOR_AMBER), LV_STATE_PRESSED);
+    lv_obj_set_style_border_width(shutter, 7, LV_STATE_PRESSED);
     lv_obj_set_style_opa(shutter, LV_OPA_40, LV_STATE_DISABLED);
     lv_obj_add_event_cb(shutter, _camera_shutter_cb, LV_EVENT_CLICKED, state);
     lv_obj_t *disc = lv_obj_create(shutter);
@@ -435,6 +677,11 @@ static void _camera_mount(const app_manager_page_context_t *context)
         0
     };
     state->image_bound = false;
+#if defined(MT_PRODUCT_HAS_ALBUM_APP)
+    state->recent = NULL;
+    state->thumb_image = NULL;
+    state->thumb_bound = false;
+#endif
 
     state->root = lv_obj_create(context->screen);
     lv_obj_remove_style_all(state->root);
@@ -530,6 +777,9 @@ static void _camera_unmount(const app_manager_page_context_t *context)
         lv_timer_delete(state->timer);
         state->timer = NULL;
     }
+#if defined(MT_PRODUCT_HAS_ALBUM_APP)
+    _camera_unbind_thumb(state);
+#endif
     if (state->root != NULL)
     {
         lv_obj_delete(state->root);
@@ -541,11 +791,28 @@ static void _camera_unmount(const app_manager_page_context_t *context)
     state->retry_row = NULL;
     state->shutter = NULL;
     state->notice_label = NULL;
+#if defined(MT_PRODUCT_HAS_ALBUM_APP)
+    state->recent = NULL;
+    state->thumb_image = NULL;
+#endif
     state->session = 0U;
     state->view = (camera_preview_t)
     {
         0
     };
+    state->image_bound = false;
+}
+
+static esp_err_t _camera_stop(const app_manager_page_context_t *context)
+{
+    camera_page_state_t *state = context->state;
+    photo_service_release(&state->job);
+#if defined(MT_PRODUCT_HAS_ALBUM_APP)
+    _camera_discard_pending(state);
+    free(state->thumb_pixels);
+    state->thumb_pixels = NULL;
+#endif
+    return ESP_OK;
 }
 
 static const app_manager_page_ops_t s_camera_ops =
@@ -554,6 +821,7 @@ static const app_manager_page_ops_t s_camera_ops =
     .resume = _camera_resume,
     .pause = _camera_pause,
     .unmount = _camera_unmount,
+    .stop = _camera_stop,
 };
 
 static const app_manager_page_definition_t s_camera_definition =
@@ -565,7 +833,6 @@ static const app_manager_page_definition_t s_camera_definition =
 static const app_manager_page_route_t s_camera_routes[] =
 {
     {.page_id = "preview", .definition = &s_camera_definition, .user_data = NULL},
-    {.page_id = "album", .definition = &camera_album_definition, .user_data = NULL},
 };
 
 APP_MANAGER_APP_EXPORT_META(camera, APP_IMAGE_CAMERA_ICON, "相机",

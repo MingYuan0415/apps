@@ -150,13 +150,18 @@ drivers directly.
   screen-off remains available) and normal timeout behavior restored on exit.
   With an SD card mounted, tap the shutter to save the current preview as
   a PNG in `DCIM`. The shutter stays disabled while saving. The preview
-  reports success or failure. “相册” opens `camera/album` even when the camera
-  is missing. Place PNG or baseline JPEG files directly in the card's `DCIM`
-  folder to import them. The album keeps the screen on and shows loading,
-  empty and missing-card states. Tap the image to toggle controls, refresh
-  to rescan, or use the arrows to cycle through files, including past a
-  damaged image. Long names scroll. Screen wake restores the selection
-  if the same SD mount is still active.
+  reports success or failure. Tap the last successful shot at bottom left
+  to review it and return directly to the viewfinder. “相册” opens the
+  independent album grid, including when the camera is missing.
+- `album_app/` (S3 and P4 reference products) displays a three-column grid
+  of photos from the card's top-level `DCIM` directory. Import PNG and
+  baseline JPEG files there. Refresh rescans the directory. Tap a thumbnail
+  to open the full-screen viewer. Swipe horizontally or use the arrows to
+  cycle through photos, including past damaged images. Tap the image to
+  toggle controls. The trash action confirms the selected name before
+  submitting a version-checked delete through `file_service`. The screen
+  stays on while browsing. Manual screen-off preserves the selection on
+  the same unchanged volume.
 - `files_app/` provides paginated storage card browsing and details. The
   header offers refresh in the browser and a trash icon in details. Below
   root, the up arrow opens the parent directory. Page arrows appear as
