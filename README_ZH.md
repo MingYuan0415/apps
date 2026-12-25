@@ -38,7 +38,7 @@ generation 快照；库行直接提交行操作。
 - `level_app/`：IMU 气泡水平仪；校准偏移经 `chore_service` 短任务读写并跨挂载保留，
 恢复出厂后重载为零。
 - `camera_app/`（仅 P4 参考产品）：`preview` 路由提供 320 × 480 RGB565 全屏实时预览、
-返回键与系统返回手势。RESUME 启动 `camera_service` 会话；33 ms 被动 LVGL 定时器在确认
+返回键与系统返回手势。RESUME 启动 `camera_service` 会话；15 ms 被动 LVGL 定时器在确认
 硬件可用后、`camera_service_start` 前按需创建一次（初始暂停），启动成功后才恢复轮询，
 借阅帧不复制像素。断流时暂停定时器并归还借帧（不在 tick 内停止会话），显示「重试」；
 取流返回 `ESP_ERR_NOT_FOUND` 时保留当前帧。未检测到摄像头时提示关机检查排线后再开机，

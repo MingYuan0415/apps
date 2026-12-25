@@ -137,7 +137,7 @@ drivers directly.
   factory reset it is reloaded as zero.
 - `camera_app/` (P4 reference only): 320 × 480 RGB565 full-screen live preview
   (`preview` route) with Back and system back gesture. RESUME starts a
-  `camera_service` session; its 33 ms passive LVGL timer is created (paused)
+  `camera_service` session; its 15 ms passive LVGL timer is created (paused)
   once after hardware availability is confirmed and before
   `camera_service_start`, and resumed only after start succeeds, borrowing
   frames without copying. On stream failure the timer pauses and releases the

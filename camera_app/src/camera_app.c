@@ -1,5 +1,8 @@
 #define DBG_TAG "camera_app"
 #include "mt_log.h"
+#ifdef MT_CAMERA_PROBE
+    #include "camera_probe.h"
+#endif
 
 #include "album_intent.h"
 #include "app_image_ids.h"
@@ -15,7 +18,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define CAMERA_TIMER_PERIOD_MS 33U
+/* Retry at the display refresh cadence when a frame just missed a tick. */
+#define CAMERA_TIMER_PERIOD_MS 15U
 #define CAMERA_STATUS_STARTING "正在启动相机"
 #define CAMERA_STATUS_MISSING "未检测到摄像头"
 #define CAMERA_MISSING_HINT "关机检查排线后再开机"
@@ -422,6 +426,13 @@ static void _camera_tick(lv_timer_t *timer)
     if (err == ESP_OK)
     {
         _camera_bind_view(state);
+#ifdef MT_CAMERA_PROBE
+        if (camera_probe_view(state->view.sequence, state->view.pixels) &&
+                state->job == NULL && !lv_obj_has_state(state->shutter, LV_STATE_DISABLED))
+        {
+            lv_obj_send_event(state->shutter, LV_EVENT_CLICKED, NULL);
+        }
+#endif
     }
     else if (err != ESP_ERR_NOT_FOUND)
     {
