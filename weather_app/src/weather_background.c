@@ -1,6 +1,7 @@
 #include "weather_background.h"
 
 #include <stddef.h>
+#include <string.h>
 
 typedef struct weather_horizon
 {
@@ -119,6 +120,10 @@ static uint32_t _weather_sky_light(uint32_t color, const weather_sky_selection_t
         if (night)
         {
             color = _weather_sky_mix(color, 0x89BEFFU, 18000U / (distance + 180));
+            if (distance >= 60)
+            {
+                return color;
+            }
             const int cut = (dx - 3) * (dx - 3) + (dy + 2) * (dy + 2);
             const unsigned disk = _weather_sky_clamp((60 - distance) * 22);
             return _weather_sky_mix(color, palette->light,
@@ -126,9 +131,13 @@ static uint32_t _weather_sky_light(uint32_t color, const weather_sky_selection_t
         }
         const unsigned glow = 86000U / (distance + 360);
         color = _weather_sky_mix(color, palette->light, glow);
+        if (distance >= 40)
+        {
+            return color;
+        }
         return _weather_sky_mix(color, WEATHER_COLOR_TEXT, _weather_sky_clamp((40 - distance) * 18));
     }
-    if (sky->motif == WEATHER_SKY_MOTIF_NONE || sky->motif == WEATHER_SKY_MOTIF_OVERCAST)
+    if (sky->motif == WEATHER_SKY_MOTIF_OVERCAST)
     {
         return color;
     }
@@ -138,10 +147,6 @@ static uint32_t _weather_sky_light(uint32_t color, const weather_sky_selection_t
 
 static unsigned _weather_sky_clouds(weather_sky_motif_t motif, unsigned x, unsigned y)
 {
-    if (motif == WEATHER_SKY_MOTIF_NONE)
-    {
-        return 0;
-    }
     if (motif == WEATHER_SKY_MOTIF_FOG || motif == WEATHER_SKY_MOTIF_HAZE)
     {
         return _weather_sky_noise(x, y * 9U) / 2;
@@ -245,20 +250,20 @@ void weather_background_paint(const weather_sky_selection_t *selection,
         const unsigned band = _weather_sky_clamp((y - 25) * 19) * _weather_sky_clamp((58 - y) * 16) >> 8;
         for (int x = 0; x < WEATHER_SKY_WIDTH; ++x)
         {
-            const unsigned side = _weather_sky_smooth(_weather_sky_clamp((x - 69) * 15) >> 2);
-            const unsigned exposure = band * side >> 8;
-            uint32_t color = _weather_sky_light(row, selection, sky, x, y);
-            unsigned clouds = _weather_sky_clouds(selection->motif, x, y);
-            if (night)
+            uint32_t color = row;
+            if (selection->motif != WEATHER_SKY_MOTIF_NONE)
             {
-                clouds /= 2;
-            }
-            color = _weather_sky_mix(color, cloud, clouds);
-            /* Keep the header, the left readout and the full-width range quiet. */
-            color = _weather_sky_mix(row, color, 27U + (exposure * 229U >> 8));
-            if (fog)
-            {
-                color = _weather_sky_mix(color, 0x365676U, 163);
+                color = _weather_sky_light(row, selection, sky, x, y);
+                const unsigned clouds = _weather_sky_clouds(selection->motif, x, y);
+                color = _weather_sky_mix(color, cloud, night ? clouds / 2 : clouds);
+                /* Keep the header, the left readout and the full-width range quiet. */
+                const unsigned side = _weather_sky_smooth(_weather_sky_clamp((x - 69) * 15) >> 2);
+                const unsigned exposure = band * side >> 8;
+                color = _weather_sky_mix(row, color, 27U + (exposure * 229U >> 8));
+                if (fog)
+                {
+                    color = _weather_sky_mix(color, 0x365676U, 163);
+                }
             }
             if (muted)
             {
@@ -280,5 +285,85 @@ void weather_background_paint(const weather_sky_selection_t *selection,
     if (overview && !muted)
     {
         _weather_sky_particles(pixels, selection);
+    }
+}
+
+/* Five-bit weights let the three RGB565 channels share a multiply without
+ * spilling into one another. Keep the channels apart between filter passes. */
+#define WEATHER_RGB_LANES 0x07E0F81FU
+
+static uint32_t _weather_sky_lanes(uint32_t color)
+{
+    return (color | (color << 16)) & WEATHER_RGB_LANES;
+}
+
+static uint32_t _weather_sky_lerp(uint32_t a, uint32_t b, unsigned weight)
+{
+    return ((a * (32U - weight) + b * weight) >> 5) & WEATHER_RGB_LANES;
+}
+
+static unsigned _weather_sky_weight(unsigned position)
+{
+    /* Round the 16-bit fractional part to the nearest 1/32. */
+    return ((position & 0xFFFFU) + 1024U) >> 11;
+}
+
+bool weather_background_can_expand(int width, int height)
+{
+    /* At least 2x leaves both filter taps inside the overscan. Bound the
+     * stack and PSRAM used by the cache on larger displays. */
+    return width >= 2 * WEATHER_SKY_WIDTH && width <= 4 * WEATHER_SKY_WIDTH &&
+           height >= 2 * WEATHER_SKY_HEIGHT && height <= 4 * WEATHER_SKY_HEIGHT;
+}
+
+void weather_background_expand(uint16_t *pixels, int width, int height, bool swapped)
+{
+    if (pixels == NULL || !weather_background_can_expand(width, height))
+    {
+        return;
+    }
+    /* Match the centered 103% cover and LVGL's 8-bit scale. */
+    const int box_w = width * 103 / 100;
+    const int box_h = height * 103 / 100;
+    const int scale_x = box_w * 256 / WEATHER_SKY_WIDTH;
+    const int scale_y = box_h * 256 / WEATHER_SKY_HEIGHT;
+    const int scale = scale_x > scale_y ? scale_x : scale_y;
+    const int crop_x = box_w / 2 - width / 2 - (box_w - WEATHER_SKY_WIDTH * scale / 256) / 2;
+    const int crop_y = box_h / 2 - height / 2 - (box_h - WEATHER_SKY_HEIGHT * scale / 256) / 2;
+    const unsigned step = (1U << 24) / scale;
+    /* Discard the top crop so expanding from the bottom never overwrites
+     * unread source rows. Each source row is filtered horizontally once. */
+    const int first = crop_y * step >> 16;
+    int next = (((crop_y + height - 1) * step) >> 16) + 1;
+    memmove(pixels, pixels + first * WEATHER_SKY_WIDTH,
+            (next - first + 1) * WEATHER_SKY_WIDTH * sizeof(*pixels));
+    uint32_t rows[2][width];
+    for (int y = height - 1; y >= 0; --y)
+    {
+        const unsigned v = (crop_y + y) * step;
+        const int top = v >> 16;
+        while (next >= top)
+        {
+            const uint16_t *source = pixels + (next - first) * WEATHER_SKY_WIDTH;
+            uint32_t *row = rows[next & 1];
+            unsigned u = crop_x * step;
+            for (int x = 0; x < width; ++x, u += step)
+            {
+                const unsigned left = u >> 16;
+                row[x] = _weather_sky_lerp(_weather_sky_lanes(source[left]),
+                                           _weather_sky_lanes(source[left + 1]), _weather_sky_weight(u));
+            }
+            --next;
+        }
+        const uint32_t *a = rows[top & 1];
+        const uint32_t *b = rows[(top + 1) & 1];
+        const unsigned weight = _weather_sky_weight(v);
+        uint16_t *dest = pixels + y * width;
+        for (int x = 0; x < width; ++x)
+        {
+            const uint32_t color = _weather_sky_lerp(a[x], b[x], weight);
+            const uint16_t pixel = (uint16_t)(color | (color >> 16));
+            dest[x] = swapped ? __builtin_bswap16(pixel) : pixel;
+        }
     }
 }

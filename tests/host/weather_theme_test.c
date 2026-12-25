@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "weather_background.h"
@@ -332,11 +333,51 @@ static void _check_scene_changes(void)
     }
 }
 
+static unsigned _stripe_level(unsigned position, unsigned peak)
+{
+    const unsigned weight = ((position % 65536U) + 1024U) / 2048U;
+    return peak * ((position / 65536U) % 2U ? 32U - weight : weight) / 32U;
+}
+
+static void _check_cover(int width, int height, unsigned scale, int left, int top, bool swapped)
+{
+    assert(weather_background_can_expand(width, height));
+    uint16_t *pixels = malloc(width * height * sizeof(*pixels));
+    assert(pixels != NULL);
+    /* Red columns and green rows make both filter axes independently
+     * observable. Blue stays constant across the in-place expansion. */
+    for (int y = 0; y < WEATHER_SKY_HEIGHT; ++y)
+    {
+        for (int x = 0; x < WEATHER_SKY_WIDTH; ++x)
+        {
+            pixels[y * WEATHER_SKY_WIDTH + x] = (x % 2 ? 0xF800 : 0) | (y % 2 ? 0x07E0 : 0) | 21;
+        }
+    }
+    weather_background_expand(pixels, width, height, swapped);
+    const unsigned step = (1U << 24) / scale;
+    for (int y = 0; y < height; ++y)
+    {
+        const unsigned green = _stripe_level((top + y) * step, 63U);
+        for (int x = 0; x < width; ++x)
+        {
+            const unsigned red = _stripe_level((left + x) * step, 31U);
+            const uint16_t color = (red << 11) | (green << 5) | 21U;
+            const uint16_t expected = swapped ? (uint16_t)((color << 8) | (color >> 8)) : color;
+            assert(pixels[y * width + x] == expected);
+        }
+    }
+    free(pixels);
+}
+
 int main(void)
 {
     _check_resolver();
     _check_palettes();
     _check_scene_changes();
+    /* LVGL's 103% cover scale and crop on the S3 and P4 panels. */
+    _check_cover(368, 448, 866U, 5, 19, true);
+    _check_cover(320, 480, 878U, 31, 7, false);
+    assert(!weather_background_can_expand(WEATHER_SKY_WIDTH, WEATHER_SKY_HEIGHT));
     if (s_failures != 0)
     {
         printf("weather_theme_test: %d failures\n", s_failures);

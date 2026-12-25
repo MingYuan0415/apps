@@ -21,6 +21,23 @@ extern "C" {
 void weather_background_paint(const weather_sky_selection_t *selection,
                               bool overview, uint16_t *pixels);
 
+/**
+ * @brief Check that the panel fits the in-place filter and its two scanlines.
+ * @param width is the panel width in pixels.
+ * @param height is the panel height in pixels.
+ * @return True if the compact sky can expand to this panel.
+ */
+bool weather_background_can_expand(int width, int height);
+
+/**
+ * @brief Expand a painted sky in place, keeping the compact texture on fallback.
+ * @param pixels holds the compact sky at the start of a panel-sized buffer.
+ * @param width is the destination width in pixels.
+ * @param height is the destination height in pixels.
+ * @param swapped requests byte-swapped RGB565 for the display.
+ */
+void weather_background_expand(uint16_t *pixels, int width, int height, bool swapped);
+
 #ifdef __cplusplus
 }
 #endif

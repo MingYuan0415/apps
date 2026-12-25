@@ -170,7 +170,11 @@ static void _weather_root_layout(lv_event_t *event)
         /* Wrapped labels can extend into the light or below the shaded sky. */
         const bool multiline = header > height / 5 ||
                                header + lv_obj_get_height(state->summary) > height * 58 / 100;
-        lv_obj_set_style_image_opa(state->sky.image, multiline ? LV_OPA_40 : LV_OPA_COVER, 0);
+        const lv_opa_t opacity = multiline ? LV_OPA_40 : LV_OPA_COVER;
+        if (lv_obj_get_style_image_opa(state->sky.image, 0) != opacity)
+        {
+            lv_obj_set_style_image_opa(state->sky.image, opacity, 0);
+        }
     }
 }
 
@@ -269,7 +273,6 @@ static void _weather_root_create_outlook(weather_root_state_t *state, lv_obj_t *
         preview->image = lv_image_create(column);
         app_ui_make_passive(preview->image, false);
         lv_obj_set_size(preview->image, 32, 32);
-        lv_image_set_scale(preview->image, 205);
         preview->fallback = weather_ui_symbol(column, LV_SYMBOL_IMAGE, WEATHER_COLOR_RAIN);
         lv_obj_set_size(preview->fallback, 32, 32);
         lv_obj_set_style_text_align(preview->fallback, LV_TEXT_ALIGN_CENTER, 0);
@@ -419,14 +422,16 @@ static void _weather_root_current(weather_root_state_t *state, const weather_ser
     }
     /* Leave the bright part of the sky clear and keep the condition on its baseline. */
     const lv_font_t *display = app_ui_font(APP_THEME_FONT_DISPLAY);
-    lv_obj_update_layout(state->summary);
     const int32_t width = lv_obj_get_content_width(state->summary);
     lv_point_t size;
     lv_text_get_size(&size, value, display, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
     const lv_font_t *font = size.x > width * 3 / 4 ? app_ui_font(APP_THEME_FONT_TITLE) : display;
-    lv_obj_set_style_text_font(state->temperature, font, 0);
-    lv_obj_set_style_pad_ver(state->temperature,
-                             (lv_font_get_line_height(display) - lv_font_get_line_height(font)) / 2, 0);
+    if (lv_obj_get_style_text_font(state->temperature, 0) != font)
+    {
+        lv_obj_set_style_text_font(state->temperature, font, 0);
+        lv_obj_set_style_pad_ver(state->temperature,
+                                 (lv_font_get_line_height(display) - lv_font_get_line_height(font)) / 2, 0);
+    }
     app_ui_label_set_text_if(state->temperature, value);
     if (current == NULL)
     {
@@ -574,17 +579,17 @@ static void _weather_root_previews(weather_root_state_t *state, uint32_t changes
         &snapshot->alerts : NULL;
     const weather_service_hourly_t *hourly = snapshot != NULL && snapshot->hourly.meta.available &&
         snapshot->hourly.count ? &snapshot->hourly : NULL;
-    if ((changes & (WEATHER_SERVICE_DATA_ALERTS | WEATHER_SERVICE_DATA_CURRENT)) ||
-            (alerts != NULL && alerts->count &&
-             (clock_reset || (state->next_alert && now >= state->next_alert))))
-    {
-        _weather_root_warnings(state, alerts);
-    }
     if ((changes & WEATHER_SERVICE_DATA_HOURLY) ||
             (hourly != NULL && !hourly->meta.expired &&
              (clock_reset || (state->next_hour && now >= state->next_hour))))
     {
         _weather_root_hours(state, hourly);
+    }
+    if ((changes & (WEATHER_SERVICE_DATA_ALERTS | WEATHER_SERVICE_DATA_CURRENT)) ||
+            (alerts != NULL && alerts->count &&
+             (clock_reset || (state->next_alert && now >= state->next_alert))))
+    {
+        _weather_root_warnings(state, alerts);
     }
 }
 
@@ -609,7 +614,6 @@ static void _weather_root_title(weather_root_state_t *state)
     {
         apps_weather_location_format(place, sizeof(place), location, state->previous_location);
     }
-    lv_obj_update_layout(state->page.header);
     const lv_font_t *title_font = app_ui_font(APP_THEME_FONT_HEAD);
     lv_point_t size;
     lv_text_get_size(&size, place, title_font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
@@ -617,10 +621,10 @@ static void _weather_root_title(weather_root_state_t *state)
     if (width > 0 && size.x > width)
     {
         title_font = app_ui_font(APP_THEME_FONT_BODY);
+        lv_text_get_size(&size, place, title_font, 0, 0, width, LV_TEXT_FLAG_NONE);
     }
     /* Bound the pinned heading. Keep the full place in the scrolling forecast
      * when a city and district together would bury the observation. */
-    lv_text_get_size(&size, place, title_font, 0, 0, width, LV_TEXT_FLAG_NONE);
     const int32_t line_height = lv_font_get_line_height(title_font);
     const int32_t max_height = 2 * line_height;
     const bool compact = location != NULL && width > 0 && size.y > max_height;
@@ -665,10 +669,6 @@ static void _weather_root_render(weather_root_state_t *state)
 {
     const uint32_t changes = weather_ui_sync_snapshot(&state->snapshot, &state->previous_location);
     const weather_service_snapshot_t *snapshot = state->snapshot;
-    if (changes & WEATHER_SERVICE_DATA_LOCATION)
-    {
-        _weather_root_title(state);
-    }
     const weather_service_current_t *current = snapshot != NULL && snapshot->current.meta.available ?
         &snapshot->current : NULL;
     if (state->previous_location)
@@ -677,12 +677,21 @@ static void _weather_root_render(weather_root_state_t *state)
     }
     const weather_service_daily_t *daily = snapshot != NULL && snapshot->daily.meta.available &&
                                            snapshot->daily.count ? &snapshot->daily : NULL;
-    _weather_root_previews(state, changes);
-    _weather_root_status(state);
+    /* The header and summary have fixed column widths. Resolve both once. */
+    if (lv_obj_get_width(state->page.title) <= 0)
+    {
+        lv_obj_update_layout(state->page.root);
+    }
+    if (changes & WEATHER_SERVICE_DATA_LOCATION)
+    {
+        _weather_root_title(state);
+    }
     if (changes & (WEATHER_SERVICE_DATA_CURRENT | WEATHER_SERVICE_DATA_DAILY))
     {
         _weather_root_current(state, current, daily);
     }
+    _weather_root_previews(state, changes);
+    _weather_root_status(state);
     if (!(changes & WEATHER_SERVICE_DATA_DAILY))
     {
         return;
@@ -809,6 +818,12 @@ static void _weather_root_resume(const app_manager_page_context_t *context)
         }
     }
     _weather_root_render(state);
+    /* Setting the scale resolves the screen layout. Batch the four updates
+     * after filling in the cards instead of laying out each empty column. */
+    for (unsigned index = 0; index < WEATHER_PREVIEW_HOURS; ++index)
+    {
+        lv_image_set_scale(state->preview[index].image, 205);
+    }
     weather_ui_clock_set_active(&state->sky, true);
 }
 

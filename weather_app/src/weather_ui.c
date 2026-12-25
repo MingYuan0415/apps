@@ -36,6 +36,37 @@ static void _weather_ui_header(app_ui_page_t *page, bool overview)
     }
 }
 
+static bool _weather_ui_alloc_sky(weather_sky_t *sky, int32_t width, int32_t height,
+                                  lv_color_format_t format)
+{
+    const size_t bytes = width * height * sizeof(uint16_t);
+    sky->pixels = heap_caps_aligned_alloc(LV_DRAW_BUF_ALIGN, bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (sky->pixels == NULL)
+    {
+        return false;
+    }
+    sky->source = (lv_image_dsc_t)
+    {
+        .header =
+        {
+            .magic = LV_IMAGE_HEADER_MAGIC, .cf = format,
+            .w = width, .h = height, .stride = width * sizeof(uint16_t),
+        },
+        .data_size = bytes,
+    };
+    return true;
+}
+
+/* An opaque panel-sized image covers its entire object. Keep LVGL's cover
+ * result before the base object checks its transparent background. */
+static void _weather_ui_sky_cover(lv_event_t *event)
+{
+    if (lv_obj_get_style_image_opa(lv_event_get_target_obj(event), 0) == LV_OPA_COVER)
+    {
+        lv_event_stop_processing(event);
+    }
+}
+
 void weather_ui_sky_create(weather_sky_t *sky, app_ui_page_t *page, bool overview,
                            lv_timer_cb_t tick, void *state)
 {
@@ -44,9 +75,14 @@ void weather_ui_sky_create(weather_sky_t *sky, app_ui_page_t *page, bool overvie
     lv_obj_set_style_bg_opa(page->content, LV_OPA_TRANSP, 0);
     sky->overview = overview;
     sky->clock = app_ui_timer_create_passive(tick, 1000U, state);
-    sky->pixels = heap_caps_aligned_alloc(LV_DRAW_BUF_ALIGN, WEATHER_SKY_PIXELS * sizeof(uint16_t),
-                                          MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (sky->pixels == NULL)
+    lv_display_t *display = lv_obj_get_display(page->root);
+    const int32_t width = lv_display_get_horizontal_resolution(display);
+    const int32_t height = lv_display_get_vertical_resolution(display);
+    const lv_color_format_t format = lv_display_get_color_format(display);
+    const bool expanded = weather_background_can_expand(width, height) &&
+                          (format == LV_COLOR_FORMAT_RGB565 || format == LV_COLOR_FORMAT_RGB565_SWAPPED) &&
+                          _weather_ui_alloc_sky(sky, width, height, format);
+    if (!expanded && !_weather_ui_alloc_sky(sky, WEATHER_SKY_WIDTH, WEATHER_SKY_HEIGHT, LV_COLOR_FORMAT_RGB565))
     {
         return;
     }
@@ -61,12 +97,19 @@ void weather_ui_sky_create(weather_sky_t *sky, app_ui_page_t *page, bool overvie
     app_ui_make_passive(sky->image, false);
     lv_obj_set_ignore_layout(sky->image, true);
     lv_obj_set_floating(sky->image, true);
-    /* Overscan covers the bilinear filter's partially transparent edge. */
-    lv_obj_set_size(sky->image, LV_PCT(103), LV_PCT(103));
+    if (expanded)
+    {
+        lv_obj_set_size(sky->image, width, height);
+        lv_obj_add_event_cb(sky->image, _weather_ui_sky_cover, LV_EVENT_COVER_CHECK | LV_EVENT_PREPROCESS, NULL);
+    }
+    else
+    {
+        lv_obj_set_size(sky->image, LV_PCT(103), LV_PCT(103));
+        lv_image_set_inner_align(sky->image, LV_IMAGE_ALIGN_COVER);
+        lv_image_set_antialias(sky->image, true);
+    }
     lv_obj_center(sky->image);
     lv_obj_move_to_index(sky->image, 0);
-    lv_image_set_inner_align(sky->image, LV_IMAGE_ALIGN_COVER);
-    lv_image_set_antialias(sky->image, true);
     lv_obj_set_hidden(sky->image, true);
 }
 
@@ -91,19 +134,11 @@ void weather_ui_sky_update(weather_sky_t *sky, const weather_service_snapshot_t 
     }
     sky->selection = next;
     weather_background_paint(&next, sky->overview, sky->pixels);
+    weather_background_expand(sky->pixels, sky->source.header.w, sky->source.header.h,
+                              sky->source.header.cf == LV_COLOR_FORMAT_RGB565_SWAPPED);
     if (sky->source.data == NULL)
     {
-        sky->source = (lv_image_dsc_t)
-        {
-            .header =
-            {
-                .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565,
-                .w = WEATHER_SKY_WIDTH, .h = WEATHER_SKY_HEIGHT,
-                .stride = WEATHER_SKY_WIDTH * sizeof(uint16_t),
-            },
-            .data_size = WEATHER_SKY_PIXELS * sizeof(uint16_t),
-            .data = (const uint8_t *)sky->pixels,
-        };
+        sky->source.data = (const uint8_t *)sky->pixels;
         lv_image_set_src(sky->image, &sky->source);
         lv_obj_set_hidden(sky->image, false);
     }
@@ -193,10 +228,17 @@ lv_obj_t *weather_ui_action(lv_obj_t *parent, int flow, lv_event_cb_t callback, 
     return button;
 }
 
+static lv_obj_t *_weather_ui_label(lv_obj_t *parent, app_theme_font_id_t font_id, uint32_t color)
+{
+    lv_obj_t *label = lv_label_create(parent);
+    lv_obj_set_style_text_font(label, app_ui_font(font_id), 0);
+    lv_obj_set_style_text_color(label, lv_color_hex(color), 0);
+    return label;
+}
+
 lv_obj_t *weather_ui_caption(lv_obj_t *parent, const char *text, uint32_t color)
 {
-    lv_obj_t *label = weather_ui_text_label(parent, APP_THEME_FONT_SMALL);
-    lv_obj_set_style_text_color(label, lv_color_hex(color), 0);
+    lv_obj_t *label = _weather_ui_label(parent, APP_THEME_FONT_SMALL, color);
     lv_label_set_text(label, text);
     return label;
 }
@@ -230,12 +272,7 @@ void weather_ui_week_range(const weather_service_daily_t *daily, int32_t *low, i
 lv_obj_t *weather_ui_text_label(lv_obj_t *parent,
                                 app_theme_font_id_t font_id)
 {
-    lv_obj_t *label = lv_label_create(parent);
-    lv_obj_set_size(label, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_style_text_font(label, app_ui_font(font_id), 0);
-    lv_obj_set_style_text_color(label, lv_color_hex(WEATHER_COLOR_TEXT), 0);
-    lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
-    return label;
+    return _weather_ui_label(parent, font_id, WEATHER_COLOR_TEXT);
 }
 
 lv_obj_t *weather_ui_symbol_label(lv_obj_t *parent)
