@@ -443,9 +443,10 @@ weather sky stay fixed. The hint appears below the header when a line of
 text fits in the gap. Releasing at 25 px or more fires the refresh callback
 and keeps “正在刷新…” visible until the 140 ms return animation starts via
 `app_ui_pull_refresh_set_refreshing(false)` (or the 8 s fallback). The weather
-root page reuses `weather_service_request_refresh()`, and the settings Wi-Fi
-page reuses the scan request; when the drag starts on a clickable row it is
-handed to the row/scroll and no pull is triggered. Pages call
+root page bubbles drags from its cards to the content so a pull at the top
+can call `weather_service_request_refresh()`. Taps open the corresponding
+pages. The Wi-Fi settings page reuses the scan request and leaves drags on
+clickable network rows to normal scrolling. Pages call
 `app_ui_pull_refresh_pause()` in PAUSE and `app_ui_pull_refresh_resume()` in
 RESUME so no gesture handler or fallback timer survives a successful PAUSE.
 `app_ui_page_create_home()` has no separate content layer (root == content),

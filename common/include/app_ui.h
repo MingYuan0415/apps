@@ -200,8 +200,8 @@ typedef struct app_ui_pull_refresh
  * while the content moves down to reveal a hint below it.
  * Release past the threshold (about 25 px of 56) fires on_refresh; the
  * page then stays open at the hint until
- * app_ui_pull_refresh_set_refreshing(refresh, false). A drag that starts on a
- * clickable row is left to the row / normal scrolling.
+ * app_ui_pull_refresh_set_refreshing(refresh, false). Clickable rows can
+ * participate by bubbling pointer events to the content.
  *
  * Pages created with app_ui_page_create_home() have no separate content layer
  * (root == content) and are ignored: @p refresh is left zeroed and detached.

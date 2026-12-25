@@ -143,9 +143,10 @@ Setup 连接成功时使用共享的勾选图标。
 `app_ui_pull_refresh_resume()` 启用。在 `content` 或可点击的 root 上向下拖动时，内容
 最多下移 56 px，页头和天气背景固定。页头下方的空间足够容纳一行文字时显示刷新提示。
 下拉达到 25 px 后松手触发刷新回调，保持「正在刷新…」，直到
-`app_ui_pull_refresh_set_refreshing(false)` 或 8 s 兜底计时触发 140 ms 回弹。天气根页复用
-`weather_service_request_refresh()`，设置 Wi-Fi 页复用扫描请求；拖动起点落在可点击行上时
-交给行/滚动，不触发下拉。页面在 PAUSE 调用 `app_ui_pull_refresh_pause()`，在 RESUME
+`app_ui_pull_refresh_set_refreshing(false)` 或 8 s 兜底计时触发 140 ms 回弹。天气首页
+的卡片将拖动事件冒泡到内容区，页面位于顶部时可从卡片下拉触发
+`weather_service_request_refresh()`，轻点则打开对应页面。Wi-Fi 设置页复用扫描请求，
+从可点击的网络行起拖时正常滚动。页面在 PAUSE 调用 `app_ui_pull_refresh_pause()`，在 RESUME
 调用 `app_ui_pull_refresh_resume()`，成功 PAUSE 后不得保留手势 handler 或兜底 timer。
 `app_ui_page_create_home()` 没有独立 content 层（root == content），因此下拉刷新忽略该
 页面，attach 后状态保持清零且未挂载。控制中心顶部 52 px 下拉仍归控制中心。

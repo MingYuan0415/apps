@@ -110,6 +110,17 @@ static void _weather_root_wifi(lv_event_t *event)
     app_ui_request_open_page(APP_MANAGER_ID_WEATHER, APP_MANAGER_ID_SETTINGS_WIFI);
 }
 
+static lv_obj_t *_weather_root_action(lv_obj_t *parent, int flow, lv_event_cb_t callback, void *data)
+{
+    lv_obj_t *card = weather_ui_action(parent, flow, callback, data);
+    /* Focusing a partially visible card would scroll content away from the top. */
+    lv_obj_set_click_focusable(card, false);
+    /* Let content track the pull even when the first move leaves the card. */
+    lv_obj_set_press_lock(card, true);
+    lv_obj_set_event_bubble(card, true);
+    return card;
+}
+
 static lv_obj_t *_weather_root_row(lv_obj_t *parent)
 {
     lv_obj_t *row = weather_ui_container(parent, LV_SIZE_CONTENT, LV_FLEX_FLOW_ROW);
@@ -180,7 +191,7 @@ static void _weather_root_layout(lv_event_t *event)
 
 static void _weather_root_create_summary(weather_root_state_t *state, lv_obj_t *parent)
 {
-    state->summary = weather_ui_action(parent, LV_FLEX_FLOW_COLUMN, _weather_root_forecast, NULL);
+    state->summary = _weather_root_action(parent, LV_FLEX_FLOW_COLUMN, _weather_root_forecast, NULL);
     lv_obj_set_style_bg_opa(state->summary, LV_OPA_TRANSP, 0);
     lv_obj_set_style_pad_all(state->summary, 0, 0);
     lv_obj_set_style_pad_hor(state->summary, APP_UI_GAP_TIGHT, 0);
@@ -242,7 +253,7 @@ static int32_t _weather_root_alert_height(weather_root_state_t *state, bool trun
 
 static void _weather_root_create_outlook(weather_root_state_t *state, lv_obj_t *parent)
 {
-    state->alert = weather_ui_action(parent, LV_FLEX_FLOW_ROW, _weather_root_alerts, NULL);
+    state->alert = _weather_root_action(parent, LV_FLEX_FLOW_ROW, _weather_root_alerts, NULL);
     lv_obj_set_style_pad_column(state->alert, 4, 0);
     lv_obj_set_style_pad_hor(state->alert, APP_UI_GAP_TIGHT, 0);
     state->alert_icon = weather_ui_symbol(state->alert, LV_SYMBOL_WARNING, WEATHER_COLOR_WARNING);
@@ -252,8 +263,8 @@ static void _weather_root_create_outlook(weather_root_state_t *state, lv_obj_t *
     state->alert_count = weather_ui_caption(state->alert, "", WEATHER_COLOR_WARNING);
     weather_ui_symbol(state->alert, LV_SYMBOL_RIGHT, WEATHER_COLOR_MUTED);
     lv_obj_set_height(state->alert, APP_UI_CHIP_HEIGHT);
-    state->hourly = weather_ui_action(parent, LV_FLEX_FLOW_COLUMN, _weather_root_forecast,
-                                      (void *)APP_WEATHER_OPEN_HOURLY);
+    state->hourly = _weather_root_action(parent, LV_FLEX_FLOW_COLUMN, _weather_root_forecast,
+                                         (void *)APP_WEATHER_OPEN_HOURLY);
     lv_obj_set_style_pad_ver(state->hourly, APP_UI_GAP_TIGHT, 0);
     lv_obj_set_style_pad_row(state->hourly, 6, 0);
     lv_obj_t *heading = _weather_root_row(state->hourly);
@@ -279,8 +290,8 @@ static void _weather_root_create_outlook(weather_root_state_t *state, lv_obj_t *
         preview->temperature = weather_ui_caption(column, "", WEATHER_COLOR_TEXT);
         lv_obj_set_hidden(column, true);
     }
-    state->daily = weather_ui_action(parent, LV_FLEX_FLOW_ROW, _weather_root_forecast,
-                                     (void *)WEATHER_OPEN_DAILY);
+    state->daily = _weather_root_action(parent, LV_FLEX_FLOW_ROW, _weather_root_forecast,
+                                        (void *)WEATHER_OPEN_DAILY);
     /* A content-sized height makes LVGL clamp flex track placement to START;
      * the fixed single-row card needs an explicit height to center its text. */
     lv_obj_set_height(state->daily, APP_UI_CHIP_HEIGHT);
@@ -769,7 +780,7 @@ static void _weather_root_mount(const app_manager_page_context_t *context)
     state->empty = weather_ui_caption(state->summary, "", WEATHER_COLOR_TEXT);
     lv_obj_set_width(state->empty, LV_PCT(100));
     lv_obj_set_style_pad_top(state->empty, 4, 0);
-    state->wifi = weather_ui_action(parent, LV_FLEX_FLOW_ROW, _weather_root_wifi, NULL);
+    state->wifi = _weather_root_action(parent, LV_FLEX_FLOW_ROW, _weather_root_wifi, NULL);
     lv_obj_set_height(state->wifi, APP_UI_ROW_HEIGHT);
     lv_obj_t *wifi_icon = app_ui_image(state->wifi, APP_IMAGE_UI_WIFI, LV_SYMBOL_WIFI, 28);
     app_ui_icon_set_color(wifi_icon, WEATHER_COLOR_RAIN);
