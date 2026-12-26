@@ -215,9 +215,9 @@ drivers directly.
   “亮度 ±”, “音量 ±”, “切换静音” and “电源菜单”; unsupported audio actions are disabled and
   explained, the current value is marked “已选”, a selection saves immediately
   through App Manager and persists in NVS, and “恢复默认” asks for confirmation
-  before restoring the default bindings. The device page links to storage and
-  local time; the time page shows the clock source and links to Wi-Fi for
-  network time sync.
+  before restoring the default bindings. The device page shows “联网方式” as “Wi-Fi”, “手机共享” or “离线” and
+  links to storage and local time. The time page and Clock identify phone
+  synchronization as “手机校时”.
   Settings provides screen-off and supported standby delays, power details,
   connection management, runtime firmware information, a separate storage
   page (mount status, total/free amount, current operation, remount, refresh
@@ -304,7 +304,7 @@ drivers directly.
   the full location appears at the end of the forecast. Temperature sizing
   uses the rendered width, including the sign and degree symbol.
   Pull down or tap refresh to request an update. When offline
-  without a reading, open Wi-Fi settings and return directly to Weather.
+  without a reading, enable phone sharing or open Wi-Fi settings and return directly to Weather.
   With a reading, the offline header shows the cache or expiry label and
   the last known update time. The date appears when the local day changes.
   The root page labels cached or expired observations and highlights reused

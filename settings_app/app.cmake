@@ -31,6 +31,7 @@ set(MT_APP_PRIVATE_REQUIRES
     power_service
     sd_storage_service
     time_service
+    network_service
 )
 set(MT_APP_CAPABILITIES "")
 set(MT_APP_RESOURCE_MANIFEST resource_manifest.cmake)

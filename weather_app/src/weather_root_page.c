@@ -1,5 +1,6 @@
 #define DBG_TAG "weather_root"
 #include "mt_log.h"
+#include "network_service.h"
 
 #include "weather_app_internal.h"
 #include "apps_weather_alerts.h"
@@ -359,7 +360,10 @@ static void _weather_root_status(weather_root_state_t *state)
     weather_service_status_snapshot_t status = {0};
     const bool available = weather_service_get_status(&status) == ESP_OK;
     const bool offline = available && status.state == WEATHER_SERVICE_STATE_WAITING_NETWORK;
-    const char *message = available ? weather_ui_state_short_text(status.state) : "服务不可用";
+    const bool waiting_time = offline && network_service_get_status().route != NETWORK_ROUTE_OFFLINE &&
+                              time_service_get_quality() == TIME_SERVICE_QUALITY_INVALID;
+    const char *message = waiting_time ? "等待校时" :
+                          available ? weather_ui_state_short_text(status.state) : "服务不可用";
     app_ui_status_t color = available ? weather_ui_state_color(status.state) : APP_UI_STATUS_ERROR;
     char text[96];
     if (message[0] && !(offline && current != NULL))
@@ -385,12 +389,12 @@ static void _weather_root_status(weather_root_state_t *state)
                 APP_UI_STATUS_NEUTRAL;
     }
     _weather_root_set_status(state, text, color);
-    lv_obj_set_hidden(state->wifi, !offline || current != NULL ||
+    lv_obj_set_hidden(state->wifi, !offline || waiting_time || current != NULL ||
                       !app_manager_builtin_has_app(APP_MANAGER_ID_SETTINGS));
     const char *hint = "稍后下拉刷新";
     if (offline)
     {
-        hint = "连接 Wi-Fi 后刷新";
+        hint = waiting_time ? "校时后自动刷新" : "连接 Wi-Fi 或开启手机共享";
     }
     else if (available && (status.state == WEATHER_SERVICE_STATE_LOCATING ||
                            status.state == WEATHER_SERVICE_STATE_UPDATING))

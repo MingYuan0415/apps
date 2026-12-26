@@ -405,6 +405,9 @@ static void _clock_root_render(clock_root_state_t *state)
         app_ui_pill_set(state->source_pill, "NTP 校时",
                         APP_UI_STATUS_SUCCESS);
         break;
+    case TIME_SERVICE_QUALITY_PHONE:
+        app_ui_pill_set(state->source_pill, "手机校时", APP_UI_STATUS_SUCCESS);
+        break;
     case TIME_SERVICE_QUALITY_RTC:
         app_ui_pill_set(state->source_pill, "RTC 时间",
                         APP_UI_STATUS_ACCENT);

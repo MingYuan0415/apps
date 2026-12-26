@@ -21,6 +21,7 @@ set(MT_APP_PRIVATE_REQUIRES
     lvgl__lvgl
     mt_log
     time_service
+    network_service
     weather_service
 )
 set(MT_APP_CAPABILITIES radio)

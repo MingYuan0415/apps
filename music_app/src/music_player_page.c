@@ -369,7 +369,10 @@ static bool _player_update(music_player_state_t *state)
     }
     else if (status.state == MUSIC_PLAYBACK_ERROR)
     {
-        _player_meta(state, music_ui_failure_text(status.failure), APP_UI_STATUS_ERROR);
+        const bool interrupted = status.failure == MUSIC_SERVICE_FAILURE_NETWORK &&
+                                 music_ui_can_retry_playback(&status);
+        _player_meta(state, interrupted ? "网络中断，点按重试" : music_ui_failure_text(status.failure),
+                     APP_UI_STATUS_ERROR);
     }
     else
     {

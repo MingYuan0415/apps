@@ -3,6 +3,7 @@
 
 #include "settings_app_internal.h"
 #include "file_service.h"
+#include "network_service.h"
 
 typedef struct settings_device_state
 {
@@ -10,6 +11,7 @@ typedef struct settings_device_state
     lv_obj_t *battery_value;
     lv_obj_t *battery_meter;
     lv_obj_t *source_value;
+    lv_obj_t *internet_value;
     lv_obj_t *time_value;
     lv_obj_t *storage_value;
     lv_timer_t *refresh_timer;
@@ -45,6 +47,12 @@ static void _device_refresh(settings_device_state_t *state)
         app_ui_set_status_text(state->source_value, "未知",
                                APP_UI_STATUS_WARNING);
     }
+    const network_status_t network = network_service_get_status();
+    const char *source = network.route == NETWORK_ROUTE_WIFI ? "Wi-Fi" :
+                         network.route == NETWORK_ROUTE_PHONE ? "手机共享" : "离线";
+    app_ui_set_status_text(state->internet_value, source,
+                           network.route == NETWORK_ROUTE_OFFLINE ?
+                           APP_UI_STATUS_NEUTRAL : APP_UI_STATUS_SUCCESS);
     struct tm local_time;
     char time[12] = "--:--";
     if (time_service_get_local(&local_time) == ESP_OK)
@@ -96,12 +104,15 @@ static void _device_mount(const app_manager_page_context_t *context)
     lv_obj_t *battery_box = settings_ui_add_readout(state->page.content,
         "电量",
         &state->battery_value);
+    lv_obj_set_style_text_font(state->battery_value, app_ui_font(APP_THEME_FONT_BIGL), 0);
     state->battery_meter = settings_ui_add_meter(battery_box,
         APP_UI_COLOR_RAIN);
 
     lv_obj_t *status_group = app_ui_group_create(state->page.content);
     (void)app_ui_group_add_value(status_group, "供电来源", "读取中",
                                  &state->source_value);
+    (void)app_ui_group_add_value(status_group, "联网方式", "读取中",
+                                 &state->internet_value);
     state->time_value = settings_ui_add_link(status_group, APP_IMAGE_UI_CLOCK, LV_SYMBOL_LOOP,
         "时间设置", SETTINGS_PAGE_TIME);
     state->storage_value = settings_ui_add_link(status_group, APP_IMAGE_UI_FOLDER, LV_SYMBOL_SD_CARD,
@@ -146,6 +157,7 @@ static void _device_unmount(const app_manager_page_context_t *context)
     state->battery_value = NULL;
     state->battery_meter = NULL;
     state->source_value = NULL;
+    state->internet_value = NULL;
     state->time_value = NULL;
     state->storage_value = NULL;
 }

@@ -332,10 +332,24 @@ static void _settings_info_refresh(settings_info_state_t *state)
     const time_service_quality_t quality = time_service_get_quality();
     struct tm local_time;
     char text[64];
-    const char *quality_text = quality == TIME_SERVICE_QUALITY_NTP ? "网络校时" :
-                               (quality == TIME_SERVICE_QUALITY_RTC ? "RTC" :
-                                (quality == TIME_SERVICE_QUALITY_MANUAL ?
-                                 "手动设置" : "未校准"));
+    const char *quality_text = "未校准";
+    switch (quality)
+    {
+    case TIME_SERVICE_QUALITY_NTP:
+        quality_text = "网络校时";
+        break;
+    case TIME_SERVICE_QUALITY_PHONE:
+        quality_text = "手机校时";
+        break;
+    case TIME_SERVICE_QUALITY_RTC:
+        quality_text = "RTC";
+        break;
+    case TIME_SERVICE_QUALITY_MANUAL:
+        quality_text = "手动设置";
+        break;
+    default:
+        break;
+    }
     app_ui_set_status_text(state->source_value, quality_text,
                            quality == TIME_SERVICE_QUALITY_INVALID ?
                            APP_UI_STATUS_WARNING : APP_UI_STATUS_SUCCESS);

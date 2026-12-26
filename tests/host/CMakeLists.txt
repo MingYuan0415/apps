@@ -172,6 +172,7 @@ add_executable(files_pages_test
     ../../files_app/src/files_browse_page.c
     ../../files_app/src/files_detail_page.c
     ../../settings_app/src/settings_device_page.c
+    ../../../middleware/components/network_service/src/network_service.c
     ../../settings_app/src/settings_storage_page.c
     ../../settings_app/src/settings_ui_common.c
     ../../recorder_app/src/recorder_shared.c
@@ -181,6 +182,7 @@ add_executable(files_pages_test
 )
 
 target_include_directories(files_pages_test PRIVATE
+    ../../../middleware/components/network_service/include
     include
     ../../common/include
     ../../files_app/src

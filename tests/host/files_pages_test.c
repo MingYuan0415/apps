@@ -10,6 +10,7 @@
 #include "app_manager.h"
 #include "app_ui.h"
 #include "file_service.h"
+#include "network_service.h"
 #include "files_app_internal.h"
 #include "recorder_app_internal.h"
 
@@ -1497,6 +1498,14 @@ static void _test_unavailable_and_busy_states(void)
     const app_manager_page_context_t context = _context(&state);
     settings_device_page_definition.ops->mount(&context);
     assert(_test_find_live_label("08:30") != NULL);
+    assert(_test_find_live_label("离线") != NULL);
+    network_service_set_phone(true, false);
+    settings_device_page_definition.ops->resume(&context);
+    assert(_test_find_live_label("手机共享") != NULL);
+    network_service_set_wifi(1U);
+    settings_device_page_definition.ops->resume(&context);
+    assert(_test_find_live_label("Wi-Fi") != NULL);
+    network_service_reset();
     assert(_test_find_live_label("已挂载·忙") != NULL);
     assert(_test_find_live_label("未挂载") == NULL);
     settings_device_page_definition.ops->unmount(&context);
