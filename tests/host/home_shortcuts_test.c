@@ -28,7 +28,7 @@ typedef struct test_entry
 static test_entry_t s_entries[] =
 {
     { .key = "home_shortcut" },
-    { .key = "other" },
+    { .key = "home_style" },
 };
 
 static bool s_read_failure;

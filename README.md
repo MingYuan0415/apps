@@ -65,23 +65,39 @@ drivers directly.
   returns false without hiding the keyboard when the commit fails. Call
   `app_ui_ime_destroy()` before `app_ui_page_destroy()`: it removes
   bound textarea and content callbacks before deleting the keyboard host.
-- `home_app/`: a 60-tick ring sweeps to the current second around the local
-  time and drains at each minute boundary. When the weather summary or alert
-  needs more room, the seconds dial moves beside the time. The strip above
-  the date and battery shows a landscape in daylight from 06:00 to 17:59
-  local time and at night otherwise. The ring changes color with the scene.
-  Swipe down from the middle of the top edge to open the control center.
-  Tap the date for Calendar or the dial for Clock when those
-  Apps are installed. Tap the weather summary for conditions and location
-  details, “逐小时” for available hourly forecasts, or an active warning for
-  the alert list. Cached or expired readings carry a timestamp when known.
-  Timers remain in the control center. There is no fixed footer: swipe left on
-  the face for a panel of up to four favorite Apps, two per row, and swipe
-  right on that panel to return; two page dots mark the current page.
-  The pencil opens the favorites picker. An empty panel uses a plus icon.
-  Selection order follows `launcher_order`, and the default skips Weather.
-  The HOME key opens the complete directory from the face and returns to the
-  face from either subpage.
+- `home_app/` starts on “像素鱼缸” on first use and after a factory reset.
+  Long press anywhere on a face, including the dial or a weather button, to open
+  “主页风格”. Drag the cards horizontally, and they snap to the closest face on
+  release. Tap a side preview to center it. Tap the centered preview or “使用”
+  to apply. Going back cancels the preview.
+  The face and wallpaper filename survive restarts in `home_style`, independently
+  of favorites. A factory reset clears both preferences.
+  - “今日概览” shows a 60-tick ring that sweeps to the current second and drains
+    at each minute boundary. The dial moves beside the time when weather or
+    alerts need more room. The landscape and dial use daylight colors from
+    06:00 to 17:59 local time and night colors otherwise. Tap the date for
+    Calendar or the dial for Clock when those Apps are installed. Tap the
+    weather summary for conditions and location details, “逐小时” for hourly
+    forecasts or an active warning for the alert list. Cached and expired
+    readings carry a timestamp when known.
+  - “像素鱼缸” has four fish. Each tap drops three sinking pellets for the
+    fish to chase. The tank holds up to four feeds at once.
+  - “照片时钟” shows a built-in lighthouse. Tap to hide the readouts, then
+    tap again or wait five seconds to restore them. In “主页风格”, tap “选图”
+    for “默认壁纸” or a PNG or baseline JPEG directly under `DCIM/` on the SD
+    card. The source must match the screen exactly (368×448 on S3, 320×480
+    on P4). Home reuses the decoded wallpaper on return and keeps it visible
+    while reloading after a change on the same card. It retries a transient
+    read failure twice. If the card is removed or the image is missing or
+    invalid, the lighthouse appears. Home checks again when the card is
+    remounted or its contents change.
+  - On every face, pull down from the middle of the top edge for the control
+    center and timers. Swipe left for up to four favorite Apps, two per row.
+    Swipe right from favorites to return. Two dots mark the current page.
+    The pencil opens the picker, and a plus appears on an empty panel.
+    Favorites follow `launcher_order` and skip Weather by default.
+    HOME opens the full directory from a face and returns to the face from
+    the Home subpages.
 - `menu_app/`: registry-driven application index ordered by `launcher_order`,
   shown as a three-column wrapping grid of colorful 72 px App icons with names
   and a count. Hidden Apps, Home and the menu itself are excluded.
@@ -431,7 +447,8 @@ packaged into the single `res` partition; the width/height recorded in the
 manifest is the export size, the same SVG may register several size records,
 and kind takes `SVG|PNG|FONT`. Each App owns its artwork palette.
 SVG sources carry a `viewBox` and explicit final colors in place of
-`currentColor`. At runtime they are
+`currentColor`. Setting `shape-rendering="crispEdges"` on the SVG root selects
+nearest-neighbor sampling for pixel art. At runtime images are
 queried by semantic ID in `app_image_ids.h`; the App descriptor's `icon_id`
 points to the same resource table, and a missing resource falls back to an
 LVGL symbol in the system UI; adding a resource requires updating the manifest,
@@ -593,7 +610,7 @@ provide `app_core`, `app_theme`, `event_bus`, `chore_service`,
 `connectivity_manager`, `device_link_service`, `factory_reset_service`,
 `time_service`, `timer_service`, `power_service`, `imu_service`,
 `audio_service`, `sd_storage_service`, `recorder_service`, `weather_service`,
-`music_service`,
+`music_service`, `photo_service`,
 `onboarding_service`, `nv_storage`, `freertos`, `heap`, `fatfs`,
 `esp_app_format`, `esp_hw_support`, `mt_log` and LVGL; the authoritative
 dependency list is the root `CMakeLists.txt`. The components require ESP-IDF

@@ -72,6 +72,9 @@
 /* Home artwork. The retired card glyphs occupied 0x5770 through 0x5776. */
 #define APP_IMAGE_HOME_DAY                    0x5777U
 #define APP_IMAGE_HOME_NIGHT                  0x5778U
+#define APP_IMAGE_HOME_TANK                   0x5779U
+#define APP_IMAGE_HOME_FISH                   0x577AU
+#define APP_IMAGE_HOME_LIGHTHOUSE             0x577BU
 
 /* Shared app_ui glyph set: 0x5780-0x57BF reserved for common-owned assets.
  * Baked in the neutral INK color and recolored at runtime. */

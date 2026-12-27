@@ -16,7 +16,22 @@
   页头与内容区透出画布底色。`app_ui_icon_button_create()` 独立设置按钮热区与图标尺寸，图片缺失时使用 LVGL 符号。
   标准组件默认使用 Warm Dark 配色。可选页面配色作用于页面及其底部面板、按钮和 toast，`app_ui_page_set_palette()` 用于标准页面，`app_ui_palette_bind()` 用于自定义根画布。
   共用组件包括导航行、命令行、数值行、语义状态、分组列表（`app_ui_group_*`，行间 1 px 分隔）、胶囊按钮（`app_ui_button_set_kind` 主要/次要/危险）、分段控件（`app_ui_chip_*`）、状态胶囊（`app_ui_add_pill`）、页内模态底部面板（`app_ui_sheet_*`）、自动关闭的瞬时 toast（`app_ui_toast_show`）与共享 SVG 图标集（`assets/ui_*.svg`，经 `app_ui_image`/`app_ui_icon_set_color` 及行/动作/分组行的 `image_id` 变体使用）。尺寸与间距常量（4 px 网格、圆角 12/20/28/全圆、触控高度）位于 `app_ui_theme.h`。`app_ui_ime` 提供页面级底部输入法：中文使用 4,011 字 MIT 100ask 字典并由 app 自有 T9 状态机解析，英文/数字/符号采用手机式布局，支持九键中文和密码/文本输入；英文键盘包含数字行、三行字母和底部标点/空格/完成行，符号页为可滚动长页并带独立退格键，覆盖常用标点、数学与货币符号；语言切换放在手机输入法的左下角语言键位置；中文九键键盘为手机式布局，左侧栏在空闲时显示标点、有拼音歧义时显示拼音备选，主键区字母键上方显示 T9 数字，长按输入对应数字，底部行为符号、语言、光标、空格和完成键；组合栏只显示当前拼音，不显示 T9 数字序列；中文输入合并各匹配拼音的候选，首行显示五个候选字和展开键。展开后，九键区换成两行各六个后续候选和翻页栏，末页仍保持箭头分列两端、页码居中。键盘与候选栏保持页面全宽，app-manager 的可穿透边缘返回门控只接管真实向内手势，因此边缘功能键的点击仍按普通按键处理；键盘作为页面 Flex 子节点显示时压缩内容，样式由组件自持（app_theme 的默认主题已排除 textarea/keyboard）。
-- `home_app/`：表盘用 60 格秒环动画走到当前秒，整分时排空清零；天气摘要或预警需要更多空间时，秒环移到时分右侧。日期和电量上方的风景在本地时间 06:00–17:59 显示日景，其余时间显示夜景，秒环随之变色。从屏幕顶边中央下拉可打开控制中心。产品包含日历和时钟时，点日期可打开日历，点表盘可打开时钟。点天气摘要查看实况和地点详情，有逐小时数据时可点「逐小时」直接查看预报。缓存或过期实况标明状态和已知时间，生效预警可单独点入列表。计时保留在控制中心。底部不再固定按钮：在表盘左滑打开最多四项、每行两项的常用面板，在常用面板右滑返回表盘，底部两个圆点标示当前页。点铅笔图标进入勾选列表，清空后通过加号添加。常用应用按 `launcher_order` 排列，默认不含天气。HOME 键在表盘打开完整应用目录，在两个子页均返回表盘。
+- `home_app/` 首次使用和恢复出厂设置后默认显示「像素鱼缸」。在任一主页风格的任意位置长按，包括表盘和天气按钮，都能打开「主页风格」。
+  横向拖动卡片，松手后吸附到最近的风格。点侧边预览图将其居中，再点居中预览图或「使用」应用，直接返回则取消预览。
+  风格和壁纸文件名存入 `home_style`，与常用应用分开保存，重启后保留，恢复出厂设置时一并清除。
+  - 「今日概览」用 60 格秒环显示当前秒数，整分时排空清零。天气摘要或预警需要更多空间时，秒环移到时分右侧。
+    风景和秒环在本地时间 06:00–17:59 显示日景配色，其余时间显示夜景配色。
+    产品包含日历和时钟时，点日期可打开日历，点表盘可打开时钟。
+    点天气摘要查看实况和地点详情，点「逐小时」查看可用预报，点生效预警打开预警列表。缓存或过期实况标明状态和已知时间。
+  - 「像素鱼缸」每点一次撒下三粒缓慢下沉的鱼粮，四条小鱼会游过来争抢。鱼缸同时容纳四次投喂。
+  - 「照片时钟」默认显示内置灯塔插画。轻点可隐藏时间等信息，再点一次或等待约五秒即可恢复。
+    在「主页风格」点「选图」，可恢复「默认壁纸」或选择 SD 卡根目录下 `DCIM/` 文件夹中的 PNG 或基线 JPEG。
+    原图尺寸须与屏幕一致，S3 为 368×448，P4 为 320×480。返回主页时直接显示已解码的壁纸。
+    同一张卡的内容变化后，主页在重读期间保留原壁纸，遇到临时读取错误会再试两次。
+    拔卡、文件缺失或图片无效时显示内置灯塔，重新挂载或卡内内容更新后自动重试。
+  - 三种风格均可从屏幕顶边中央下拉打开控制中心，查看计时。左滑打开最多四项、每行两项的常用应用面板，右滑返回主页。
+    底部两个圆点标示当前页。点铅笔图标进入勾选列表，清空后通过加号添加。常用应用按 `launcher_order` 排列，默认不含天气。
+    HOME 键在主页打开完整应用目录，在主页子页返回主页。
 - `menu_app/`：由 App 注册表驱动并按 `launcher_order` 排序的应用索引，以三列换行网格
   展示彩色 72 px 应用图标与名称并显示数量。隐藏应用、主页与菜单本身不列入目录。
 - `clock_app/` 首页显示本地时间、星期、校时来源、当日进度与倒计时、秒表、专注摘要。
@@ -120,7 +135,8 @@ generation 快照；库行直接提交行操作。
 `tools/asset_pipeline/svg2png.py`（PyMuPDF）栅格化为 RGBA PNG，再经锁定的
 LVGLImage.py 转 RGB565A8 BIN 打包进唯一的 `res` 分区；manifest 记录的宽/高即导出
 尺寸，同一 SVG 可登记多条尺寸记录，kind 取值 `SVG|PNG|FONT`。应用自行定义图形配色。SVG 必须写入终色
-（不允许 `currentColor`）并带 `viewBox`。运行时通过 `app_image_ids.h` 中的语义 ID
+（不允许 `currentColor`）并带 `viewBox`。像素画在 SVG 根元素设置 `shape-rendering="crispEdges"` 可使用最近邻采样。
+运行时通过 `app_image_ids.h` 中的语义 ID
 查询，App descriptor 的 `icon_id` 指向同一资源表，缺失时由系统界面回退到 LVGL
 symbol；新增资源需要同时更新 manifest、语义 ID 和 `tests/resources`，改动 manifest
 后执行 `idf.py reconfigure`。天气状况图标为 QWeather Icons（MIT）的 `N-fill.svg`
@@ -208,7 +224,7 @@ set(EXTRA_COMPONENT_DIRS
 )
 ```
 
-在固件入口组件中声明 `PRIV_REQUIRES apps`，确保内置应用归档参与最终链接。工程还需提供 `app_core`、`app_theme`、`event_bus`、`chore_service`、`connectivity_manager`、`device_link_service`、`factory_reset_service`、`time_service`、`timer_service`、`power_service`、`imu_service`、`audio_service`、`sd_storage_service`、`recorder_service`、`weather_service`、`music_service`、`onboarding_service`、`nv_storage`、`freertos`、`heap`、`fatfs`、`esp_app_format`、`esp_hw_support`、`mt_log` 和 LVGL；具体依赖以根 `CMakeLists.txt` 为准。组件要求 ESP-IDF 5.1 或更高版本，并启用外部 RAM task stack 支持。
+在固件入口组件中声明 `PRIV_REQUIRES apps`，确保内置应用归档参与最终链接。工程还需提供 `app_core`、`app_theme`、`event_bus`、`chore_service`、`connectivity_manager`、`device_link_service`、`factory_reset_service`、`time_service`、`timer_service`、`power_service`、`imu_service`、`audio_service`、`sd_storage_service`、`recorder_service`、`weather_service`、`music_service`、`photo_service`、`onboarding_service`、`nv_storage`、`freertos`、`heap`、`fatfs`、`esp_app_format`、`esp_hw_support`、`mt_log` 和 LVGL；具体依赖以根 `CMakeLists.txt` 为准。组件要求 ESP-IDF 5.1 或更高版本，并启用外部 RAM task stack 支持。
 
 ## 宿主测试
 

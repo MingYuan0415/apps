@@ -256,6 +256,12 @@ target_compile_definitions(home_shortcuts_test PRIVATE
 
 add_apps_host_test(home_shortcuts_test home_shortcuts_test)
 
+add_executable(home_school_test home_school_test.c ../../home_app/src/home_school.c)
+target_include_directories(home_school_test PRIVATE ../../home_app/src)
+target_link_libraries(home_school_test PRIVATE m)
+configure_apps_host_target(home_school_test)
+add_apps_host_test(home_school_test home_school_test)
+
 add_executable(setup_wifi_adapter_test
     setup_wifi_adapter_test.c
     ../../setup_app/src/setup_wifi_adapter.c

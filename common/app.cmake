@@ -2,6 +2,7 @@ set(MT_APP_ID common)
 set(MT_APP_REQUIRED TRUE)
 set(MT_APP_HIDDEN TRUE)
 set(MT_APP_SOURCES
+    src/album_grid.c
     src/app_ui.c
     src/app_ui_ime.c
     src/app_ui_ime_dict.c
@@ -23,6 +24,7 @@ set(MT_APP_PRIVATE_REQUIRES
     lvgl__lvgl
     mt_log
     nv_storage
+    photo_service
 )
 set(MT_APP_CAPABILITIES "")
 set(MT_APP_RESOURCE_MANIFEST resource_manifest.cmake)

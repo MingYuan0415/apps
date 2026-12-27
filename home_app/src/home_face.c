@@ -3,6 +3,7 @@
 
 #include "home_face.h"
 #include "home_shortcuts_page.h"
+#include "home_styles_page.h"
 #include "app_image_ids.h"
 #include "app_ui_theme.h"
 #include "app_weather_ui.h"
@@ -67,6 +68,12 @@ static void _home_swipe_next(lv_event_t *event)
     app_ui_request_open_page(APP_MANAGER_ID_HOME, HOME_QUICK_PAGE_ID);
 }
 
+static void _home_choose_style(lv_event_t *event)
+{
+    _home_gesture_cancel(event);
+    app_ui_request_open_page(APP_MANAGER_ID_HOME, HOME_STYLES_PAGE_ID);
+}
+
 static void _home_weather(lv_event_t *event)
 {
     app_ui_request_open_page(APP_MANAGER_ID_WEATHER, lv_event_get_user_data(event));
@@ -96,6 +103,7 @@ static void _home_open_hourly(lv_event_t *event)
 static lv_obj_t *_home_button(lv_obj_t *parent, lv_event_cb_t callback, void *route)
 {
     lv_obj_t *button = app_ui_button_target_create(parent, LV_PCT(100), LV_SIZE_CONTENT, callback, route);
+    lv_obj_add_event_cb(button, _home_choose_style, LV_EVENT_LONG_PRESSED, NULL);
     lv_obj_set_style_radius(button, APP_UI_RADIUS_CARD, 0);
     lv_obj_set_style_bg_color(button, lv_color_hex(0x213953), LV_STATE_PRESSED);
     lv_obj_set_style_bg_opa(button, LV_OPA_COVER, LV_STATE_PRESSED);
@@ -145,8 +153,8 @@ static void _home_fit_dial(lv_event_t *event)
                                      APP_THEME_FONT_TITLE :
                                      (diameter >= HOME_DIAL_HUGE ? APP_THEME_FONT_HUGE :
                                       APP_THEME_FONT_BIGL);
-    lv_obj_set_size(face->ring, diameter, diameter);
-    lv_obj_align(face->ring, side ? LV_ALIGN_RIGHT_MID : LV_ALIGN_CENTER, 0, 0);
+    lv_obj_set_size(face->dial.ring, diameter, diameter);
+    lv_obj_align(face->dial.ring, side ? LV_ALIGN_RIGHT_MID : LV_ALIGN_CENTER, 0, 0);
     lv_obj_set_style_text_font(face->time, app_ui_font(role), 0);
     const int32_t offset = lv_font_get_line_height(app_ui_font(role)) / 2 + APP_UI_GAP;
     const int32_t quality_height = lv_font_get_line_height(app_ui_font(APP_THEME_FONT_SMALL));
@@ -164,20 +172,20 @@ static void _home_dial(home_face_t *face, lv_obj_t *root)
     lv_obj_set_gesture_bubble(stage, true);
     lv_obj_set_size(stage, LV_PCT(100), 0);
     lv_obj_set_flex_grow(stage, 1);
-    face->ring = app_ui_ring_create(stage, HOME_DIAL_FULL, 7, 0x304666);
+    face->dial.ring = app_ui_ring_create(stage, HOME_DIAL_FULL, 7, 0x304666);
     face->ring_angle = -1;
-    lv_obj_set_style_radius(face->ring, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_opa(face->ring, LV_OPA_COVER, 0);
-    lv_obj_set_style_pad_all(face->ring, 0, 0);
-    lv_obj_t *ticks = app_ui_round_ticks_create(face->ring, 60, 5);
-    face->ticks = ticks;
+    lv_obj_set_style_radius(face->dial.ring, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_opa(face->dial.ring, LV_OPA_COVER, 0);
+    lv_obj_set_style_pad_all(face->dial.ring, 0, 0);
+    lv_obj_t *ticks = app_ui_round_ticks_create(face->dial.ring, 60, 5);
+    face->dial.ticks = ticks;
     lv_obj_set_style_pad_all(ticks, 11, 0);
     lv_obj_set_style_length(ticks, 4, LV_PART_ITEMS);
     lv_obj_set_style_line_width(ticks, 2, LV_PART_ITEMS);
     lv_obj_set_style_line_color(ticks, lv_color_hex(0x6685A1), LV_PART_ITEMS);
     lv_obj_set_style_length(ticks, 8, LV_PART_INDICATOR);
     lv_obj_set_style_line_width(ticks, 3, LV_PART_INDICATOR);
-    face->seconds = _home_label(face->ring, "--", APP_THEME_FONT_HEAD, HOME_COLOR_INK);
+    face->seconds = _home_label(face->dial.ring, "--", APP_THEME_FONT_HEAD, HOME_COLOR_INK);
     face->time = _home_label(stage, "--:--", APP_THEME_FONT_TITLE, HOME_COLOR_INK);
     lv_obj_add_event_cb(stage, _home_fit_dial, LV_EVENT_SIZE_CHANGED, face);
     face->quality = _home_label(stage, "", APP_THEME_FONT_SMALL, 0xFFDF8B);
@@ -276,32 +284,110 @@ void home_page_indicator_create(lv_obj_t *root, uint8_t active_index,
     }
 }
 
-void home_face_set_hour(home_face_t *face, int hour)
+bool home_dial_set_hour(home_dial_t *dial, int hour)
 {
     const bool day = hour >= 6 && hour < 18;
     const uint32_t scene = day ? APP_IMAGE_HOME_DAY : APP_IMAGE_HOME_NIGHT;
-    if (face->scene_id == scene)
+    if (dial->scene_id == scene)
     {
-        return;
+        return false;
     }
-    face->scene_id = scene;
+    dial->scene_id = scene;
     const lv_image_dsc_t *artwork = NULL;
     if (app_manager_get_image(scene, &artwork) == ESP_OK && artwork != NULL)
     {
-        lv_image_set_src(face->horizon, artwork);
+        lv_image_set_src(dial->horizon, artwork);
     }
-    lv_obj_set_hidden(face->horizon, artwork == NULL);
-    const lv_color_t accent = lv_color_hex(day ? 0x61F4CE : 0xBEA4FF);
-    lv_obj_set_style_bg_color(face->root, lv_color_hex(day ? HOME_COLOR_DAWN : HOME_COLOR_DUSK), 0);
-    lv_obj_set_style_bg_color(face->ring, lv_color_hex(day ? 0x0B303A : 0x1C2146), 0);
-    lv_obj_set_style_arc_color(face->ring, lv_color_hex(day ? 0x215059 : 0x373B64), LV_PART_MAIN);
-    lv_obj_set_style_arc_color(face->ring, accent, LV_PART_INDICATOR);
-    lv_obj_set_style_line_color(face->ticks, accent, LV_PART_INDICATOR);
-    lv_obj_set_style_text_color(face->seconds, accent, 0);
-    lv_obj_set_style_text_color(face->charge, accent, 0);
+    lv_obj_set_hidden(dial->horizon, artwork == NULL);
+    dial->accent = lv_color_hex(day ? 0x61F4CE : 0xBEA4FF);
+    lv_obj_set_style_bg_color(lv_obj_get_parent(dial->horizon),
+                              lv_color_hex(day ? HOME_COLOR_DAWN : HOME_COLOR_DUSK), 0);
+    lv_obj_set_style_bg_color(dial->ring, lv_color_hex(day ? 0x0B303A : 0x1C2146), 0);
+    lv_obj_set_style_arc_color(dial->ring, lv_color_hex(day ? 0x215059 : 0x373B64), LV_PART_MAIN);
+    lv_obj_set_style_arc_color(dial->ring, dial->accent, LV_PART_INDICATOR);
+    lv_obj_set_style_line_color(dial->ticks, dial->accent, LV_PART_INDICATOR);
+    return true;
 }
 
-void home_face_create(home_face_t *face, lv_obj_t *screen)
+void home_face_set_hour(home_face_t *face, int hour)
+{
+    if (home_dial_set_hour(&face->dial, hour))
+    {
+        lv_obj_set_style_text_color(face->seconds, face->dial.accent, 0);
+        lv_obj_set_style_text_color(face->charge, face->dial.accent, 0);
+    }
+}
+
+static void _home_scene_tap(lv_event_t *event)
+{
+    home_face_t *face = lv_event_get_user_data(event);
+    if (face->tank.image != NULL)
+    {
+        lv_point_t point;
+        lv_indev_get_point(lv_event_get_indev(event), &point);
+        home_aquarium_feed(&face->tank, point);
+    }
+    else if (face->readouts != NULL)
+    {
+        const bool hide = !lv_obj_is_hidden(face->readouts);
+        face->hidden_at = lv_tick_get();
+        lv_obj_set_hidden(face->readouts, hide);
+        lv_obj_set_hidden(face->photo.shade, hide);
+    }
+}
+
+static void _home_scene(home_face_t *face, home_style_t style)
+{
+    lv_obj_t *root = face->root;
+    const bool tank = style == HOME_STYLE_AQUARIUM;
+    const uint32_t ink = tank ? 0xB2ECD9 : 0xFFE8CF;
+    lv_obj_t *overlay = root;
+    if (tank)
+    {
+        if (!home_aquarium_create(&face->tank, root))
+        {
+            face->time = _home_label(root, "--:--", APP_THEME_FONT_TITLE, HOME_COLOR_INK);
+            lv_obj_align(face->time, LV_ALIGN_TOP_MID, 0, 28);
+        }
+    }
+    else
+    {
+        home_photo_create(&face->photo, root);
+        overlay = lv_obj_create(root);
+        face->readouts = overlay;
+        lv_obj_remove_style_all(overlay);
+        app_ui_make_passive(overlay, false);
+        lv_obj_set_size(overlay, LV_PCT(100), LV_PCT(100));
+        face->time = _home_label(overlay, "--:--", APP_THEME_FONT_TITLE, 0xFFF7DF);
+        lv_obj_align(face->time, LV_ALIGN_TOP_LEFT, 22, 16);
+    }
+
+    lv_obj_t *row = app_ui_button_row_create(overlay, LV_SIZE_CONTENT);
+    lv_obj_set_width(row, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_column(row, 6, 0);
+    face->date = _home_label(tank ? row : overlay, "", tank ? APP_THEME_FONT_SMALL :
+                             APP_THEME_FONT_BODY, ink);
+    if (tank)
+    {
+        lv_obj_align(row, LV_ALIGN_TOP_MID, 0, 118);
+    }
+    else
+    {
+        lv_obj_align(face->date, LV_ALIGN_TOP_LEFT, 25, 94);
+        lv_obj_align(row, LV_ALIGN_TOP_RIGHT, -22, 27);
+    }
+    face->battery = _home_label(row, "--", APP_THEME_FONT_SMALL, ink);
+    face->charge = app_ui_image(row, 0, LV_SYMBOL_CHARGE, 28);
+    app_ui_icon_set_color(face->charge, ink);
+    face->quality = _home_label(overlay, "", APP_THEME_FONT_SMALL, 0xFFDF8B);
+    lv_obj_align(face->quality, tank ? LV_ALIGN_TOP_MID : LV_ALIGN_TOP_RIGHT,
+                 tank ? 0 : -22, tank ? 14 : 94);
+    lv_obj_set_hidden(face->quality, true);
+    home_page_indicator_create(overlay, 0U, 0);
+    lv_obj_add_event_cb(root, _home_scene_tap, LV_EVENT_SHORT_CLICKED, face);
+}
+
+void home_face_create(home_face_t *face, lv_obj_t *screen, home_style_t style)
 {
     lv_obj_t *root = app_ui_root_create(screen, HOME_COLOR_DUSK);
     if (root == NULL)
@@ -309,19 +395,25 @@ void home_face_create(home_face_t *face, lv_obj_t *screen)
         return;
     }
     face->root = root;
+    lv_obj_set_clickable(root, true);
+    lv_obj_add_event_cb(root, _home_gesture_cancel, LV_EVENT_GESTURE, NULL);
+    lv_obj_add_event_cb(root, _home_swipe_next, LV_EVENT_GESTURE_LEFT, NULL);
+    lv_obj_add_event_cb(root, _home_choose_style, LV_EVENT_LONG_PRESSED, NULL);
+    if (style != HOME_STYLE_TODAY)
+    {
+        _home_scene(face, style);
+        return;
+    }
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, APP_UI_PAGE_MARGIN, 0);
     lv_obj_set_style_pad_top(root, HOME_HORIZON_HEIGHT, 0);
     lv_obj_set_style_pad_row(root, APP_UI_GAP_TIGHT, 0);
     lv_obj_set_flex_align(root, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_clickable(root, true);
-    lv_obj_add_event_cb(root, _home_gesture_cancel, LV_EVENT_GESTURE, NULL);
-    lv_obj_add_event_cb(root, _home_swipe_next, LV_EVENT_GESTURE_LEFT, NULL);
     /* The passive horizon fills the pull band, leaving the date fully tappable below it. */
-    face->horizon = lv_image_create(root);
-    app_ui_make_passive(face->horizon, false);
-    lv_obj_set_ignore_layout(face->horizon, true);
-    lv_obj_align(face->horizon, LV_ALIGN_TOP_MID, 0, -HOME_HORIZON_HEIGHT);
+    face->dial.horizon = lv_image_create(root);
+    app_ui_make_passive(face->dial.horizon, false);
+    lv_obj_set_ignore_layout(face->dial.horizon, true);
+    lv_obj_align(face->dial.horizon, LV_ALIGN_TOP_MID, 0, -HOME_HORIZON_HEIGHT);
     _home_status(face, root);
     _home_dial(face, root);
     if (app_manager_builtin_has_app(APP_MANAGER_ID_WEATHER))

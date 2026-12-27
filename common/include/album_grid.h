@@ -11,7 +11,7 @@ extern "C" {
 typedef struct album_grid album_grid_t;
 typedef void (*album_open_cb_t)(void *context, uint32_t index);
 
-/** @brief Mount a borrowed photo index below the heading in the page-owned viewport. */
+/** @brief Mount a borrowed photo index for an album or picker in a page-owned viewport. */
 album_grid_t *album_grid_create(lv_obj_t *viewport, int32_t top, const photo_result_t *index,
                                 int32_t scroll_y, album_open_cb_t open, void *context);
 /** @brief Poll thumbnails and fill the visible rows from the foreground UI timer. */

@@ -13,6 +13,8 @@
 
 #define HOME_SHORTCUT_KEY     "home_shortcut"
 #define HOME_SHORTCUT_VERSION 2U
+#define HOME_STYLE_KEY        "home_style"
+#define HOME_STYLE_VERSION    1U
 
 typedef struct home_shortcut_blob
 {
@@ -106,9 +108,70 @@ esp_err_t home_app_persistence_save(const home_shortcut_prefs_t *prefs)
     return nv_storage_set_blob(HOME_SHORTCUT_KEY, &blob, sizeof(blob));
 }
 
+typedef struct home_style_blob
+{
+    uint8_t version;
+    uint8_t style;
+    char wallpaper[HOME_WALLPAPER_BYTES];
+} home_style_blob_t;
+
+static bool _home_style_valid(unsigned style, const char *name)
+{
+    return style < HOME_STYLE_COUNT && memchr(name, '\0', HOME_WALLPAPER_BYTES) &&
+           name[0] != '.' && strpbrk(name, "/\\") == NULL;
+}
+
+esp_err_t home_style_load(home_style_prefs_t *prefs)
+{
+    if (prefs == NULL)
+    {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *prefs = (home_style_prefs_t)
+    {
+        .style = HOME_STYLE_AQUARIUM
+    };
+
+    home_style_blob_t blob;
+    size_t size = sizeof(blob);
+    const esp_err_t result = nv_storage_get_blob(HOME_STYLE_KEY, &blob, &size);
+    if (result == ESP_ERR_NVS_NOT_FOUND || result == ESP_ERR_NVS_INVALID_LENGTH)
+    {
+        return ESP_OK;
+    }
+    if (result != ESP_OK)
+    {
+        return result;
+    }
+    if (size != sizeof(blob) || blob.version != HOME_STYLE_VERSION ||
+            !_home_style_valid(blob.style, blob.wallpaper))
+    {
+        return ESP_OK;
+    }
+
+    prefs->style = (home_style_t)blob.style;
+    memcpy(prefs->wallpaper, blob.wallpaper, sizeof(prefs->wallpaper));
+    return ESP_OK;
+}
+
+esp_err_t home_style_save(const home_style_prefs_t *prefs)
+{
+    if (prefs == NULL || !_home_style_valid(prefs->style, prefs->wallpaper))
+    {
+        return ESP_ERR_INVALID_ARG;
+    }
+    home_style_blob_t blob = {.version = HOME_STYLE_VERSION, .style = (uint8_t)prefs->style};
+    memcpy(blob.wallpaper, prefs->wallpaper, strlen(prefs->wallpaper) + 1U);
+    return nv_storage_set_blob(HOME_STYLE_KEY, &blob, sizeof(blob));
+}
+
 esp_err_t home_app_persistence_reset(void)
 {
-    const esp_err_t result = nv_storage_erase_key(HOME_SHORTCUT_KEY);
-
-    return result == ESP_ERR_NVS_NOT_FOUND ? ESP_OK : result;
+    const esp_err_t shortcuts = nv_storage_erase_key(HOME_SHORTCUT_KEY);
+    const esp_err_t style = nv_storage_erase_key(HOME_STYLE_KEY);
+    if (shortcuts != ESP_OK && shortcuts != ESP_ERR_NVS_NOT_FOUND)
+    {
+        return shortcuts;
+    }
+    return style == ESP_ERR_NVS_NOT_FOUND ? ESP_OK : style;
 }

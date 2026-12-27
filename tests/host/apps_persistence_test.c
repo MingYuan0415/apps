@@ -13,8 +13,8 @@
 #include "nvs.h"
 
 #define TEST_KEY_CAPACITY   16U
-#define TEST_BLOB_CAPACITY  160U
-#define TEST_ENTRY_CAPACITY 3U
+#define TEST_BLOB_CAPACITY  258U
+#define TEST_ENTRY_CAPACITY 4U
 
 typedef struct test_entry
 {
@@ -104,6 +104,7 @@ static void _test_reset(void)
     memcpy(s_entries[0].key, "home_shortcut", sizeof("home_shortcut"));
     memcpy(s_entries[1].key, "level_cal", sizeof("level_cal"));
     memcpy(s_entries[2].key, "flybirds_pref", sizeof("flybirds_pref"));
+    memcpy(s_entries[3].key, "home_style", sizeof("home_style"));
     s_next_get_result = ESP_OK;
     s_next_erase_result = ESP_OK;
 }
@@ -263,6 +264,48 @@ static void _test_storage_errors_propagate(void)
     assert(!_find_entry("flybirds_pref")->present);
 }
 
+static void test_home_style(void)
+{
+    _test_reset();
+    home_style_prefs_t style;
+    assert(home_style_load(&style) == ESP_OK);
+    assert(style.style == HOME_STYLE_AQUARIUM && style.wallpaper[0] == '\0');
+
+    const home_style_prefs_t today = {.style = HOME_STYLE_TODAY};
+    assert(home_style_save(&today) == ESP_OK);
+    assert(home_style_load(&style) == ESP_OK);
+    assert(style.style == HOME_STYLE_TODAY && style.wallpaper[0] == '\0');
+
+    const home_style_prefs_t saved = {.style = HOME_STYLE_PHOTO, .wallpaper = "海边.JPG"};
+    assert(home_style_save(&saved) == ESP_OK);
+    const home_shortcut_prefs_t shortcuts = {.configured = true, .count = 1U, .app_ids = {"clock"}};
+    assert(home_app_persistence_save(&shortcuts) == ESP_OK);
+    s_next_get_result = ESP_FAIL;
+    assert(home_style_load(&style) == ESP_FAIL);
+    assert(style.style == HOME_STYLE_AQUARIUM && style.wallpaper[0] == '\0');
+    assert(home_style_load(&style) == ESP_OK);
+    assert(style.style == saved.style && strcmp(style.wallpaper, saved.wallpaper) == 0);
+
+    home_style_prefs_t invalid = {.style = HOME_STYLE_PHOTO, .wallpaper = "../IMG.JPG"};
+    assert(home_style_save(&invalid) == ESP_ERR_INVALID_ARG);
+    assert(apps_factory_reset_persisted_state() == ESP_OK);
+    assert(!_find_entry("home_style")->present && !_find_entry("home_shortcut")->present);
+    assert(home_style_load(&style) == ESP_OK);
+    assert(style.style == HOME_STYLE_AQUARIUM && style.wallpaper[0] == '\0');
+
+    test_entry_t *entry = _find_entry("home_style");
+    assert(home_style_save(&saved) == ESP_OK);
+    ++entry->data[0]; /* Unknown version. */
+    assert(home_style_load(&style) == ESP_OK && style.style == HOME_STYLE_AQUARIUM);
+    assert(home_style_save(&saved) == ESP_OK);
+    entry->data[1] = HOME_STYLE_COUNT;
+    assert(home_style_load(&style) == ESP_OK && style.style == HOME_STYLE_AQUARIUM);
+    assert(home_style_save(&saved) == ESP_OK);
+    memset(entry->data + 2, 'A', entry->size - 2U);
+    assert(home_style_load(&style) == ESP_OK);
+    assert(style.style == HOME_STYLE_AQUARIUM && style.wallpaper[0] == '\0');
+}
+
 int main(void)
 {
     _test_absent_values_use_defaults();
@@ -270,5 +313,6 @@ int main(void)
     _test_corrupted_blob_falls_back();
     _test_oversized_preferences_use_defaults();
     _test_storage_errors_propagate();
+    test_home_style();
     return 0;
 }
