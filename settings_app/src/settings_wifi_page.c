@@ -376,13 +376,13 @@ static void _wifi_render_lists(settings_wifi_state_t *state)
                        (unsigned)((ip >> 16) & 255U), (unsigned)(ip >> 24));
         if (state->list.connected_index != UINT8_MAX)
         {
-            _wifi_add_row(state, app_ui_group_create(state->current), state->connected, detail,
+            _wifi_add_row(state, state->current, state->connected, detail,
                           state->list.connected_index, APP_UI_STATUS_SUCCESS);
         }
         else
         {
-            settings_ui_add_detail(app_ui_group_create(state->current), "网络", state->connected);
-            app_ui_add_body_label(state->current, detail);
+            (void)app_ui_group_add_network(state->current, state->connected, detail,
+                                           APP_UI_STATUS_SUCCESS, NULL, NULL);
         }
     }
     lv_obj_set_hidden(state->nearby, !state->online);
@@ -711,24 +711,42 @@ static void _wifi_mount(const app_manager_page_context_t *context)
     lv_obj_t *info = app_ui_group_create(content);
     app_ui_group_add_switch(info, "Wi-Fi 开关", NULL, _wifi_power, state, &state->online_switch);
     app_ui_group_add_value(info, "状态", "读取中", &state->status_value);
+    state->current = _wifi_column(info);
     state->attempt_name = settings_ui_add_detail(info, "正在尝试", "");
     state->attempt_name_row = lv_obj_get_parent(lv_obj_get_parent(state->attempt_name));
     state->attempt_progress = settings_ui_add_detail(info, "尝试进度", "");
     state->attempt_progress_row = lv_obj_get_parent(lv_obj_get_parent(state->attempt_progress));
     state->notice = app_ui_add_body_label(content, "");
     lv_obj_set_hidden(state->notice, true);
-    state->current = _wifi_column(content);
     state->nearby = _wifi_column(content);
-    app_ui_add_section(state->nearby, "附近网络");
-    state->scan_hint = app_ui_add_body_label(state->nearby, "读取中");
+    lv_obj_t *nearby_header = lv_obj_create(state->nearby);
+    lv_obj_remove_style_all(nearby_header);
+    lv_obj_set_width(nearby_header, LV_PCT(100));
+    lv_obj_set_height(nearby_header, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(nearby_header, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(nearby_header, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(nearby_header, APP_UI_GAP_TIGHT, 0);
+    app_ui_make_passive(nearby_header, false);
+    lv_obj_t *nearby_text = lv_obj_create(nearby_header);
+    lv_obj_remove_style_all(nearby_text);
+    lv_obj_set_width(nearby_text, 0);
+    lv_obj_set_flex_grow(nearby_text, 1);
+    lv_obj_set_height(nearby_text, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(nearby_text, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(nearby_text, 0, 0);
+    app_ui_make_passive(nearby_text, false);
+    lv_obj_t *nearby_title = app_ui_add_section(nearby_text, "附近网络");
+    lv_obj_set_style_pad_top(nearby_title, 0, 0);
+    lv_obj_set_style_pad_left(nearby_title, 0, 0);
+    state->scan_hint = app_ui_add_body_label(nearby_text, "读取中");
     lv_obj_set_style_text_font(state->scan_hint, app_ui_font(APP_THEME_FONT_SMALL), 0);
-    lv_obj_t *tools = app_ui_button_row_create(state->nearby, APP_UI_CHIP_HEIGHT);
-    lv_obj_set_flex_align(tools, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(tools, APP_UI_BUTTON_HEIGHT, 0);
-    (void)app_ui_icon_button_create(tools, APP_IMAGE_UI_REFRESH, LV_SYMBOL_REFRESH,
-                                    APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY, _wifi_rescan, state);
-    (void)app_ui_icon_button_create(tools, APP_IMAGE_UI_PLUS, LV_SYMBOL_PLUS,
-                                    APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY, _wifi_manual, state);
+    (void)app_ui_icon_button_create(nearby_header, APP_IMAGE_UI_REFRESH, LV_SYMBOL_REFRESH,
+                                    APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY, _wifi_rescan,
+                                    state);
+    (void)app_ui_icon_button_create(nearby_header, APP_IMAGE_UI_PLUS, LV_SYMBOL_PLUS,
+                                    APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY, _wifi_manual,
+                                    state);
     state->scan_list = _wifi_column(state->nearby);
     state->saved_list = _wifi_column(content);
     state->forget_group = app_ui_group_create(content);

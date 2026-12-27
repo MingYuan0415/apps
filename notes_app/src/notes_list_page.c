@@ -17,7 +17,10 @@
 typedef struct notes_list_state
 {
     app_ui_page_t page;
+    lv_obj_t *records;
     lv_obj_t *filters;
+    lv_obj_t *all_filter;
+    lv_obj_t *todo_filter;
     lv_obj_t *add_button;
     lv_obj_t *action_sheet;
     lv_obj_t *delete_sheet;
@@ -196,8 +199,7 @@ static lv_obj_t *_notes_list_text_column(lv_obj_t *row,
         lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
         lv_obj_set_style_text_font(title, title_font, 0);
         lv_obj_set_style_text_color(title,
-                                    lv_color_hex(done ? APP_UI_COLOR_MUTED :
-                                            APP_UI_COLOR_TEXT), 0);
+                                    lv_color_hex(done ? NOTES_COLOR_SECONDARY : NOTES_COLOR_INK), 0);
         app_ui_make_passive(title, false);
         if (has_title)
         {
@@ -220,8 +222,8 @@ static lv_obj_t *_notes_list_text_column(lv_obj_t *row,
             lv_label_set_long_mode(summary, LV_LABEL_LONG_DOT);
             lv_obj_set_style_text_font(summary, summary_font, 0);
             const char *status = todo ? (done ? "已完成" : "未完成") : "";
-            const uint32_t color = todo ? (done ? APP_UI_COLOR_SUCCESS : APP_UI_COLOR_RAIN) :
-                                   APP_UI_COLOR_MUTED;
+            const uint32_t color = todo ? (done ? 0x166044 : 0x963723) :
+                                   NOTES_COLOR_SECONDARY;
             lv_obj_set_style_text_color(summary, lv_color_hex(color), 0);
             app_ui_make_passive(summary, false);
             lv_label_set_text_fmt(summary, "%s%s%.*s", status, todo && has_summary ? " · " : "",
@@ -237,32 +239,21 @@ static void _notes_list_more_event(lv_event_t *event);
 static lv_obj_t *_notes_list_more_button(lv_obj_t *row,
         const notes_record_t *record, notes_list_state_t *state)
 {
-    lv_obj_t *button = lv_button_create(row);
+    lv_obj_t *button = app_ui_button_target_create(row, APP_UI_CHIP_HEIGHT, APP_UI_CHIP_HEIGHT,
+        _notes_list_more_event, state);
     if (button == NULL)
     {
         return NULL;
     }
-    lv_obj_remove_style_all(button);
-    app_ui_click_only(button);
-    lv_obj_set_size(button, APP_UI_CHIP_HEIGHT, APP_UI_CHIP_HEIGHT);
     lv_obj_set_style_radius(button, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_opa(button, LV_OPA_TRANSP, 0);
     lv_obj_set_style_bg_opa(button, LV_OPA_COVER, LV_STATE_PRESSED);
-    lv_obj_set_style_bg_color(button,
-                              lv_color_hex(APP_UI_COLOR_SURFACE_HI),
-                              LV_STATE_PRESSED);
-    lv_obj_set_style_pad_all(button, 0, 0);
-    lv_obj_set_flex_flow(button, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(button, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_bg_color(button, lv_color_hex(NOTES_COLOR_PRESSED), LV_STATE_PRESSED);
     lv_obj_set_user_data(button, (void *)(uintptr_t)record->id);
-    lv_obj_add_event_cb(button, _notes_list_more_event, LV_EVENT_CLICKED,
-                        state);
-    lv_obj_t *icon = app_ui_image(button, APP_IMAGE_UI_MORE, LV_SYMBOL_LIST,
-                                  20);
+    lv_obj_t *icon = app_ui_image(button, APP_IMAGE_UI_MORE, LV_SYMBOL_LIST, 28);
     if (icon != NULL)
     {
-        app_ui_icon_set_color(icon, APP_UI_COLOR_MUTED);
+        app_ui_icon_set_color(icon, NOTES_COLOR_SECONDARY);
         lv_obj_center(icon);
     }
     return button;
@@ -275,26 +266,20 @@ static lv_obj_t *_notes_list_add_row(notes_list_state_t *state, lv_obj_t *list,
     {
         return NULL;
     }
-    const bool divider = lv_obj_get_child_count(list) != 0U;
-    lv_obj_t *row = lv_button_create(list);
+    lv_obj_t *row = app_ui_button_target_create(list, LV_PCT(100), LV_SIZE_CONTENT,
+        _notes_list_row_event, state);
     if (row == NULL)
     {
         return NULL;
     }
-    lv_obj_remove_style_all(row);
-    app_ui_click_only(row);
-    lv_obj_set_width(row, LV_PCT(100));
-    lv_obj_set_height(row, LV_SIZE_CONTENT);
+    const bool done = (record->flags & NOTES_FLAG_DONE) != 0U;
+    const bool todo = (record->flags & NOTES_FLAG_TODO) != 0U;
+    const uint32_t paper = !todo ? NOTES_COLOR_PAPER : done ? 0xD4EBDD : 0xFFDFC4;
     lv_obj_set_style_min_height(row, APP_UI_ROW_HEIGHT, 0);
-    lv_obj_set_style_bg_color(row, lv_color_hex(APP_UI_COLOR_SURFACE_HI), LV_STATE_PRESSED);
-    lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_PRESSED);
-    lv_obj_set_style_radius(row, APP_UI_RADIUS_CONTROL, LV_STATE_PRESSED);
-    if (divider)
-    {
-        lv_obj_set_style_border_side(row, LV_BORDER_SIDE_TOP, 0);
-        lv_obj_set_style_border_width(row, 1, 0);
-        lv_obj_set_style_border_color(row, lv_color_hex(APP_UI_COLOR_HAIRLINE), 0);
-    }
+    lv_obj_set_style_bg_color(row, lv_color_hex(paper), 0);
+    lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(row, lv_color_hex(NOTES_COLOR_PRESSED), LV_STATE_PRESSED);
+    lv_obj_set_style_radius(row, 8, 0);
     lv_obj_set_style_pad_left(row, APP_UI_GAP, 0);
     lv_obj_set_style_pad_right(row, 4, 0);
     lv_obj_set_style_pad_ver(row, 4, 0);
@@ -302,9 +287,9 @@ static lv_obj_t *_notes_list_add_row(notes_list_state_t *state, lv_obj_t *list,
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_gesture_bubble(row, true);
     lv_obj_set_scrollable(row, false);
     lv_obj_set_user_data(row, (void *)(uintptr_t)record->id);
-    lv_obj_add_event_cb(row, _notes_list_row_event, LV_EVENT_CLICKED, state);
 
     (void)_notes_list_text_column(row, record, app_ui_font(APP_THEME_FONT_BODY));
     (void)_notes_list_more_button(row, record, state);
@@ -314,8 +299,7 @@ static lv_obj_t *_notes_list_add_row(notes_list_state_t *state, lv_obj_t *list,
 static lv_obj_t *_notes_list_add_records(notes_list_state_t *state, bool created)
 {
     lv_obj_t *new_row = NULL;
-    lv_obj_t *list = state->page.content;
-    lv_obj_t *group = NULL;
+    lv_obj_t *list = state->records;
     bool pinned_group = false;
     uint32_t ids[NOTES_MAX_ITEMS];
     const size_t ordered = notes_store_sorted_ids(ids, NOTES_MAX_ITEMS);
@@ -337,27 +321,28 @@ static lv_obj_t *_notes_list_add_records(notes_list_state_t *state, bool created
             continue;
         }
         const bool pinned = (record->flags & NOTES_FLAG_PINNED) != 0U;
-        if (group == NULL || pinned != pinned_group)
+        if (pinned && !pinned_group)
         {
-            if (pinned)
-            {
-                lv_obj_t *heading = app_ui_button_row_create(list,
-                    lv_font_get_line_height(app_ui_font(APP_THEME_FONT_SMALL)));
-                lv_obj_set_flex_align(heading, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                                      LV_FLEX_ALIGN_CENTER);
-                lv_obj_set_style_pad_column(heading, 4, 0);
-                lv_obj_t *icon = app_ui_image(heading, APP_IMAGE_UI_PIN, LV_SYMBOL_LIST, 20);
-                app_ui_icon_set_color(icon, APP_UI_COLOR_RAIN);
-                lv_obj_t *title = app_ui_add_section(heading, "置顶");
-                lv_obj_set_width(title, LV_SIZE_CONTENT);
-                lv_obj_set_style_pad_all(title, 0, 0);
-                lv_obj_set_style_text_color(title, lv_color_hex(APP_UI_COLOR_RAIN), 0);
-            }
-            group = app_ui_group_create(list);
-            lv_obj_set_gesture_bubble(group, true);
-            pinned_group = pinned;
+            lv_obj_t *heading = app_ui_button_row_create(list,
+                lv_font_get_line_height(app_ui_font(APP_THEME_FONT_SMALL)));
+            lv_obj_set_flex_align(heading, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                                  LV_FLEX_ALIGN_CENTER);
+            lv_obj_set_style_pad_column(heading, 4, 0);
+            lv_obj_t *icon = app_ui_image(heading, APP_IMAGE_UI_PIN, LV_SYMBOL_LIST, 20);
+            app_ui_icon_set_color(icon, NOTES_COLOR_GOLD);
+            lv_obj_t *title = app_ui_add_section(heading, "置顶");
+            lv_obj_set_width(title, LV_SIZE_CONTENT);
+            lv_obj_set_style_pad_all(title, 0, 0);
+            lv_obj_set_style_text_color(title, lv_color_hex(NOTES_COLOR_GOLD), 0);
         }
-        lv_obj_t *row = _notes_list_add_row(state, group, record);
+        lv_obj_t *row = _notes_list_add_row(state, list, record);
+        if (row != NULL && pinned)
+        {
+            lv_obj_set_style_border_side(row, LV_BORDER_SIDE_TOP, 0);
+            lv_obj_set_style_border_width(row, 3, 0);
+            lv_obj_set_style_border_color(row, lv_color_hex(NOTES_COLOR_GOLD), 0);
+        }
+        pinned_group = pinned;
         if (created && new_row == NULL && !pinned && unfinished == state->creating_todo)
         {
             new_row = row;
@@ -383,8 +368,6 @@ static lv_obj_t *_notes_list_add_records(notes_list_state_t *state, bool created
     {
         lv_obj_t *empty = app_ui_add_empty_state(list, ordered == 0U ? "还没有备忘录" :
             "没有未完成的待办", ordered == 0U ? "记下想法，或添加待办" : "到“全部”查看所有记录");
-        lv_obj_set_style_pad_top(empty, APP_UI_GAP, 0);
-        lv_obj_set_flex_grow(empty, 1);
         if (ordered == 0U)
         {
             lv_obj_t *icon = app_ui_image(empty, APP_IMAGE_NOTES_ICON, LV_SYMBOL_FILE, 64);
@@ -398,7 +381,8 @@ static lv_obj_t *_notes_list_add_records(notes_list_state_t *state, bool created
         (void)snprintf(clear_text, sizeof(clear_text), "清理已完成 (%u)", (unsigned)completed);
         lv_obj_t *row = app_ui_button_row_create(list, APP_UI_CHIP_HEIGHT);
         lv_obj_set_gesture_bubble(row, true);
-        (void)app_ui_button_create(row, clear_text, _notes_list_clear_event, state);
+        lv_obj_t *clear = app_ui_button_create(row, clear_text, _notes_list_clear_event, state);
+        lv_obj_set_style_bg_color(clear, lv_color_hex(NOTES_COLOR_SURFACE), 0);
     }
     return new_row;
 }
@@ -448,7 +432,7 @@ static void _notes_list_add_warning(lv_obj_t *list, size_t corrupt)
 
 static void _notes_list_show_error(notes_list_state_t *state)
 {
-    lv_obj_t *block = app_ui_add_empty_state(state->page.content, "无法读取备忘录",
+    lv_obj_t *block = app_ui_add_empty_state(state->records, "无法读取备忘录",
         "存储暂时不可用，请重试");
     lv_obj_t *row = app_ui_button_row_create(block, APP_UI_BUTTON_HEIGHT);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -486,10 +470,10 @@ static void _notes_list_rebuild(notes_list_state_t *state, bool preserve_scroll)
     }
     state->rebuild_pending = false;
     lv_obj_t *new_row = NULL;
-    lv_obj_t *list = state->page.content;
+    lv_obj_t *list = state->records;
     if (preserve_scroll && state->storage_ok && !state->filter_changed)
     {
-        state->scroll_y[state->pending_only] = lv_obj_get_scroll_y(list);
+        state->scroll_y[state->pending_only] = lv_obj_get_scroll_y(state->page.content);
     }
     state->filter_changed = false;
     lv_obj_clean(list);
@@ -520,23 +504,24 @@ static void _notes_list_rebuild(notes_list_state_t *state, bool preserve_scroll)
         }
         state->count_before_create = 0U;
         state->pending_only = populated && state->pending_only;
-        app_ui_chip_set_selected(lv_obj_get_child(state->filters, 0), !state->pending_only);
-        app_ui_chip_set_selected(lv_obj_get_child(state->filters, 1), state->pending_only);
+        app_ui_chip_set_selected(state->all_filter, !state->pending_only);
+        app_ui_chip_set_selected(state->todo_filter, state->pending_only);
         if (notes_store_corrupt_count() > 0U)
         {
             _notes_list_add_warning(list, notes_store_corrupt_count());
         }
         new_row = _notes_list_add_records(state, created);
     }
-    lv_obj_update_layout(list);
-    const int32_t travel = lv_obj_get_scroll_y(list) + lv_obj_get_scroll_bottom(list);
+    lv_obj_t *viewport = state->page.content;
+    lv_obj_update_layout(viewport);
+    const int32_t travel = lv_obj_get_scroll_y(viewport) + lv_obj_get_scroll_bottom(viewport);
     if (travel <= 0)
     {
         state->scroll_y[state->pending_only] = 0;
     }
-    lv_obj_set_scrollable(list, travel > 0);
-    lv_obj_set_scroll_dir(list, travel > 0 ? LV_DIR_VER : LV_DIR_NONE);
-    lv_obj_scroll_to_y(list, state->storage_ok ? state->scroll_y[state->pending_only] : 0, LV_ANIM_OFF);
+    lv_obj_set_scrollable(viewport, travel > 0);
+    lv_obj_set_scroll_dir(viewport, travel > 0 ? LV_DIR_VER : LV_DIR_NONE);
+    lv_obj_scroll_to_y(viewport, state->storage_ok ? state->scroll_y[state->pending_only] : 0, LV_ANIM_OFF);
     if (new_row != NULL)
     {
         lv_obj_scroll_to_view_recursive(new_row, LV_ANIM_OFF);
@@ -553,7 +538,7 @@ static void _notes_list_filter_event(lv_event_t *event)
         return;
     }
     const bool pending = code == LV_EVENT_GESTURE_LEFT ||
-                         (code == LV_EVENT_CLICKED && lv_event_get_current_target(event) == lv_obj_get_child(state->filters, 1));
+                         (code == LV_EVENT_CLICKED && lv_event_get_current_target(event) == state->todo_filter);
     if (state->job_active || !state->storage_ok || notes_store_count() == 0U || state->pending_only == pending)
     {
         return;
@@ -1039,6 +1024,17 @@ static void _notes_list_new_event(lv_event_t *event)
     }
 }
 
+static lv_obj_t *_notes_list_filter(notes_list_state_t *state, const char *text)
+{
+    lv_obj_t *button = app_ui_chip_create(state->filters, text, _notes_list_filter_event, state);
+    lv_obj_set_style_radius(button, 8, 0);
+    lv_obj_set_style_radius(button, 8, LV_STATE_PRESSED);
+    lv_obj_set_style_bg_color(button, lv_color_hex(0x473526), LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(button, lv_color_hex(0x624930), LV_STATE_PRESSED);
+    lv_obj_set_style_border_color(button, lv_color_hex(NOTES_COLOR_GOLD), LV_STATE_CHECKED);
+    return button;
+}
+
 static void _notes_list_mount(const app_manager_page_context_t *context)
 {
     notes_list_state_t *state = context->state;
@@ -1047,24 +1043,33 @@ static void _notes_list_mount(const app_manager_page_context_t *context)
     {
         return;
     }
+    app_ui_page_set_palette(&state->page, &notes_palette);
     app_ui_page_set_subtitle(&state->page, "加载中…");
     lv_label_set_long_mode(state->page.title, LV_LABEL_LONG_WRAP);
-    state->filters = app_ui_chip_row_create(state->page.root);
-    lv_obj_move_to_index(state->filters, 1);
-    lv_obj_set_width(state->filters, LV_PCT(90));
-    lv_obj_set_flex_align(state->page.root, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    state->filters = app_ui_chip_row_create(state->page.content);
     lv_obj_set_style_pad_column(state->filters, 4, 0);
-    (void)app_ui_chip_create(state->filters, "全部", _notes_list_filter_event, state);
-    (void)app_ui_chip_create(state->filters, "待办", _notes_list_filter_event, state);
+    lv_obj_set_style_bg_opa(state->filters, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_pad_hor(state->filters, 0, 0);
+    state->all_filter = _notes_list_filter(state, "全部");
+    state->todo_filter = _notes_list_filter(state, "待办");
     lv_obj_set_hidden(state->filters, true);
     lv_obj_add_event_cb(state->page.content, _notes_list_filter_event, LV_EVENT_GESTURE, state);
     lv_obj_add_event_cb(state->page.content, _notes_list_filter_event, LV_EVENT_GESTURE_LEFT, state);
     lv_obj_add_event_cb(state->page.content, _notes_list_filter_event, LV_EVENT_GESTURE_RIGHT, state);
     lv_obj_set_style_pad_bottom(state->page.content, APP_UI_GAP_TIGHT, 0);
     lv_obj_set_style_pad_row(state->page.content, APP_UI_GAP_TIGHT, 0);
+    state->records = lv_obj_create(state->page.content);
+    lv_obj_remove_style_all(state->records);
+    lv_obj_set_size(state->records, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(state->records, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(state->records, APP_UI_GAP_TIGHT, 0);
+    app_ui_make_passive(state->records, false);
+    lv_obj_set_gesture_bubble(state->records, true);
     state->add_button = app_ui_page_set_action(&state->page, APP_IMAGE_UI_PLUS, LV_SYMBOL_PLUS,
         _notes_list_new_event, state);
+    lv_obj_set_style_bg_color(state->add_button, lv_color_hex(NOTES_COLOR_GOLD), 0);
+    lv_obj_set_style_bg_color(state->add_button, lv_color_hex(0xF8A93C), LV_STATE_PRESSED);
+    app_ui_icon_button_set_color(state->add_button, NOTES_COLOR_INK);
     lv_obj_set_hidden(state->add_button, true);
     state->timer = app_ui_timer_create_passive(_notes_list_timer_callback,
         NOTES_LIST_POLL_PERIOD_MS, state);

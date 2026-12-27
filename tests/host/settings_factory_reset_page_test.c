@@ -16,6 +16,7 @@
 
 struct lv_obj_t
 {
+    void *user_data;
     bool live;
     bool button;
     bool label;
@@ -422,6 +423,26 @@ int32_t lv_obj_get_style_text_letter_space(const lv_obj_t *object,
     (void)object;
     (void)selector;
     return 0;
+}
+
+void lv_obj_set_user_data(lv_obj_t *object, void *user_data)
+{
+    object->user_data = user_data;
+}
+
+void *lv_obj_get_user_data(lv_obj_t *object)
+{
+    return object->user_data;
+}
+
+lv_obj_t *lv_obj_get_parent(const lv_obj_t *object)
+{
+    return object->parent;
+}
+
+void app_manager_this_page_bind_back(lv_obj_t *button)
+{
+    lv_obj_set_hidden(button, true);
 }
 
 lv_obj_t *app_manager_this_page_screen(void)

@@ -19,6 +19,17 @@
 /** @brief Earliest timestamp treated as a calibrated clock (2020-01-01 UTC). */
 #define RECORDER_UI_MIN_EPOCH_S 1577836800U
 
+/* Recorder-device palette shared by the library and detail pages. */
+#define RECORDER_COLOR_BACKGROUND 0x110D19U
+#define RECORDER_COLOR_SURFACE    0x241728U
+#define RECORDER_COLOR_SELECTED   0x4B253BU
+#define RECORDER_COLOR_PRESSED    0x533653U
+#define RECORDER_COLOR_METADATA   0xCEBDD3U
+#define RECORDER_COLOR_TEXT       0xFFF0F8U
+#define RECORDER_COLOR_ACCENT     0xFFA8C3U
+
+extern const app_ui_palette_t recorder_palette;
+
 extern const app_manager_page_definition_t recorder_root_page_definition;
 extern const app_manager_page_definition_t recorder_files_page_definition;
 extern const app_manager_page_definition_t recorder_detail_page_definition;

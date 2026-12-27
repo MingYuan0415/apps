@@ -855,6 +855,16 @@ void lv_timer_reset_all(void)
     }
 }
 
+lv_obj_t *lv_obj_get_parent(const lv_obj_t *object)
+{
+    return object->parent;
+}
+
+void app_manager_this_page_bind_back(lv_obj_t *button)
+{
+    lv_obj_set_hidden(button, true);
+}
+
 lv_obj_t *app_manager_this_page_screen(void)
 {
     return &s_screen;
@@ -1627,8 +1637,7 @@ static void _test_recorder_root_pause_and_receipt(void)
     assert(_test_has_live_label_containing("剩余 29:53"));
     assert(_test_live_objects() == baseline);
 
-    assert(_test_find_live_label(LV_SYMBOL_PAUSE) == NULL);
-    _test_click_label(LV_SYMBOL_LIST);
+    assert(_test_find_live_label(LV_SYMBOL_PAUSE) != NULL);
     _test_click_label(LV_SYMBOL_PAUSE);
     assert(s_recorder_pauses == 1U);
     s_recorder_snapshot.state = RECORDER_SERVICE_PAUSED;
@@ -1636,9 +1645,10 @@ static void _test_recorder_root_pause_and_receipt(void)
     _test_step_timers();
     assert(_test_has_live_label_containing("已暂停"));
     assert(_test_find_live_label("停止并保存") != NULL);
+    assert(_test_find_live_label(LV_SYMBOL_PLAY) != NULL);
+    assert(_test_find_live_label(LV_SYMBOL_PAUSE) == NULL);
     assert(_test_live_objects() == baseline);
 
-    _test_click_label(LV_SYMBOL_LIST);
     _test_click_label(LV_SYMBOL_PLAY);
     assert(s_recorder_resumes == 1U);
     /* Stopping reports what was kept: the receipt names the saved length. */

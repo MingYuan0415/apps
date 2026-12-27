@@ -349,28 +349,18 @@ static void _detail_mount(const app_manager_page_context_t *context)
 {
     recorder_detail_state_t *state = context->state;
     memset(state, 0, sizeof(*state));
-    app_ui_page_create_task(&state->page, "录音详情", APP_UI_PAGE_SELECTION);
-    lv_obj_set_scroll_dir(state->page.content, LV_DIR_VER);
-
     state->has_file = recorder_app_copy_selection(&state->file) == ESP_OK;
-    if (state->has_file)
-    {
-        lv_obj_t *filename = app_ui_add_body_label(state->page.content, recorder_ui_filename(&state->file));
-        lv_obj_set_style_text_font(filename, app_ui_font(APP_THEME_FONT_SMALL), 0);
-        lv_obj_set_style_text_color(filename, lv_color_hex(APP_UI_COLOR_MUTED), 0);
-    }
-
-    lv_obj_t *facts = app_ui_group_create(state->page.content);
-    (void)app_ui_group_add_value(facts, "录制时间", "--", &state->time_value);
-    (void)app_ui_group_add_value(facts, "时长", "--", &state->duration_value);
-    (void)app_ui_group_add_value(facts, "大小", "--", &state->size_value);
-
+    const char *title = state->has_file ? recorder_ui_filename(&state->file) :
+                        "录音详情";
+    app_ui_page_create_task(&state->page, title, APP_UI_PAGE_SELECTION);
+    app_ui_page_set_palette(&state->page, &recorder_palette);
     state->bar = lv_bar_create(state->page.content);
     lv_obj_set_width(state->bar, LV_PCT(100));
     lv_obj_set_height(state->bar, 8);
     lv_bar_set_range(state->bar, 0, 100);
-    lv_obj_set_style_bg_color(state->bar, lv_color_hex(APP_UI_COLOR_TRACK), 0);
-    lv_obj_set_style_bg_color(state->bar, lv_color_hex(APP_UI_COLOR_RAIN),
+    lv_obj_set_style_bg_color(state->bar, lv_color_hex(RECORDER_COLOR_SURFACE),
+                              0);
+    lv_obj_set_style_bg_color(state->bar, lv_color_hex(RECORDER_COLOR_ACCENT),
                               LV_PART_INDICATOR);
     lv_obj_set_style_radius(state->bar, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_radius(state->bar, LV_RADIUS_CIRCLE, LV_PART_INDICATOR);
@@ -383,7 +373,7 @@ static void _detail_mount(const app_manager_page_context_t *context)
     lv_obj_set_style_text_font(state->position_label,
                                app_ui_font(APP_THEME_FONT_SMALL), 0);
     lv_obj_set_style_text_color(state->position_label,
-                                lv_color_hex(APP_UI_COLOR_MUTED), 0);
+                                lv_color_hex(RECORDER_COLOR_METADATA), 0);
 
     state->status_label = app_ui_add_body_label(state->page.content, "");
     lv_obj_set_width(state->status_label, LV_PCT(100));
@@ -396,8 +386,19 @@ static void _detail_mount(const app_manager_page_context_t *context)
     lv_obj_set_flex_align(controls, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     state->btn_play = app_ui_icon_button_create(controls, APP_IMAGE_UI_PLAY, LV_SYMBOL_PLAY,
         APP_UI_BUTTON_HEIGHT, APP_UI_BUTTON_PRIMARY, _detail_play_event, state);
+    lv_obj_set_style_bg_color(state->btn_play,
+                              lv_color_hex(RECORDER_COLOR_ACCENT), 0);
+    lv_obj_set_style_bg_color(state->btn_play,
+                              lv_color_hex(0xF582AC),
+                              LV_STATE_PRESSED);
     state->btn_delete = app_ui_page_set_action(&state->page, APP_IMAGE_UI_TRASH, LV_SYMBOL_TRASH,
         _detail_delete_event, state);
+
+    lv_obj_t *facts = app_ui_group_create(state->page.content);
+    lv_obj_set_style_bg_color(facts, lv_color_hex(RECORDER_COLOR_SURFACE), 0);
+    (void)app_ui_group_add_value(facts, "录制时间", "--", &state->time_value);
+    (void)app_ui_group_add_value(facts, "时长", "--", &state->duration_value);
+    (void)app_ui_group_add_value(facts, "大小", "--", &state->size_value);
 
     if (state->has_file)
     {

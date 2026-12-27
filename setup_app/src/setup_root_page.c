@@ -90,7 +90,7 @@ static void _setup_present(setup_root_t *state, const char *title, const char *d
     lv_obj_set_hidden(lv_obj_get_parent(state->later), !later || (!state->first_run && !state->changing));
     if (state->back != NULL)
     {
-        lv_obj_set_hidden(state->back, state->stage == SETUP_SAVING || state->stage == SETUP_LEAVING);
+        lv_obj_set_clickable(state->back, state->stage != SETUP_SAVING && state->stage != SETUP_LEAVING);
     }
     if (primary != NULL)
     {
@@ -322,25 +322,17 @@ static void _setup_start(const app_manager_page_context_t *context)
     }
 }
 
-static void _setup_back(lv_event_t *event)
-{
-    _setup_leave(lv_event_get_user_data(event));
-}
-
 static void _setup_mount(const app_manager_page_context_t *context)
 {
     setup_root_t *state = context->state;
     app_ui_page_create_home(&state->page);
     lv_obj_t *content = state->page.content;
     lv_obj_set_flex_align(content, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    state->back = NULL;
     if (!state->first_run)
     {
-        state->back = app_ui_icon_button_create(content, APP_IMAGE_UI_BACK, LV_SYMBOL_LEFT,
-                                                APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY, _setup_back, state);
+        state->back = app_ui_back_create(content, APP_UI_COLOR_TEXT);
         lv_obj_set_ignore_layout(state->back, true);
-        lv_obj_align(state->back, LV_ALIGN_TOP_LEFT, 0, APP_UI_GAP_TIGHT - APP_UI_BUTTON_HEIGHT);
-        lv_obj_set_style_pad_top(content, APP_UI_BUTTON_HEIGHT, 0);
+        lv_obj_align(state->back, LV_ALIGN_TOP_LEFT, 0, 0);
     }
     lv_obj_t *intro = lv_obj_create(content);
     lv_obj_remove_style_all(intro);
@@ -350,8 +342,9 @@ static void _setup_mount(const app_manager_page_context_t *context)
     lv_obj_set_flex_align(intro, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(intro, APP_UI_GAP_TIGHT, 0);
     app_ui_make_passive(intro, false);
-    state->wifi = app_ui_image(intro, APP_IMAGE_SETUP_ICON, LV_SYMBOL_WIFI, 72);
-    state->check = app_ui_image(intro, APP_IMAGE_UI_CHECK, LV_SYMBOL_OK, 64);
+    state->wifi = app_ui_image(intro, APP_IMAGE_UI_WIFI, LV_SYMBOL_WIFI, 60);
+    app_ui_icon_set_color(state->wifi, APP_UI_COLOR_RAIN);
+    state->check = app_ui_image(intro, APP_IMAGE_UI_CHECK, LV_SYMBOL_OK, 60);
     app_ui_icon_set_color(state->check, APP_UI_COLOR_SUCCESS);
     state->heading = app_ui_add_body_label(intro, "");
     lv_obj_set_style_text_font(state->heading, app_ui_font(APP_THEME_FONT_HEAD), 0);

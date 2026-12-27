@@ -103,6 +103,7 @@ typedef int lv_text_align_t;
 #define LV_FLEX_ALIGN_SPACE_EVENLY  4
 #define LV_FLEX_FLOW_COLUMN         0
 #define LV_FLEX_FLOW_ROW            1
+#define LV_FLEX_FLOW_ROW_WRAP       2
 #define LV_FONT_DEFAULT             ((const lv_font_t *)0)
 #define LV_LABEL_LONG_DOT            0
 #define LV_LABEL_LONG_WRAP           1
@@ -123,6 +124,7 @@ typedef int lv_text_align_t;
 #define LV_OPA_COVER                 255
 #define LV_OPA_40                    102
 #define LV_OPA_60                    153
+#define LV_OPA_80                    204
 #define LV_OPA_TRANSP                  0
 #define LV_PART_MAIN                   0
 #define LV_PART_INDICATOR              1
@@ -473,6 +475,19 @@ void lv_obj_set_style_opa(lv_obj_t *object, int value, int selector);
         (void)fourth; \
     }
 
+#define LV_SCALE_MODE_ROUND_INNER 1
+static inline lv_obj_t *lv_scale_create(lv_obj_t *parent)
+{
+    return lv_obj_create(parent);
+}
+
+APPS_HOST_LV_NOOP_2(lv_scale_set_mode, lv_obj_t *, int)
+APPS_HOST_LV_NOOP_2(lv_scale_set_angle_range, lv_obj_t *, uint32_t)
+APPS_HOST_LV_NOOP_2(lv_scale_set_rotation, lv_obj_t *, int32_t)
+APPS_HOST_LV_NOOP_2(lv_scale_set_total_tick_count, lv_obj_t *, uint32_t)
+APPS_HOST_LV_NOOP_2(lv_scale_set_major_tick_every, lv_obj_t *, uint32_t)
+APPS_HOST_LV_NOOP_2(lv_scale_set_label_show, lv_obj_t *, bool)
+
 #define LV_ANIM_OFF 0
 APPS_HOST_LV_NOOP_3(lv_bar_set_range, lv_obj_t *, int32_t, int32_t)
 APPS_HOST_LV_NOOP_3(lv_bar_set_value, lv_obj_t *, int32_t, int)
@@ -509,6 +524,7 @@ APPS_HOST_LV_NOOP_3(lv_obj_set_style_pad_right, lv_obj_t *, int32_t, int)
 APPS_HOST_LV_NOOP_3(lv_obj_set_style_pad_row, lv_obj_t *, int32_t, int)
 APPS_HOST_LV_NOOP_3(lv_obj_set_style_pad_top, lv_obj_t *, int32_t, int)
 APPS_HOST_LV_NOOP_3(lv_obj_set_style_pad_ver, lv_obj_t *, int32_t, int)
+APPS_HOST_LV_NOOP_3(lv_obj_set_style_pad_hor, lv_obj_t *, int32_t, int)
 APPS_HOST_LV_NOOP_3(lv_obj_set_style_radius, lv_obj_t *, int32_t, int)
 APPS_HOST_LV_NOOP_3(lv_obj_set_style_shadow_width, lv_obj_t *, int32_t, int)
 APPS_HOST_LV_NOOP_3(lv_obj_set_style_shadow_opa, lv_obj_t *, int, int)

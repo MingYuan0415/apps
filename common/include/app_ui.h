@@ -11,31 +11,65 @@
 extern "C" {
 #endif
 
-/** @brief Common objects owned by one application page. */
+/**
+ * @brief Create an opaque full-screen root with caller-owned composition.
+ * @param screen Mounted Page Screen.
+ * @param background RGB canvas color.
+ * @return Passive root with zero padding, or NULL on failure.
+ */
+lv_obj_t *app_ui_root_create(lv_obj_t *screen, uint32_t background);
+
+/** @brief Handles for the standard and headerless page layouts. */
 typedef struct app_ui_page
 {
     lv_obj_t *root;    /**< Full-screen root object. */
-    lv_obj_t *header;  /**< Fixed page header. */
+    lv_obj_t *header;  /**< Heading at the start of the scroll flow or workspace. */
     lv_obj_t *header_text; /**< Passive title/subtitle container. */
-    lv_obj_t *back;    /**< Optional leading navigation action. */
-    lv_obj_t *content; /**< Scrollable page content. */
+    lv_obj_t *back;    /**< Conditional back button or explicit cancel action. */
+    lv_obj_t *content; /**< Scroll owner or fixed workspace body. */
     lv_obj_t *title;   /**< Header title label. */
     lv_obj_t *subtitle; /**< Optional header subtitle label. */
 } app_ui_page_t;
 
-/** @brief Page composition chosen by the task that owns the content. */
+/** @brief Immutable local colors for controls, messages and overlays. */
+typedef struct app_ui_palette
+{
+    uint32_t background; /**< Canvas and text on the primary action. */
+    uint32_t surface;    /**< Rows and secondary controls. */
+    uint32_t sheet;      /**< Elevated surfaces. */
+    uint32_t pressed;    /**< Touch highlight and separators. */
+    uint32_t ink;        /**< Primary text. */
+    uint32_t muted;      /**< Supporting text. */
+    uint32_t accent;     /**< Interactive selection. */
+} app_ui_palette_t;
+
+/**
+ * @brief Bind static colors to a custom page root before adding controls.
+ * @param root Created by app_ui_root_create. The binding owns its user data.
+ * @param palette Static colors that outlive the page.
+ */
+void app_ui_palette_bind(lv_obj_t *root, const app_ui_palette_t *palette);
+
+/** @brief Bind local colors to a page and style its existing heading. */
+void app_ui_page_set_palette(app_ui_page_t *page, const app_ui_palette_t *palette);
+
+/** @brief Resolve local colors at a widget or use the system defaults. */
+const app_ui_palette_t *app_ui_palette_for(lv_obj_t *object);
+
+/** @brief Spacing and scroll presets for the standard header layout. */
 typedef enum
 {
     APP_UI_PAGE_OVERVIEW, /**< Live readouts and navigation entries. */
     APP_UI_PAGE_SELECTION, /**< A scrollable list of destinations or choices. */
     APP_UI_PAGE_FOCUS, /**< One fixed workspace that owns its own gestures. */
+    APP_UI_PAGE_DIALOG, /**< One fixed workspace with explicit cancel. */
     APP_UI_PAGE_STATUS /**< A result, explanation and recovery action. */
 } app_ui_page_kind_t;
 
 /**
- * @brief Create a page with layout and scroll ownership for a specific task.
+ * @brief Create a scrolling page or a single-screen workspace.
  * @param page receives the page objects.
- * @param title is the page heading.
+ * @param title is the page heading, or NULL to omit it.
  * @param kind selects the content composition.
  */
 void app_ui_page_create_task(app_ui_page_t *page, const char *title, app_ui_page_kind_t kind);
@@ -86,15 +120,22 @@ typedef enum
  * @brief Create and style one full-screen application page.
  * @param page receives the created LVGL object handles.
  * @param title is the page header text.
- * @param show_back shows the same back action as the edge gesture.
+ * @param show_back allows a fallback when edge navigation is disabled.
  */
 void app_ui_page_create(app_ui_page_t *page, const char *title, bool show_back);
 
 /**
- * @brief Create the headerless full-screen Home page layout.
+ * @brief Create a headerless, padded column with the root as its content.
  * @param page receives the created root and content objects.
  */
 void app_ui_page_create_home(app_ui_page_t *page);
+
+/**
+ * @brief Set the canvas behind the transparent header and content.
+ * @param page Mounted page.
+ * @param background RGB background of the page root.
+ */
+void app_ui_page_set_background(app_ui_page_t *page, uint32_t background);
 
 /**
  * @brief Replace the primary text in a page header.
@@ -166,6 +207,16 @@ lv_timer_t *app_ui_timer_create_passive(void (*callback)(lv_timer_t *timer),
  */
 void app_ui_icon_set_color(lv_obj_t *icon, uint32_t color);
 
+/** @brief Create an unstyled touch target with click-only semantics. */
+lv_obj_t *app_ui_button_target_create(lv_obj_t *parent, int32_t width, int32_t height,
+                                      lv_event_cb_t callback, void *user_data);
+
+/** @brief Create a transparent Back target with caller-selected ink. */
+lv_obj_t *app_ui_back_create(lv_obj_t *parent, uint32_t color);
+
+/** @brief Tint the current glyph or symbol fallback of a single-icon control. */
+void app_ui_icon_button_set_color(lv_obj_t *button, uint32_t color);
+
 /** @brief Receive a completed pull-to-refresh gesture. */
 typedef void (*app_ui_pull_refresh_cb_t)(void *user_data);
 
@@ -175,7 +226,7 @@ typedef struct app_ui_pull_refresh
     lv_obj_t *root;                  /**< Page root owning the occluded hint. */
     lv_obj_t *hint;                  /**< Top hint container, revealed on pull. */
     lv_obj_t *hint_label;            /**< Hint text label. */
-    lv_obj_t *header;                /**< Fixed header above the refresh hint. */
+    lv_obj_t *header;                /**< Optional heading outside the scroll owner. */
     lv_obj_t *content;               /**< Page scroll owner receiving the drag. */
     app_ui_pull_refresh_cb_t on_refresh; /**< Invoked on release past threshold. */
     void *user_data;                 /**< Forwarded to on_refresh. */
@@ -192,12 +243,12 @@ typedef struct app_ui_pull_refresh
 } app_ui_pull_refresh_t;
 
 /**
- * @brief Enable pull-to-refresh under the page header.
+ * @brief Enable pull-to-refresh on a movable content layer.
  *
  * Adds a hint strip that stays hidden while the page is at rest and stores the
  * foreground gesture configuration. A later RESUME uses
- * app_ui_pull_refresh_resume() to install handlers. The header stays fixed
- * while the content moves down to reveal a hint below it.
+ * app_ui_pull_refresh_resume() to install handlers. The content and its
+ * inline heading move together to reveal the hint.
  * Release past the threshold (about 25 px of 56) fires on_refresh; the
  * page then stays open at the hint until
  * app_ui_pull_refresh_set_refreshing(refresh, false). Clickable rows can
@@ -207,7 +258,7 @@ typedef struct app_ui_pull_refresh
  * (root == content) and are ignored: @p refresh is left zeroed and detached.
  *
  * @param refresh is caller-owned state that must outlive the page content.
- * @param page supplies a root, header, and distinct content scroll owner.
+ * @param page supplies a root, optional header, and distinct content scroll owner.
  * @param on_refresh runs on the UI worker after the gesture commits.
  * @param user_data is forwarded to on_refresh.
  */
@@ -531,12 +582,9 @@ lv_obj_t *app_ui_group_add_switch(lv_obj_t *group, const char *title,
 /**
  * @brief Add a header trailing action button.
  *
- * The action occupies the upper-right slot. The header text column reserves
- * the button width plus a gap, so titles and subtitles can wrap beside it.
- *
- * Each call adds another button at the same anchor; when a page switches
- * between multiple actions, keep the returned handles and toggle their
- * visibility rather than expecting a previous button to be replaced.
+ * Each visible action takes one position in the heading row. Titles and
+ * subtitles wrap in the remaining width. Toggle visibility on the returned
+ * handles for mutually exclusive actions.
  *
  * @param page owns the header.
  * @param image_id is the semantic image ID, or zero for the symbol.
@@ -548,6 +596,12 @@ lv_obj_t *app_ui_group_add_switch(lv_obj_t *group, const char *title,
 lv_obj_t *app_ui_page_set_action(app_ui_page_t *page, uint32_t image_id,
                                  const char *fallback_symbol,
                                  lv_event_cb_t callback, void *user_data);
+
+/** @brief Create a full-screen input barrier for app-owned modal content. */
+lv_obj_t *app_ui_modal_create(lv_obj_t *parent);
+
+/** @brief Get a standard sheet's content panel for custom widgets. */
+lv_obj_t *app_ui_sheet_panel(lv_obj_t *sheet);
 
 /**
  * @brief Open a modal bottom sheet over a page root.
@@ -630,6 +684,15 @@ void app_ui_sheet_dismiss(lv_obj_t *sheet);
  * @return Toast object, or NULL when ignored or on allocation failure.
  */
 lv_obj_t *app_ui_toast_show(lv_obj_t *parent, const char *text);
+
+/**
+ * @brief Create a passive circular scale with the first tick at 12 o'clock.
+ * @param parent Square receiving the scale. The caller sets inset and line styles.
+ * @param count Number of ticks in one revolution, at least two.
+ * @param major_every Number of ticks per major division.
+ * @return Unlabelled scale or NULL on failure.
+ */
+lv_obj_t *app_ui_round_ticks_create(lv_obj_t *parent, uint32_t count, uint32_t major_every);
 
 /**
  * @brief Create a passive full-circle progress ring starting at 12 o'clock.

@@ -15,7 +15,7 @@
 typedef struct music_sidebar_state
 {
     app_ui_page_t page;
-    lv_obj_t *scroll;
+    lv_obj_t *rows;
     lv_obj_t *account_label;
     lv_obj_t *status_label;
     lv_obj_t *confirm_sheet;
@@ -44,12 +44,6 @@ static void _sidebar_update_service(music_sidebar_state_t *state);
 static void _sidebar_refresh(music_sidebar_state_t *state);
 static void _sidebar_update_avatar(music_sidebar_state_t *state,
                                    const music_service_status_t *status);
-
-static void _sidebar_close_clicked(lv_event_t *event)
-{
-    (void)event;
-    app_ui_request_back();
-}
 
 static void _sidebar_login_clicked(lv_event_t *event)
 {
@@ -198,42 +192,41 @@ static lv_obj_t *_sidebar_card(lv_obj_t *parent, uint32_t image_id,
                                app_theme_font_id_t title_font,
                                lv_event_cb_t callback, void *user_data)
 {
-    lv_obj_t *card = lv_button_create(parent);
+    lv_obj_t *card = app_ui_button_target_create(parent, 0, LV_SIZE_CONTENT, callback, user_data);
     if (card == NULL)
     {
         return NULL;
     }
-    app_ui_click_only(card);
-    lv_obj_set_width(card, 0);
     lv_obj_set_flex_grow(card, 1);
-    lv_obj_set_height(card, LV_SIZE_CONTENT);
-    lv_obj_set_style_min_height(card, MUSIC_SIDEBAR_CARD_MIN_HEIGHT, 0);
-    music_ui_flat_button_reset(card, APP_UI_RADIUS_CARD);
-    lv_obj_set_style_bg_color(card, lv_color_hex(APP_UI_COLOR_SURFACE), 0);
+    const bool radio = image_id == APP_IMAGE_MUSIC_RADIO;
+    lv_obj_set_style_min_height(card, radio ? 96 : MUSIC_SIDEBAR_CARD_MIN_HEIGHT, 0);
+    lv_obj_set_style_radius(card, 14, 0);
+    lv_obj_set_style_bg_color(card, lv_color_hex(radio ? MUSIC_COLOR_TINT : MUSIC_COLOR_PANEL), 0);
     lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
     lv_obj_set_style_pad_ver(card, APP_UI_GAP, 0);
     lv_obj_set_style_pad_hor(card, horizontal_pad, 0);
     lv_obj_set_style_pad_row(card, 4, 0);
-    lv_obj_set_style_bg_color(card, lv_color_hex(APP_UI_COLOR_SURFACE_HI),
+    lv_obj_set_style_bg_color(card, lv_color_hex(MUSIC_COLOR_PRESSED),
                               LV_STATE_PRESSED);
     lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(card, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_START);
-    lv_obj_t *icon = music_ui_image(card, image_id, fallback, icon_size);
-    if (icon != NULL)
+    lv_obj_t *icon = music_ui_image(card, image_id, fallback, radio ? 40 : icon_size);
+    if (icon != NULL && image_id != APP_IMAGE_MUSIC_ICON)
     {
-        app_ui_icon_set_color(icon, APP_UI_COLOR_RAIN);
+        app_ui_icon_set_color(icon, MUSIC_COLOR_MINT);
+        if (radio)
+        {
+            lv_obj_set_ignore_layout(icon, true);
+            lv_obj_align(icon, LV_ALIGN_RIGHT_MID, -8, 0);
+        }
     }
-    (void)music_ui_line_label(card, title, title_font, APP_UI_COLOR_TEXT,
+    (void)music_ui_line_label(card, title, title_font, MUSIC_COLOR_INK,
                               LV_PCT(100));
     if (subtitle != NULL && subtitle[0] != '\0')
     {
         (void)music_ui_line_label(card, subtitle, APP_THEME_FONT_SMALL,
-                                  APP_UI_COLOR_MUTED, LV_PCT(100));
-    }
-    if (callback != NULL)
-    {
-        lv_obj_add_event_cb(card, callback, LV_EVENT_CLICKED, user_data);
+                                  MUSIC_COLOR_MUTED, LV_PCT(100));
     }
     return card;
 }
@@ -246,7 +239,7 @@ static void _sidebar_add_playlist_section(music_sidebar_state_t *state,
     {
         return;
     }
-    lv_obj_t *section = lv_obj_create(state->scroll);
+    lv_obj_t *section = lv_obj_create(state->rows);
     lv_obj_remove_style_all(section);
     lv_obj_set_width(section, LV_PCT(100));
     lv_obj_set_height(section, LV_SIZE_CONTENT);
@@ -255,7 +248,7 @@ static void _sidebar_add_playlist_section(music_sidebar_state_t *state,
     app_ui_make_passive(section, false);
     lv_obj_t *heading = app_ui_add_section(section, title);
     lv_obj_set_style_text_font(heading, app_ui_font(APP_THEME_FONT_SMALL), 0);
-    lv_obj_set_style_text_color(heading, lv_color_hex(APP_UI_COLOR_FAINT), 0);
+    lv_obj_set_style_text_color(heading, lv_color_hex(MUSIC_COLOR_FAINT), 0);
     lv_obj_set_style_pad_top(heading, 10, 0);
     if (count == 0U)
     {
@@ -284,24 +277,23 @@ static void _sidebar_add_playlist_section(music_sidebar_state_t *state,
 static void _sidebar_rebuild(music_sidebar_state_t *state,
                              const music_home_snapshot_t *home)
 {
-    if (state->scroll == NULL)
+    if (state->rows == NULL)
     {
         return;
     }
-    const int32_t scroll_y = lv_obj_get_scroll_y(state->scroll);
+    const int32_t scroll_y = lv_obj_get_scroll_y(state->page.content);
     state->refs.count = 0U;
-    lv_obj_clean(state->scroll);
+    lv_obj_clean(state->rows);
     if (home == NULL)
     {
         if (state->logged_in)
         {
-            (void)app_ui_add_empty_state(state->scroll, "正在同步歌单…",
-                                         "登录后同步自建歌单、收藏与每日推荐");
+            (void)app_ui_add_empty_state(state->rows, "正在同步歌单…", NULL);
         }
         else if (state->last_state != MUSIC_SERVICE_STATE_ERROR)
         {
             lv_obj_t *login_card = _sidebar_card(
-                                       state->scroll, APP_IMAGE_MUSIC_ICON,
+                                       state->rows, APP_IMAGE_MUSIC_ICON,
                                        LV_SYMBOL_AUDIO, "扫码登录",
                                        "登录后同步歌单", APP_UI_GAP, 32,
                                        APP_THEME_FONT_HEAD,
@@ -311,24 +303,14 @@ static void _sidebar_rebuild(music_sidebar_state_t *state,
                 lv_obj_set_width(login_card, LV_PCT(100));
                 lv_obj_set_flex_grow(login_card, 0);
             }
-            lv_obj_t *benefit = app_ui_add_body_label(
-                                    state->scroll,
-                                    "登录后同步歌单、收藏与每日推荐");
-            lv_obj_set_width(benefit, LV_PCT(100));
-            lv_obj_set_style_text_font(benefit,
-                                       app_ui_font(APP_THEME_FONT_SMALL), 0);
-            lv_obj_set_style_text_color(benefit,
-                                        lv_color_hex(APP_UI_COLOR_MUTED), 0);
-            lv_obj_set_style_text_align(benefit, LV_TEXT_ALIGN_CENTER, 0);
         }
         else
         {
-            (void)music_ui_add_nav_row(state->scroll, APP_IMAGE_UI_REFRESH,
-                                       LV_SYMBOL_REFRESH, "重新检查",
-                                       "音乐服务暂不可用",
+            (void)music_ui_add_nav_row(state->rows, APP_IMAGE_UI_REFRESH,
+                                       LV_SYMBOL_REFRESH, "重新检查", NULL,
                                        _sidebar_retry_clicked, state, false);
         }
-        lv_obj_scroll_to_y(state->scroll, scroll_y, LV_ANIM_OFF);
+        lv_obj_scroll_to_y(state->page.content, scroll_y, LV_ANIM_OFF);
         return;
     }
 
@@ -342,7 +324,7 @@ static void _sidebar_rebuild(music_sidebar_state_t *state,
     music_playlist_ref_t *liked_ref = _sidebar_store_ref(state, liked);
 
     lv_obj_t *radio_card = _sidebar_card(
-                               state->scroll, APP_IMAGE_MUSIC_RADIO,
+                               state->rows, APP_IMAGE_MUSIC_RADIO,
                                LV_SYMBOL_AUDIO, "个性电台",
                                "推荐随机播放", APP_UI_GAP, 28,
                                APP_THEME_FONT_HEAD,
@@ -354,31 +336,29 @@ static void _sidebar_rebuild(music_sidebar_state_t *state,
         lv_obj_set_flex_grow(radio_card, 0);
         lv_obj_set_user_data(radio_card, radio_ref);
     }
-    lv_obj_t *shortcuts = lv_obj_create(state->scroll);
+    lv_obj_t *shortcuts = lv_obj_create(state->rows);
     lv_obj_remove_style_all(shortcuts);
     lv_obj_set_width(shortcuts, LV_PCT(100));
     lv_obj_set_height(shortcuts, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(shortcuts, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(shortcuts, APP_UI_GAP_TIGHT, 0);
     app_ui_make_passive(shortcuts, false);
-    lv_obj_t *daily_card = _sidebar_card(
-                               shortcuts, APP_IMAGE_MUSIC_DAILY,
-                               LV_SYMBOL_IMAGE, "每日推荐",
-                               daily != NULL ? daily->title : "暂无推荐",
-                               APP_UI_GAP_TIGHT, 28,
-                               APP_THEME_FONT_HEAD,
-                               daily_ref != NULL ? _sidebar_shortcut_clicked :
-                               NULL, daily_ref);
-    lv_obj_t *liked_card = _sidebar_card(
-                               shortcuts, APP_IMAGE_MUSIC_HEART,
-                               LV_SYMBOL_AUDIO, "喜欢",
-                               liked != NULL ? liked->title : "暂无喜欢的歌曲",
-                               APP_UI_GAP_TIGHT, 28,
-                               APP_THEME_FONT_HEAD,
-                               liked_ref != NULL ? _sidebar_shortcut_clicked :
-                               NULL, liked_ref);
-    (void)daily_card;
-    (void)liked_card;
+    (void)_sidebar_card(
+        shortcuts, APP_IMAGE_MUSIC_DAILY,
+        LV_SYMBOL_IMAGE, "每日推荐",
+        daily != NULL ? daily->title : "暂无推荐",
+        APP_UI_GAP_TIGHT, 28,
+        APP_THEME_FONT_HEAD,
+        daily_ref != NULL ? _sidebar_shortcut_clicked :
+        NULL, daily_ref);
+    (void)_sidebar_card(
+        shortcuts, APP_IMAGE_MUSIC_HEART,
+        LV_SYMBOL_AUDIO, "喜欢",
+        liked != NULL ? liked->title : "暂无喜欢的歌曲",
+        APP_UI_GAP_TIGHT, 28,
+        APP_THEME_FONT_HEAD,
+        liked_ref != NULL ? _sidebar_shortcut_clicked :
+        NULL, liked_ref);
 
     if (home != NULL)
     {
@@ -392,19 +372,19 @@ static void _sidebar_rebuild(music_sidebar_state_t *state,
     if (state->last_state == MUSIC_SERVICE_STATE_READY && state->last_failure ==
             MUSIC_SERVICE_FAILURE_NONE)
     {
-        (void)music_ui_add_nav_row(state->scroll, APP_IMAGE_UI_POWER,
+        (void)music_ui_add_nav_row(state->rows, APP_IMAGE_UI_POWER,
                                    LV_SYMBOL_POWER, "退出登录",
                                    "清除本机登录状态",
                                    _sidebar_logout_clicked, state, true);
     }
     else
     {
-        (void)music_ui_add_nav_row(state->scroll, APP_IMAGE_MUSIC_ICON,
+        (void)music_ui_add_nav_row(state->rows, APP_IMAGE_MUSIC_ICON,
                                    LV_SYMBOL_AUDIO, "扫码登录",
                                    "登录后同步收藏与歌单",
                                    _sidebar_login_clicked, state, false);
     }
-    lv_obj_scroll_to_y(state->scroll, scroll_y, LV_ANIM_OFF);
+    lv_obj_scroll_to_y(state->page.content, scroll_y, LV_ANIM_OFF);
 }
 
 static void _sidebar_update_avatar(music_sidebar_state_t *state,
@@ -664,9 +644,12 @@ static void _sidebar_mount(const app_manager_page_context_t *context)
     state->subscription = EVENT_BUS_SUB_HANDLE_INVALID;
     state->dirty = true;
     app_ui_page_create_home(&state->page);
+    app_ui_page_set_palette(&state->page, &music_palette);
     lv_obj_set_style_pad_top(state->page.content, 8, 0);
-    lv_obj_set_style_pad_row(state->page.content, 0, 0);
-    lv_obj_set_style_pad_bottom(state->page.content, 0, 0);
+    lv_obj_set_style_pad_row(state->page.content, APP_UI_GAP_TIGHT, 0);
+    app_ui_make_passive(state->page.content, true);
+    lv_obj_set_scroll_dir(state->page.content, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(state->page.content, LV_SCROLLBAR_MODE_AUTO);
 
     lv_obj_t *identity = lv_obj_create(state->page.content);
     lv_obj_remove_style_all(identity);
@@ -679,9 +662,7 @@ static void _sidebar_mount(const app_manager_page_context_t *context)
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(identity, 10, 0);
     app_ui_make_passive(identity, false);
-    (void)app_ui_icon_button_create(identity, APP_IMAGE_UI_BACK, LV_SYMBOL_LEFT,
-                                    MUSIC_UI_CONTROL_SIZE, APP_UI_BUTTON_SECONDARY,
-                                    _sidebar_close_clicked, state);
+    (void)app_ui_back_create(identity, MUSIC_COLOR_INK);
     music_ui_cover_create(&state->avatar, identity, LV_SYMBOL_AUDIO,
                           MUSIC_SIDEBAR_AVATAR_SIZE);
     if (state->avatar.frame != NULL)
@@ -699,35 +680,24 @@ static void _sidebar_mount(const app_manager_page_context_t *context)
     lv_obj_t *title = app_ui_add_section(text, "QQ 音乐");
     lv_obj_set_style_pad_top(title, 0, 0);
     lv_obj_set_style_text_font(title, app_ui_font(APP_THEME_FONT_BIGL), 0);
-    lv_obj_set_style_text_color(title, lv_color_hex(APP_UI_COLOR_RAIN), 0);
+    lv_obj_set_style_text_color(title, lv_color_hex(MUSIC_COLOR_INK), 0);
     state->account_label = music_ui_scroll_label(text, "正在连接…",
-        APP_THEME_FONT_SMALL, APP_UI_COLOR_MUTED, LV_PCT(100));
+        APP_THEME_FONT_SMALL, MUSIC_COLOR_MUTED, LV_PCT(100));
 
-    state->scroll = lv_obj_create(state->page.content);
-    lv_obj_remove_style_all(state->scroll);
-    lv_obj_set_width(state->scroll, LV_PCT(100));
-    lv_obj_set_height(state->scroll, 0);
-    lv_obj_set_flex_grow(state->scroll, 1);
-    lv_obj_set_flex_flow(state->scroll, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(state->scroll, APP_UI_GAP, 0);
-    lv_obj_set_scroll_dir(state->scroll, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(state->scroll, LV_SCROLLBAR_MODE_AUTO);
-    app_ui_make_passive(state->scroll, true);
-
-    lv_obj_t *footer = lv_obj_create(state->page.content);
-    lv_obj_remove_style_all(footer);
-    lv_obj_set_width(footer, LV_PCT(100));
-    lv_obj_set_height(footer, 28);
-    lv_obj_set_flex_flow(footer, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(footer, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    app_ui_make_passive(footer, false);
-    state->status_label = app_ui_add_body_label(footer, "");
+    state->status_label = app_ui_add_body_label(state->page.content, "");
     lv_obj_set_width(state->status_label, LV_PCT(100));
     lv_obj_set_style_text_font(state->status_label,
                                app_ui_font(APP_THEME_FONT_SMALL), 0);
     lv_obj_set_style_text_align(state->status_label, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_hidden(state->status_label, true);
+
+    state->rows = lv_obj_create(state->page.content);
+    lv_obj_remove_style_all(state->rows);
+    lv_obj_set_width(state->rows, LV_PCT(100));
+    lv_obj_set_height(state->rows, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(state->rows, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(state->rows, APP_UI_GAP, 0);
+    app_ui_make_passive(state->rows, false);
     _sidebar_rebuild(state, NULL);
 }
 

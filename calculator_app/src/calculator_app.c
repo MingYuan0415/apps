@@ -4,32 +4,41 @@
 #include "app_image_ids.h"
 #include "app_manager.h"
 #include "app_ui.h"
-#include "app_ui_theme.h"
 #include "calculator_math.h"
 
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
-#define CALCULATOR_COLOR_TEXT       APP_UI_COLOR_TEXT
-#define CALCULATOR_COLOR_MUTED      APP_UI_COLOR_MUTED
-#define CALCULATOR_COLOR_SURFACE    APP_UI_COLOR_SURFACE
-#define CALCULATOR_COLOR_SURFACE_HI APP_UI_COLOR_SURFACE_HI
-#define CALCULATOR_COLOR_ACCENT     APP_UI_COLOR_RAIN
-#define CALCULATOR_COLOR_WARNING    APP_UI_COLOR_WARNING
+#define CALCULATOR_COLOR_ROOT        0x111820
+#define CALCULATOR_COLOR_DISPLAY     0x1A242C
+#define CALCULATOR_COLOR_INK         0x122A2B
+#define CALCULATOR_COLOR_TEXT        0xF2F8F6
+#define CALCULATOR_COLOR_MUTED       0xA9C8C2
+#define CALCULATOR_COLOR_MINT        0xC8EAD6
+#define CALCULATOR_COLOR_DIGIT       0x222E36
+#define CALCULATOR_COLOR_DIGIT_HI    0x2C3A43
+#define CALCULATOR_COLOR_FUNCTION    0x304046
+#define CALCULATOR_COLOR_FUNCTION_HI 0x3B4F55
+#define CALCULATOR_COLOR_OPERATOR    0x15534E
+#define CALCULATOR_COLOR_OPERATOR_HI 0x1F6760
+#define CALCULATOR_COLOR_EQUALS      0xBFE8D0
+#define CALCULATOR_COLOR_EQUALS_HI   0xCFEFDD
+#define CALCULATOR_COLOR_WARNING     0xFF9E9E
 
-/* Leave 52 px or more for every key on the shorter panel. */
-#define CALCULATOR_DISPLAY_HEIGHT 72
-#define CALCULATOR_KEY_RADIUS     LV_RADIUS_CIRCLE
-#define CALCULATOR_KEY_GAP        8
+#define CALCULATOR_DISPLAY_HEIGHT 128
+#define CALCULATOR_KEY_RADIUS     11
+#define CALCULATOR_KEY_GAP        6
 
 static lv_style_t s_key_base;
-static lv_style_t s_key_ring;
-static lv_style_t s_key_ring_pressed;
-static lv_style_t s_key_operator;
+static lv_style_t s_key_digit;
+static lv_style_t s_key_digit_pressed;
 static lv_style_t s_key_function;
-static lv_style_t s_key_pressed;
-static lv_style_t s_display;
+static lv_style_t s_key_function_pressed;
+static lv_style_t s_key_operator;
+static lv_style_t s_key_operator_pressed;
+static lv_style_t s_key_equals;
+static lv_style_t s_key_equals_pressed;
 static lv_style_t s_keypad;
 static lv_style_t s_key_row;
 static lv_style_t s_label_right;
@@ -45,35 +54,43 @@ static void _calculator_styles_init(void)
     lv_style_set_radius(&s_key_base, CALCULATOR_KEY_RADIUS);
     lv_style_set_shadow_width(&s_key_base, 0);
     lv_style_set_pad_all(&s_key_base, 0);
-    lv_style_set_bg_color(&s_key_base, lv_color_hex(CALCULATOR_COLOR_SURFACE));
+    lv_style_set_border_width(&s_key_base, 0);
     lv_style_set_bg_opa(&s_key_base, LV_OPA_COVER);
 
-    /* Key weight follows the pill-button scale: the one primary action is an
-     * accent fill, operators an accent tint, functions the L2 surface. */
-    lv_style_init(&s_key_ring);
-    lv_style_set_bg_color(&s_key_ring, lv_color_hex(CALCULATOR_COLOR_ACCENT));
-
-    lv_style_init(&s_key_ring_pressed);
-    lv_style_set_bg_color(&s_key_ring_pressed,
-                          lv_color_hex(APP_UI_COLOR_RAIN_HI));
-
-    lv_style_init(&s_key_operator);
-    lv_style_set_bg_color(&s_key_operator,
-                          lv_color_hex(APP_UI_COLOR_RAIN_TINT));
+    lv_style_init(&s_key_digit);
+    lv_style_set_bg_color(&s_key_digit,
+                          lv_color_hex(CALCULATOR_COLOR_DIGIT));
+    lv_style_init(&s_key_digit_pressed);
+    lv_style_set_bg_color(&s_key_digit_pressed,
+                          lv_color_hex(CALCULATOR_COLOR_DIGIT_HI));
 
     lv_style_init(&s_key_function);
     lv_style_set_bg_color(&s_key_function,
-                          lv_color_hex(CALCULATOR_COLOR_SURFACE_HI));
+                          lv_color_hex(CALCULATOR_COLOR_FUNCTION));
+    lv_style_init(&s_key_function_pressed);
+    lv_style_set_bg_color(&s_key_function_pressed,
+                          lv_color_hex(CALCULATOR_COLOR_FUNCTION_HI));
 
-    lv_style_init(&s_key_pressed);
-    lv_style_set_bg_color(&s_key_pressed,
-                          lv_color_hex(APP_UI_COLOR_TRACK));
+    lv_style_init(&s_key_operator);
+    lv_style_set_bg_color(&s_key_operator,
+                          lv_color_hex(CALCULATOR_COLOR_OPERATOR));
+    lv_style_init(&s_key_operator_pressed);
+    lv_style_set_bg_color(&s_key_operator_pressed,
+                          lv_color_hex(CALCULATOR_COLOR_OPERATOR_HI));
 
-    lv_style_init(&s_display);
-    lv_style_set_pad_row(&s_display, 2);
+    lv_style_init(&s_key_equals);
+    lv_style_set_bg_color(&s_key_equals,
+                          lv_color_hex(CALCULATOR_COLOR_EQUALS));
+    lv_style_init(&s_key_equals_pressed);
+    lv_style_set_bg_color(&s_key_equals_pressed,
+                          lv_color_hex(CALCULATOR_COLOR_EQUALS_HI));
 
     lv_style_init(&s_keypad);
     lv_style_set_pad_row(&s_keypad, CALCULATOR_KEY_GAP);
+    lv_style_set_pad_left(&s_keypad, 12);
+    lv_style_set_pad_right(&s_keypad, 12);
+    lv_style_set_pad_top(&s_keypad, 8);
+    lv_style_set_pad_bottom(&s_keypad, 12);
 
     lv_style_init(&s_key_row);
     lv_style_set_pad_column(&s_key_row, CALCULATOR_KEY_GAP);
@@ -104,14 +121,13 @@ typedef struct calculator_key
     calculator_key_kind_t kind;  /**< Engine action performed on click. */
     calculator_math_op_t op;     /**< Operation armed by an OPERATOR key. */
     char digit;                  /**< Digit appended by a DIGIT key. */
-    uint32_t text_color;         /**< Caption colour. */
     bool symbol;                 /**< Caption needs the built-in symbol font. */
     bool ring;                   /**< Key is the accent-filled primary action. */
 } calculator_key_t;
 
 typedef struct calculator_page_state
 {
-    app_ui_page_t page;
+    lv_obj_t *root;
     calculator_math_t math;
     lv_obj_t *expression_label;
     lv_obj_t *value_label;
@@ -128,87 +144,69 @@ static const calculator_key_t s_keys[] =
 {
     {
         .caption = "C", .kind = CALCULATOR_KEY_CLEAR,
-        .text_color = CALCULATOR_COLOR_MUTED,
     },
     {
         .caption = LV_SYMBOL_BACKSPACE, .kind = CALCULATOR_KEY_BACKSPACE,
-        .text_color = CALCULATOR_COLOR_MUTED, .symbol = true,
+        .symbol = true,
     },
     {
         .caption = "%", .kind = CALCULATOR_KEY_PERCENT,
-        .text_color = CALCULATOR_COLOR_MUTED,
     },
     {
         .caption = "÷", .kind = CALCULATOR_KEY_OPERATOR,
         .op = CALCULATOR_MATH_OP_DIVIDE,
-        .text_color = CALCULATOR_COLOR_ACCENT,
     },
     {
         .caption = "7", .kind = CALCULATOR_KEY_DIGIT, .digit = '7',
-        .text_color = CALCULATOR_COLOR_TEXT,
     },
     {
         .caption = "8", .kind = CALCULATOR_KEY_DIGIT, .digit = '8',
-        .text_color = CALCULATOR_COLOR_TEXT,
     },
     {
         .caption = "9", .kind = CALCULATOR_KEY_DIGIT, .digit = '9',
-        .text_color = CALCULATOR_COLOR_TEXT,
     },
     {
         .caption = "×", .kind = CALCULATOR_KEY_OPERATOR,
         .op = CALCULATOR_MATH_OP_MULTIPLY,
-        .text_color = CALCULATOR_COLOR_ACCENT,
     },
     {
         .caption = "4", .kind = CALCULATOR_KEY_DIGIT, .digit = '4',
-        .text_color = CALCULATOR_COLOR_TEXT,
     },
     {
         .caption = "5", .kind = CALCULATOR_KEY_DIGIT, .digit = '5',
-        .text_color = CALCULATOR_COLOR_TEXT,
     },
     {
         .caption = "6", .kind = CALCULATOR_KEY_DIGIT, .digit = '6',
-        .text_color = CALCULATOR_COLOR_TEXT,
     },
     {
         .caption = "-", .kind = CALCULATOR_KEY_OPERATOR,
         .op = CALCULATOR_MATH_OP_SUBTRACT,
-        .text_color = CALCULATOR_COLOR_ACCENT,
     },
     {
         .caption = "1", .kind = CALCULATOR_KEY_DIGIT, .digit = '1',
-        .text_color = CALCULATOR_COLOR_TEXT,
     },
     {
         .caption = "2", .kind = CALCULATOR_KEY_DIGIT, .digit = '2',
-        .text_color = CALCULATOR_COLOR_TEXT,
     },
     {
         .caption = "3", .kind = CALCULATOR_KEY_DIGIT, .digit = '3',
-        .text_color = CALCULATOR_COLOR_TEXT,
     },
     {
         .caption = "+", .kind = CALCULATOR_KEY_OPERATOR,
         .op = CALCULATOR_MATH_OP_ADD,
-        .text_color = CALCULATOR_COLOR_ACCENT,
     },
     {
         .caption = "±", .kind = CALCULATOR_KEY_SIGN,
-        .text_color = CALCULATOR_COLOR_MUTED,
     },
     {
         .caption = "0", .kind = CALCULATOR_KEY_DIGIT, .digit = '0',
-        .text_color = CALCULATOR_COLOR_TEXT,
     },
     {
         .caption = ".", .kind = CALCULATOR_KEY_DECIMAL,
-        .text_color = CALCULATOR_COLOR_TEXT,
     },
     {
         .caption = "=", .kind = CALCULATOR_KEY_EQUALS,
-        .text_color = CALCULATOR_COLOR_ACCENT, .ring = true,
+        .ring = true,
     },
 };
 
@@ -235,15 +233,27 @@ static void _calculator_display_text(lv_obj_t *label, const char *text)
     app_ui_label_set_text_if(label, text);
 }
 
+static void _calculator_value_font(lv_obj_t *label, const char *text)
+{
+    const lv_font_t *huge = app_ui_font(APP_THEME_FONT_HUGE);
+    const lv_font_t *big = app_ui_font(APP_THEME_FONT_BIGL);
+    const int32_t width = lv_obj_get_width(label);
+    lv_point_t size;
+    lv_text_get_size(&size, text, huge, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    const bool long_value = width > 0 && size.x > width;
+    lv_obj_set_style_text_font(label, long_value ? big : huge, 0);
+}
+
 static void _calculator_render(calculator_page_state_t *state)
 {
     const uint32_t color = calculator_math_is_error(&state->math) ?
                            CALCULATOR_COLOR_WARNING : CALCULATOR_COLOR_TEXT;
     if (state->value_label != NULL)
     {
+        const char *value = calculator_math_display(&state->math);
         lv_obj_set_style_text_color(state->value_label, lv_color_hex(color), 0);
-        _calculator_display_text(state->value_label,
-                                 calculator_math_display(&state->math));
+        _calculator_value_font(state->value_label, value);
+        _calculator_display_text(state->value_label, value);
     }
     if (state->expression_label != NULL)
     {
@@ -308,25 +318,32 @@ static lv_obj_t *_calculator_make_key(lv_obj_t *row,
     {
         return NULL;
     }
+    lv_obj_remove_style_all(key);
     app_ui_click_only(key);
     lv_obj_set_width(key, 0);
     lv_obj_set_flex_grow(key, 1);
     lv_obj_set_height(key, LV_PCT(100));
     lv_obj_add_style(key, &s_key_base, 0);
-    lv_obj_add_style(key, &s_key_pressed, LV_STATE_PRESSED);
     if (descriptor->ring)
     {
-        lv_obj_add_style(key, &s_key_ring, 0);
-        lv_obj_add_style(key, &s_key_ring_pressed, LV_STATE_PRESSED);
+        lv_obj_add_style(key, &s_key_equals, 0);
+        lv_obj_add_style(key, &s_key_equals_pressed, LV_STATE_PRESSED);
     }
     else if (descriptor->kind == CALCULATOR_KEY_OPERATOR)
     {
         lv_obj_add_style(key, &s_key_operator, 0);
+        lv_obj_add_style(key, &s_key_operator_pressed, LV_STATE_PRESSED);
     }
     else if (descriptor->kind != CALCULATOR_KEY_DIGIT &&
              descriptor->kind != CALCULATOR_KEY_DECIMAL)
     {
         lv_obj_add_style(key, &s_key_function, 0);
+        lv_obj_add_style(key, &s_key_function_pressed, LV_STATE_PRESSED);
+    }
+    else
+    {
+        lv_obj_add_style(key, &s_key_digit, 0);
+        lv_obj_add_style(key, &s_key_digit_pressed, LV_STATE_PRESSED);
     }
     lv_obj_set_user_data(key, (void *)(uintptr_t)index);
     lv_obj_add_event_cb(key, _calculator_key_event, LV_EVENT_CLICKED,
@@ -339,9 +356,9 @@ static lv_obj_t *_calculator_make_key(lv_obj_t *row,
         lv_obj_set_style_text_font(caption, descriptor->symbol ? LV_FONT_DEFAULT :
                                    app_ui_font(APP_THEME_FONT_HEAD), 0);
         lv_obj_set_style_text_color(caption, lv_color_hex(
-                                        descriptor->ring ?
-                                        APP_UI_COLOR_ON_ACCENT :
-                                        descriptor->text_color), 0);
+                                        descriptor->ring ? CALCULATOR_COLOR_INK :
+                                        descriptor->kind == CALCULATOR_KEY_OPERATOR ?
+                                        CALCULATOR_COLOR_MINT : CALCULATOR_COLOR_TEXT), 0);
         lv_label_set_text(caption, descriptor->caption);
         lv_obj_center(caption);
     }
@@ -350,37 +367,67 @@ static lv_obj_t *_calculator_make_key(lv_obj_t *row,
 
 static void _calculator_build_display(calculator_page_state_t *state)
 {
-    lv_obj_t *display = lv_obj_create(state->page.content);
+    lv_obj_t *display = lv_obj_create(state->root);
+    if (display == NULL)
+    {
+        return;
+    }
     lv_obj_remove_style_all(display);
     lv_obj_set_width(display, LV_PCT(100));
     lv_obj_set_height(display, CALCULATOR_DISPLAY_HEIGHT);
+    lv_obj_set_style_bg_color(display, lv_color_hex(CALCULATOR_COLOR_DISPLAY), 0);
+    lv_obj_set_style_bg_opa(display, LV_OPA_COVER, 0);
+    lv_obj_set_style_pad_left(display, 12, 0);
+    lv_obj_set_style_pad_right(display, 12, 0);
+    lv_obj_set_style_pad_top(display, 4, 0);
+    lv_obj_set_style_pad_bottom(display, 8, 0);
     lv_obj_set_flex_flow(display, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(display, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END,
-                          LV_FLEX_ALIGN_END);
-    lv_obj_add_style(display, &s_display, 0);
+    lv_obj_set_flex_align(display, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
     app_ui_make_passive(display, false);
 
-    state->expression_label = lv_label_create(display);
-    if (state->expression_label != NULL)
+    lv_obj_t *header = lv_obj_create(display);
+    if (header != NULL)
     {
-        lv_obj_set_width(state->expression_label, LV_PCT(100));
-        lv_label_set_long_mode(state->expression_label, LV_LABEL_LONG_SCROLL);
-        lv_obj_add_style(state->expression_label, &s_label_right, 0);
-        lv_obj_set_style_text_font(state->expression_label,
-                                   app_ui_font(APP_THEME_FONT_SMALL), 0);
-        lv_obj_set_style_text_color(state->expression_label,
-                                    lv_color_hex(CALCULATOR_COLOR_MUTED), 0);
-        lv_label_set_text(state->expression_label, "");
+        lv_obj_remove_style_all(header);
+        lv_obj_set_width(header, LV_PCT(100));
+        lv_obj_set_height(header, 52);
+        lv_obj_set_style_pad_column(header, 4, 0);
+        lv_obj_set_flex_flow(header, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(header, LV_FLEX_ALIGN_START,
+                              LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        app_ui_make_passive(header, false);
+
+        /* Back is the 52 px leading child; the flex row reclaims its width
+         * when common hides it instead of reserving space. */
+        (void)app_ui_back_create(header, CALCULATOR_COLOR_TEXT);
+
+        state->expression_label = lv_label_create(header);
+        if (state->expression_label != NULL)
+        {
+            lv_obj_set_width(state->expression_label, 0);
+            lv_obj_set_flex_grow(state->expression_label, 1);
+            lv_label_set_long_mode(state->expression_label,
+                                   LV_LABEL_LONG_SCROLL);
+            lv_obj_add_style(state->expression_label, &s_label_right, 0);
+            lv_obj_set_style_text_font(state->expression_label,
+                                       app_ui_font(APP_THEME_FONT_SMALL), 0);
+            lv_obj_set_style_text_color(state->expression_label,
+                                        lv_color_hex(CALCULATOR_COLOR_MUTED), 0);
+            lv_label_set_text(state->expression_label, "");
+        }
     }
 
     state->value_label = lv_label_create(display);
     if (state->value_label != NULL)
     {
         lv_obj_set_width(state->value_label, LV_PCT(100));
+        lv_obj_set_height(state->value_label, 0);
+        lv_obj_set_flex_grow(state->value_label, 1);
         lv_label_set_long_mode(state->value_label, LV_LABEL_LONG_SCROLL);
         lv_obj_add_style(state->value_label, &s_label_right, 0);
         lv_obj_set_style_text_font(state->value_label,
-                                   app_ui_font(APP_THEME_FONT_BIGL), 0);
+                                   app_ui_font(APP_THEME_FONT_HUGE), 0);
         lv_obj_set_style_text_color(state->value_label,
                                     lv_color_hex(CALCULATOR_COLOR_TEXT), 0);
         lv_label_set_text(state->value_label,
@@ -390,7 +437,7 @@ static void _calculator_build_display(calculator_page_state_t *state)
 
 static void _calculator_build_keypad(calculator_page_state_t *state)
 {
-    lv_obj_t *keypad = lv_obj_create(state->page.content);
+    lv_obj_t *keypad = lv_obj_create(state->root);
     lv_obj_remove_style_all(keypad);
     lv_obj_set_width(keypad, LV_PCT(100));
     lv_obj_set_height(keypad, 0);
@@ -437,18 +484,25 @@ static void _calculator_mount(const app_manager_page_context_t *context)
 {
     calculator_page_state_t *state = context->state;
     _calculator_styles_init();
-    app_ui_page_create_task(&state->page, "计算器", APP_UI_PAGE_FOCUS);
-    lv_obj_set_style_pad_bottom(state->page.content, APP_UI_GAP, 0);
+    lv_obj_t *root = app_ui_root_create(context->screen,
+                                        CALCULATOR_COLOR_ROOT);
+    if (root == NULL)
+    {
+        return;
+    }
+    state->root = root;
+    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     _calculator_build_display(state);
     _calculator_build_keypad(state);
-    lv_obj_update_layout(state->page.root);
+    lv_obj_update_layout(state->root);
     _calculator_render(state);
 }
 
 static void _calculator_unmount(const app_manager_page_context_t *context)
 {
     calculator_page_state_t *state = context->state;
-    app_ui_page_destroy(&state->page);
+    lv_obj_delete(state->root);
+    state->root = NULL;
     state->expression_label = NULL;
     state->value_label = NULL;
 }

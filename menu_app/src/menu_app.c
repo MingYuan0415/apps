@@ -4,6 +4,7 @@
 #include "app_manager.h"
 #include "app_image_ids.h"
 #include "app_ui.h"
+#include "app_ui_theme.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -12,19 +13,10 @@
 #include <stdint.h>
 #include <string.h>
 
-/* Every launcher entry uses the same two-line row. The list remains a single
- * registry-driven flow, so adding an App only adds a row. */
-#define MENU_FALLBACK_SUBTITLE "打开应用"
-
 typedef struct menu_page_state
 {
-    app_ui_page_t page;
-    lv_obj_t *list;
-    size_t entry_count;
+    lv_obj_t *root;
 } menu_page_state_t;
-
-_Static_assert(sizeof(menu_page_state_t) <= APP_MANAGER_PAGE_STATE_BYTES,
-               "Applications page state exceeds lifecycle arena slot");
 
 static bool _menu_skip_descriptor(const app_manager_app_desc_t *descriptor)
 {
@@ -52,28 +44,53 @@ static void _menu_open_app(lv_event_t *event)
     }
 }
 
-static bool _menu_add_entry(menu_page_state_t *state,
-                            const app_manager_app_desc_t *app)
+static bool _menu_add_entry(lv_obj_t *grid, const app_manager_app_desc_t *app)
 {
-    const char *name = app->display_name != NULL ? app->display_name :
-                       app->name;
-    const char *subtitle =
-        app->launcher_subtitle != NULL && app->launcher_subtitle[0] != '\0' ?
-        app->launcher_subtitle : MENU_FALLBACK_SUBTITLE;
-    return app_ui_group_add_app_image(state->list, app->icon_id,
-                                      LV_SYMBOL_IMAGE, name, subtitle,
-                                      _menu_open_app, (void *)app->id) != NULL;
+    const char *name = app->display_name != NULL ? app->display_name : app->name;
+    lv_obj_t *tile = app_ui_add_icon_tile(grid, app->icon_id, LV_SYMBOL_IMAGE,
+                                          name, _menu_open_app, (void *)app->id);
+    if (tile == NULL)
+    {
+        return false;
+    }
+    lv_obj_set_width(tile, LV_PCT(33));
+    return true;
 }
 
-static void _menu_page_build(menu_page_state_t *state)
+static void _menu_mount(const app_manager_page_context_t *context)
 {
-    app_ui_page_create(&state->page, "应用", true);
-
-    lv_obj_t *content = state->page.content;
-    lv_obj_set_style_pad_top(content, 8, 0);
-    lv_obj_set_style_pad_bottom(content, 16, 0);
+    menu_page_state_t *state = context->state;
+    state->root = app_ui_root_create(context->screen, APP_UI_COLOR_BACKGROUND);
+    if (state->root == NULL)
+    {
+        return;
+    }
+    lv_obj_set_flex_flow(state->root, LV_FLEX_FLOW_COLUMN);
+    lv_obj_t *content = lv_obj_create(state->root);
+    lv_obj_remove_style_all(content);
+    lv_obj_set_width(content, LV_PCT(100));
+    lv_obj_set_height(content, 0);
+    lv_obj_set_flex_grow(content, 1);
+    lv_obj_set_style_pad_left(content, 6, 0);
+    lv_obj_set_style_pad_right(content, 6, 0);
+    lv_obj_set_style_pad_bottom(content, 4, 0);
+    lv_obj_set_flex_flow(content, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_flex_align(content, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_START);
+    app_ui_make_passive(content, true);
     lv_obj_set_scroll_dir(content, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(content, LV_SCROLLBAR_MODE_AUTO);
+
+    lv_obj_t *header = app_ui_button_row_create(content, 56);
+    lv_obj_set_style_pad_left(header, 10, 0);
+    lv_obj_set_style_pad_right(header, 10, 0);
+    lv_obj_set_style_pad_column(header, 6, 0);
+    (void)app_ui_back_create(header, APP_UI_COLOR_TEXT);
+    lv_obj_t *title = lv_label_create(header);
+    lv_obj_set_flex_grow(title, 1);
+    lv_obj_set_style_text_font(title, app_ui_font(APP_THEME_FONT_HEAD), 0);
+    lv_obj_set_style_text_color(title, lv_color_hex(APP_UI_COLOR_TEXT), 0);
+    lv_label_set_text(title, "应用");
 
     size_t registry_count = 0U;
     const app_manager_app_desc_t *scan = app_manager_builtin_list_open();
@@ -119,18 +136,10 @@ static void _menu_page_build(menu_page_state_t *state)
         free(ordered);
         return;
     }
-    state->list = app_ui_group_create(content);
-    if (state->list == NULL)
-    {
-        (void)app_ui_add_empty_state(content, "应用目录内存不足", NULL);
-        LOG_W("application menu group creation failed");
-        free(ordered);
-        return;
-    }
     size_t rendered = 0U;
     for (size_t index = 0U; index < count; ++index)
     {
-        if (_menu_add_entry(state, ordered[index]))
+        if (_menu_add_entry(content, ordered[index]))
         {
             ++rendered;
         }
@@ -138,31 +147,25 @@ static void _menu_page_build(menu_page_state_t *state)
     free(ordered);
     if (rendered == 0U)
     {
-        lv_obj_delete(state->list);
-        state->list = NULL;
         (void)app_ui_add_empty_state(content, "应用目录加载失败", NULL);
-        LOG_W("application menu row creation failed: count=%u",
+        LOG_W("application menu tile creation failed: count=%u",
               (unsigned)count);
         return;
     }
     char count_text[24];
     (void)snprintf(count_text, sizeof(count_text), "共 %u 个",
                    (unsigned)rendered);
-    app_ui_page_set_subtitle(&state->page, count_text);
-    state->entry_count = rendered;
-}
-
-static void _menu_mount(const app_manager_page_context_t *context)
-{
-    _menu_page_build(context->state);
+    lv_obj_t *subtitle = lv_label_create(header);
+    lv_obj_set_style_text_font(subtitle, app_ui_font(APP_THEME_FONT_SMALL), 0);
+    lv_obj_set_style_text_color(subtitle, lv_color_hex(APP_UI_COLOR_MUTED), 0);
+    lv_label_set_text(subtitle, count_text);
 }
 
 static void _menu_unmount(const app_manager_page_context_t *context)
 {
     menu_page_state_t *state = context->state;
-    app_ui_page_destroy(&state->page);
-    state->list = NULL;
-    state->entry_count = 0U;
+    lv_obj_delete(state->root);
+    state->root = NULL;
 }
 
 static const app_manager_page_ops_t s_menu_root_ops =

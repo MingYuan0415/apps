@@ -11,7 +11,7 @@
 #define MUSIC_PLAYLIST_PAGE_RADIUS 2U
 #define MUSIC_PLAYLIST_PAGE_CACHE (MUSIC_PLAYLIST_PAGE_RADIUS * 2U + 1U)
 #define MUSIC_PLAYLIST_PAGE_REQUEST_SIZE 10U
-#define MUSIC_PLAYLIST_COVER_SIZE MUSIC_UI_HERO_COVER
+#define MUSIC_PLAYLIST_COVER_SIZE 72
 #define MUSIC_PLAYLIST_COVER_TIMEOUT_MS 12000U
 #define MUSIC_PLAYLIST_LOAD_TIMEOUT_MS 15000U
 #define MUSIC_PLAYLIST_COVER_MAX_ATTEMPTS 2U
@@ -20,12 +20,8 @@ typedef struct music_playlist_state
 {
     app_ui_page_t page;
     music_ui_pager_t pager;
-    lv_obj_t *hero;
-    lv_obj_t *details;
-    lv_obj_t *title_label;
     lv_obj_t *creator_label;
     lv_obj_t *track_count_label;
-    lv_obj_t *status_label;
     lv_obj_t *play_all_button;
     lv_obj_t *song_list;
     lv_timer_t *timer;
@@ -46,8 +42,7 @@ typedef struct music_playlist_state
     uint32_t cover_token;
     uint32_t loading_since_ms;
     uint8_t cover_attempts;
-    bool loading;
-    bool failed;
+    const char *load_error;
     bool request_pending;
     bool cover_requested;
     bool cover_failed;
@@ -70,7 +65,7 @@ static void _playlist_set_scroll_active(music_playlist_state_t *state,
         return;
     }
     state->scroll_active = active;
-    music_ui_scroll_label_set_active(state->title_label, active);
+    music_ui_scroll_label_set_active(state->page.title, active);
     music_ui_scroll_label_set_active(state->creator_label, active);
     music_ui_scroll_label_set_active(state->track_count_label, active);
 }
@@ -225,6 +220,20 @@ static void _playlist_next_clicked(lv_event_t *event)
     }
 }
 
+static void _playlist_play_result(music_playlist_state_t *state, esp_err_t result)
+{
+    if (result != ESP_OK)
+    {
+        /* The heading may have scrolled out of view. */
+        const char *message = result == ESP_ERR_TIMEOUT ? "播放请求超时，请重试" : "无法开始播放，请稍后重试";
+        (void)app_ui_toast_show(state->page.root, message);
+    }
+    else if (music_ui_back_to_player() != ESP_OK)
+    {
+        (void)app_ui_toast_show(state->page.root, "播放已请求，请返回播放器");
+    }
+}
+
 static void _playlist_song_clicked(lv_event_t *event)
 {
     music_playlist_state_t *state = lv_event_get_user_data(event);
@@ -246,20 +255,7 @@ static void _playlist_song_clicked(lv_event_t *event)
     }
     const esp_err_t result = music_service_play_playlist_snapshot(
                                  snapshot, (uint16_t)(encoded - 1U));
-    if (result != ESP_OK)
-    {
-        app_ui_set_status_text(state->status_label,
-                               result == ESP_ERR_TIMEOUT ?
-                               "播放请求超时，请重试" :
-                               "无法开始播放，请稍后重试",
-                               APP_UI_STATUS_WARNING);
-        lv_obj_set_hidden(state->status_label, false);
-        return;
-    }
-    app_ui_set_status_text(state->status_label, "正在准备播放…",
-                           APP_UI_STATUS_ACCENT);
-    lv_obj_set_hidden(state->status_label, false);
-    (void)music_ui_back_to_player();
+    _playlist_play_result(state, result);
 }
 
 static void _playlist_play_all_clicked(lv_event_t *event)
@@ -274,29 +270,16 @@ static void _playlist_play_all_clicked(lv_event_t *event)
     const esp_err_t result = first != NULL && first->count > 0U ?
                              music_service_play_playlist_snapshot(first, 0U) :
                              music_service_play_playlist(&state->ref, 0U);
-    if (result != ESP_OK)
-    {
-        app_ui_set_status_text(state->status_label,
-                               result == ESP_ERR_TIMEOUT ?
-                               "播放请求超时，请重试" :
-                               "无法播放歌单，请稍后重试",
-                               APP_UI_STATUS_WARNING);
-        lv_obj_set_hidden(state->status_label, false);
-        return;
-    }
-    app_ui_set_status_text(state->status_label, "正在准备播放…",
-                           APP_UI_STATUS_ACCENT);
-    lv_obj_set_hidden(state->status_label, false);
-    (void)music_ui_back_to_player();
+    _playlist_play_result(state, result);
 }
 
 static void _playlist_build_hero(music_playlist_state_t *state)
 {
-    if (state->hero == NULL)
+    if (state->page.title == NULL)
     {
         return;
     }
-    app_ui_label_set_text_if(state->title_label, state->info.title);
+    app_ui_label_set_text_if(state->page.title, state->info.title[0] ? state->info.title : "歌单");
     app_ui_label_set_text_if(state->creator_label,
                              state->info.creator[0] == '\0' ?
                              "QQ 音乐" : state->info.creator);
@@ -313,10 +296,10 @@ static void _playlist_build_hero(music_playlist_state_t *state)
         state->cover_requested = false;
         state->cover_failed = false;
     }
-    lv_obj_set_hidden(state->details, false);
+    lv_obj_set_hidden(state->creator_label, false);
     lv_obj_set_hidden(state->track_count_label, false);
+    lv_obj_set_hidden(state->play_all_button, false);
     _playlist_set_scroll_active(state, true);
-    lv_obj_set_hidden(state->status_label, true);
     if (state->total == 0U)
     {
         lv_obj_add_state(state->play_all_button, LV_STATE_DISABLED);
@@ -376,6 +359,7 @@ static lv_obj_t *_playlist_add_notice(lv_obj_t *parent, const char *text,
 {
     lv_obj_t *label = app_ui_add_body_label(parent, text);
     lv_obj_set_style_text_font(label, app_ui_font(APP_THEME_FONT_SMALL), 0);
+    lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
     app_ui_set_status_text(label, text, status);
     return label;
 }
@@ -440,10 +424,9 @@ static void _playlist_build_page(music_playlist_state_t *state)
         _playlist_page_snapshot(state, state->current_page);
     if (snapshot == NULL)
     {
-        if (state->failed)
+        if (state->load_error != NULL)
         {
-            (void)_playlist_add_notice(state->song_list, "歌单加载失败",
-                                       APP_UI_STATUS_WARNING);
+            (void)_playlist_add_notice(state->song_list, state->load_error, APP_UI_STATUS_WARNING);
             (void)music_ui_retry_button(state->song_list, _playlist_retry_clicked, state);
         }
         else
@@ -471,14 +454,6 @@ static void _playlist_build_page(music_playlist_state_t *state)
                                    "这个歌单还没有歌曲",
                                    APP_UI_STATUS_NEUTRAL);
     }
-    if (snapshot->count > 0U)
-    {
-        lv_obj_remove_state(state->play_all_button, LV_STATE_DISABLED);
-    }
-    else
-    {
-        lv_obj_add_state(state->play_all_button, LV_STATE_DISABLED);
-    }
 }
 
 static void _playlist_retry_clicked(lv_event_t *event)
@@ -488,12 +463,10 @@ static void _playlist_retry_clicked(lv_event_t *event)
     {
         return;
     }
-    state->failed = false;
-    state->loading = false;
+    state->load_error = NULL;
     state->loading_since_ms = 0U;
     state->request_pending = false;
     state->pending_page = UINT16_MAX;
-    lv_obj_set_hidden(state->status_label, true);
     _playlist_build_page(state);
     _playlist_schedule(state);
 }
@@ -501,7 +474,7 @@ static void _playlist_retry_clicked(lv_event_t *event)
 static bool _playlist_request_page(music_playlist_state_t *state,
                                    uint16_t page)
 {
-    if (state->request_pending || state->failed)
+    if (state->request_pending || state->load_error != NULL)
     {
         return false;
     }
@@ -518,7 +491,6 @@ static bool _playlist_request_page(music_playlist_state_t *state,
     state->pending_page = page;
     state->request_offset = offset;
     state->request_pending = true;
-    state->loading = true;
     state->loading_since_ms = lv_tick_get();
     const esp_err_t result = music_service_playlist_acquire(
                                  &state->ref, offset, MUSIC_PLAYLIST_PAGE_REQUEST_SIZE,
@@ -532,8 +504,7 @@ static bool _playlist_request_page(music_playlist_state_t *state,
     {
         state->request_pending = false;
         state->pending_page = UINT16_MAX;
-        state->loading = false;
-        state->failed = false;
+        state->load_error = NULL;
         _playlist_store_page(state, page,
                              (music_playlist_snapshot_t *)snapshot);
         _playlist_refresh_after_store(state, page);
@@ -545,15 +516,9 @@ static bool _playlist_request_page(music_playlist_state_t *state,
     }
     state->request_pending = false;
     state->pending_page = UINT16_MAX;
-    state->loading = false;
     if (page == state->current_page)
     {
-        state->failed = true;
-        app_ui_set_status_text(state->status_label,
-                               result == ESP_ERR_TIMEOUT ?
-                               "加载超时，请重试" : "歌单加载失败",
-                               APP_UI_STATUS_WARNING);
-        lv_obj_set_hidden(state->status_label, false);
+        state->load_error = result == ESP_ERR_TIMEOUT ? "加载超时，请重试" : "歌单加载失败";
         _playlist_build_page(state);
     }
     return false;
@@ -580,8 +545,7 @@ static void _playlist_collect_pending(music_playlist_state_t *state)
     {
         state->request_pending = false;
         state->pending_page = UINT16_MAX;
-        state->loading = false;
-        state->failed = false;
+        state->load_error = NULL;
         _playlist_store_page(state, page,
                              (music_playlist_snapshot_t *)snapshot);
         _playlist_refresh_after_store(state, page);
@@ -591,13 +555,9 @@ static void _playlist_collect_pending(music_playlist_state_t *state)
     {
         state->request_pending = false;
         state->pending_page = UINT16_MAX;
-        state->loading = false;
         if (page == state->current_page)
         {
-            state->failed = true;
-            app_ui_set_status_text(state->status_label, "歌单加载失败",
-                                   APP_UI_STATUS_WARNING);
-            lv_obj_set_hidden(state->status_label, false);
+            state->load_error = "歌单加载失败";
             _playlist_build_page(state);
         }
     }
@@ -605,7 +565,7 @@ static void _playlist_collect_pending(music_playlist_state_t *state)
 
 static void _playlist_schedule(music_playlist_state_t *state)
 {
-    if (state == NULL || state->request_pending || state->failed)
+    if (state == NULL || state->request_pending || state->load_error != NULL)
     {
         return;
     }
@@ -637,7 +597,7 @@ static void _playlist_schedule(music_playlist_state_t *state)
         {
             return;
         }
-        if (state->request_pending || state->failed)
+        if (state->request_pending || state->load_error != NULL)
         {
             return;
         }
@@ -660,11 +620,7 @@ static void _playlist_timer_cb(lv_timer_t *timer)
     {
         state->request_pending = false;
         state->pending_page = UINT16_MAX;
-        state->loading = false;
-        state->failed = true;
-        app_ui_set_status_text(state->status_label, "加载超时，请重试",
-                               APP_UI_STATUS_WARNING);
-        lv_obj_set_hidden(state->status_label, false);
+        state->load_error = "加载超时，请重试";
         _playlist_build_page(state);
     }
     _playlist_update_cover(state);
@@ -715,13 +671,9 @@ static void _playlist_event_cb(event_bus_msg_id_t msg_id, uint32_t sub_type,
             const uint16_t failed_page = state->pending_page;
             state->request_pending = false;
             state->pending_page = UINT16_MAX;
-            state->loading = false;
-            state->failed = true;
+            state->load_error = "歌单加载失败";
             if (failed_page == state->current_page)
             {
-                app_ui_set_status_text(state->status_label, "歌单加载失败",
-                                       APP_UI_STATUS_WARNING);
-                lv_obj_set_hidden(state->status_label, false);
                 _playlist_build_page(state);
             }
         }
@@ -732,71 +684,62 @@ static void _playlist_event_cb(event_bus_msg_id_t msg_id, uint32_t sub_type,
         _playlist_schedule(state);
     }
     else if (sub_type == MUSIC_SERVICE_MSG_SUB_TYPE_STATUS &&
-             _playlist_page_snapshot(state, 0U) == NULL && !state->failed)
+             _playlist_page_snapshot(state, 0U) == NULL && state->load_error == NULL)
     {
         _playlist_schedule(state);
     }
     _playlist_update_cover(state);
 }
 
-static void _playlist_copy_arguments(music_playlist_state_t *state,
-                                     const app_manager_typed_blob_t *arguments)
+static music_playlist_ref_t _playlist_ref(const app_manager_typed_blob_t *arguments)
 {
     if (arguments == NULL ||
             arguments->version != APP_MANAGER_TYPED_BLOB_VERSION ||
             arguments->type != MUSIC_ARGUMENT_PLAYLIST ||
             arguments->size != sizeof(music_playlist_arguments_t))
     {
-        return;
+        return (music_playlist_ref_t)
+        {
+            0
+        };
     }
     music_playlist_arguments_t payload;
     memcpy(&payload, arguments->payload, sizeof(payload));
-    state->ref = payload.ref;
+    return payload.ref;
 }
 
-static lv_obj_t *_playlist_build_hero_area(music_playlist_state_t *state)
+static void _playlist_create_play_button(music_playlist_state_t *state)
 {
-    lv_obj_t *hero = lv_obj_create(state->page.content);
-    lv_obj_remove_style_all(hero);
-    lv_obj_set_width(hero, LV_PCT(100));
-    lv_obj_set_height(hero, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(hero, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(hero, APP_UI_GAP_TIGHT, 0);
+    lv_obj_t *button = app_ui_button_target_create(state->page.header, MUSIC_PLAYLIST_COVER_SIZE,
+        MUSIC_PLAYLIST_COVER_SIZE, _playlist_play_all_clicked, state);
+    state->play_all_button = button;
+    lv_obj_set_hidden(button, true);
+    lv_obj_set_style_opa(button, LV_OPA_60, LV_STATE_PRESSED);
+    lv_obj_set_style_opa(button, LV_OPA_40, LV_STATE_DISABLED);
+    music_ui_cover_create(&state->cover, button, LV_SYMBOL_AUDIO, MUSIC_PLAYLIST_COVER_SIZE);
 
-    lv_obj_t *summary = lv_obj_create(hero);
-    lv_obj_remove_style_all(summary);
-    lv_obj_set_width(summary, LV_PCT(100));
-    lv_obj_set_height(summary, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(summary, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(summary, LV_FLEX_ALIGN_START,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(summary, APP_UI_GAP_TIGHT, 0);
-    app_ui_make_passive(summary, false);
+    lv_obj_t *badge = lv_obj_create(button);
+    lv_obj_remove_style_all(badge);
+    lv_obj_set_size(badge, 36, 36);
+    lv_obj_set_style_radius(badge, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(badge, lv_color_hex(MUSIC_COLOR_MINT), 0);
+    lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, 0);
+    lv_obj_align(badge, LV_ALIGN_BOTTOM_RIGHT, -2, -2);
+    app_ui_make_passive(badge, false);
+    lv_obj_t *play = music_ui_image(badge, APP_IMAGE_MUSIC_PLAY, LV_SYMBOL_PLAY, 24);
+    app_ui_icon_set_color(play, MUSIC_COLOR_BACKGROUND);
+    lv_obj_center(play);
+}
 
-    music_ui_cover_create(&state->cover, summary, LV_SYMBOL_AUDIO,
-                          MUSIC_PLAYLIST_COVER_SIZE);
-    lv_obj_t *details = lv_obj_create(summary);
-    lv_obj_remove_style_all(details);
-    lv_obj_set_width(details, 0);
-    lv_obj_set_flex_grow(details, 1);
-    lv_obj_set_height(details, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(details, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(details, 4, 0);
-    app_ui_make_passive(details, false);
-    state->details = details;
-    state->title_label = music_ui_scroll_label(details, "",
-        APP_THEME_FONT_HEAD, APP_UI_COLOR_TEXT, LV_PCT(100));
-    state->creator_label = music_ui_scroll_label(details, "",
-        APP_THEME_FONT_SMALL, APP_UI_COLOR_MUTED, LV_PCT(100));
-    state->status_label = app_ui_add_body_label(details, "");
-    lv_obj_set_style_text_font(state->status_label,
-                               app_ui_font(APP_THEME_FONT_SMALL), 0);
-    lv_obj_set_hidden(state->status_label, true);
-    state->track_count_label = music_ui_scroll_label(hero, "共 0 首",
-        APP_THEME_FONT_SMALL, APP_UI_COLOR_RAIN, LV_PCT(100));
-    lv_obj_set_hidden(state->track_count_label, true);
-    lv_obj_set_hidden(details, true);
-    return hero;
+static void _playlist_title_resized(lv_event_t *event)
+{
+    lv_obj_t *label = lv_event_get_user_data(event);
+    const int32_t width = lv_obj_get_width(lv_event_get_target_obj(event));
+    const lv_font_t *font = app_ui_font(width < 180 ? APP_THEME_FONT_BODY : APP_THEME_FONT_HEAD);
+    if (lv_obj_get_style_text_font(label, 0) != font)
+    {
+        lv_obj_set_style_text_font(label, font, 0);
+    }
 }
 
 static void _playlist_mount(const app_manager_page_context_t *context)
@@ -809,28 +752,23 @@ static void _playlist_mount(const app_manager_page_context_t *context)
     {
         state->page_ids[slot] = UINT16_MAX;
     }
-    _playlist_copy_arguments(state, context->arguments);
-    app_ui_page_create(&state->page, "歌单", true);
+    state->ref = _playlist_ref(context->arguments);
+    app_ui_page_create_task(&state->page, "歌单", APP_UI_PAGE_SELECTION);
+    app_ui_page_set_palette(&state->page, &music_palette);
     music_ui_pager_create(&state->pager, state->page.root,
                           _playlist_prev_clicked, _playlist_next_clicked, state);
     lv_obj_set_style_pad_top(state->page.content, 12, 0);
     lv_obj_set_style_pad_row(state->page.content, 12, 0);
-    state->play_all_button = music_ui_icon_button(
-                                 state->page.header, APP_IMAGE_MUSIC_PLAY,
-                                 LV_SYMBOL_PLAY, MUSIC_UI_CONTROL_SIZE,
-                                 _playlist_play_all_clicked, state);
-    if (state->play_all_button != NULL)
-    {
-        lv_obj_set_ignore_layout(state->play_all_button, true);
-        lv_obj_align(state->play_all_button, LV_ALIGN_BOTTOM_RIGHT, 0, 2);
-        lv_obj_set_style_bg_color(state->play_all_button,
-                                  lv_color_hex(APP_UI_COLOR_RAIN), 0);
-        music_ui_set_icon_button(state->play_all_button,
-                                 APP_IMAGE_MUSIC_PLAY, LV_SYMBOL_PLAY,
-                                 APP_UI_COLOR_BACKGROUND);
-        lv_obj_add_state(state->play_all_button, LV_STATE_DISABLED);
-    }
-    state->hero = _playlist_build_hero_area(state);
+    _playlist_create_play_button(state);
+    lv_obj_t *details = state->page.header_text;
+    lv_obj_add_event_cb(details, _playlist_title_resized, LV_EVENT_SIZE_CHANGED, state->page.title);
+    lv_obj_set_style_pad_row(details, 2, 0);
+    state->creator_label = music_ui_scroll_label(details, "", APP_THEME_FONT_SMALL,
+        MUSIC_COLOR_MUTED, LV_PCT(100));
+    state->track_count_label = music_ui_scroll_label(details, "", APP_THEME_FONT_SMALL,
+        MUSIC_COLOR_MUTED, LV_PCT(100));
+    lv_obj_set_hidden(state->creator_label, true);
+    lv_obj_set_hidden(state->track_count_label, true);
     state->song_list = lv_obj_create(state->page.content);
     lv_obj_remove_style_all(state->song_list);
     lv_obj_set_width(state->song_list, LV_PCT(100));
@@ -854,10 +792,7 @@ static void _playlist_resume(const app_manager_page_context_t *context)
     state->timer = lv_timer_create(_playlist_timer_cb, 500U, state);
     if (!music_ui_playlist_ref_valid(&state->ref))
     {
-        state->failed = true;
-        app_ui_set_status_text(state->status_label, "歌单信息无效",
-                               APP_UI_STATUS_WARNING);
-        lv_obj_set_hidden(state->status_label, false);
+        state->load_error = "歌单信息无效";
         _playlist_build_page(state);
         return;
     }
@@ -868,11 +803,7 @@ static void _playlist_resume(const app_manager_page_context_t *context)
 static void _playlist_new_intent(const app_manager_page_context_t *context)
 {
     music_playlist_state_t *state = context->state;
-    music_playlist_ref_t ref;
-    music_playlist_state_t temporary;
-    memset(&temporary, 0, sizeof(temporary));
-    _playlist_copy_arguments(&temporary, context->arguments);
-    ref = temporary.ref;
+    const music_playlist_ref_t ref = _playlist_ref(context->arguments);
     if (!music_ui_playlist_ref_valid(&ref))
     {
         return;
@@ -893,15 +824,16 @@ static void _playlist_new_intent(const app_manager_page_context_t *context)
     state->page_count = 0U;
     state->pending_page = UINT16_MAX;
     state->total = 0U;
-    state->loading = false;
-    state->failed = false;
+    state->load_error = NULL;
     state->request_pending = false;
     state->loading_since_ms = 0U;
     memset(&state->info, 0, sizeof(state->info));
     if (state->page.root != NULL)
     {
-        lv_obj_set_hidden(state->details, true);
+        app_ui_page_set_title(&state->page, "歌单");
+        lv_obj_set_hidden(state->creator_label, true);
         lv_obj_set_hidden(state->track_count_label, true);
+        lv_obj_set_hidden(state->play_all_button, true);
         _playlist_set_scroll_active(state, false);
         _playlist_build_page(state);
         _playlist_schedule(state);
@@ -924,8 +856,7 @@ static esp_err_t _playlist_pause(const app_manager_page_context_t *context)
     }
     music_ui_cover_release(&state->cover);
     _playlist_release_all_pages(state);
-    state->failed = false;
-    state->loading = false;
+    state->load_error = NULL;
     state->loading_since_ms = 0U;
     state->request_pending = false;
     state->pending_page = UINT16_MAX;

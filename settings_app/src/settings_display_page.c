@@ -20,6 +20,7 @@ typedef struct settings_display_state
 {
     app_ui_page_t page;
     lv_obj_t *percent_label;
+    lv_obj_t *meter;
     lv_obj_t *status_label;
     lv_obj_t *screen_value;
     lv_obj_t *standby_value;
@@ -50,8 +51,9 @@ static const char *const k_standby_text[SETTINGS_STANDBY_CHIP_COUNT] =
 static void _display_sync_brightness(settings_display_state_t *state)
 {
     char text[8];
-    (void)snprintf(text, sizeof(text), "%u%%",
-                   (unsigned)app_manager_screen_brightness_percent(app_manager_screen_get_brightness()));
+    const uint8_t percent = app_manager_screen_brightness_percent(app_manager_screen_get_brightness());
+    settings_ui_meter_set(state->meter, percent);
+    (void)snprintf(text, sizeof(text), "%u%%", (unsigned)percent);
     app_ui_label_set_text_if(state->percent_label, text);
 }
 
@@ -223,7 +225,7 @@ static void _display_mount(const app_manager_page_context_t *context)
     _display_forget_pending(state);
     app_ui_page_create_task(&state->page, "显示与电源", APP_UI_PAGE_OVERVIEW);
     (void)settings_ui_add_level_entry(state->page.content, APP_MANAGER_LEVEL_BRIGHTNESS,
-                                      &state->percent_label);
+                                      &state->percent_label, &state->meter);
     lv_obj_t *group = app_ui_group_create(state->page.content);
     (void)app_ui_group_add_entry(group, "自动熄屏", &state->screen_value, _display_choose, state);
     if (app_manager_pm_is_standby_supported())

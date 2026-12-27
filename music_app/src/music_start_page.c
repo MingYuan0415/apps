@@ -4,8 +4,6 @@
 
 #include <string.h>
 
-#define MUSIC_START_MIN_DWELL_MS 1000U
-
 typedef struct music_start_state
 {
     app_ui_page_t page;
@@ -13,7 +11,6 @@ typedef struct music_start_state
     lv_obj_t *retry_button;
     lv_timer_t *timer;
     event_bus_sub_handle_t subscription;
-    uint32_t started_ms;
     uint32_t routed_ms;
     bool routed;
 } music_start_state_t;
@@ -40,6 +37,33 @@ static void _start_set_retry(music_start_state_t *state, bool visible)
     }
 }
 
+static const char *_start_destination(const music_service_status_t *status)
+{
+    if (status->state == MUSIC_SERVICE_STATE_READY && status->logged_in)
+    {
+        return MUSIC_PAGE_PLAYER;
+    }
+    if (status->state == MUSIC_SERVICE_STATE_QR_READY ||
+            status->state == MUSIC_SERVICE_STATE_QR_SCANNED ||
+            status->state == MUSIC_SERVICE_STATE_QR_EXPIRED ||
+            status->state == MUSIC_SERVICE_STATE_AUTHENTICATING)
+    {
+        return MUSIC_PAGE_LOGIN;
+    }
+    if (status->state == MUSIC_SERVICE_STATE_LOGGED_OUT ||
+            music_ui_login_required(status) || music_ui_storage_failure(status))
+    {
+        return MUSIC_PAGE_LOGIN_METHOD;
+    }
+    return NULL;
+}
+
+static const char *_start_resolve_entry(void)
+{
+    music_service_status_t status;
+    return music_service_get_status(&status) == ESP_OK ? _start_destination(&status) : NULL;
+}
+
 static void _start_check(music_start_state_t *state)
 {
     music_service_status_t status;
@@ -49,81 +73,40 @@ static void _start_check(music_start_state_t *state)
         _start_set_retry(state, true);
         return;
     }
-    if (state->routed &&
-            (uint32_t)(lv_tick_get() - state->routed_ms) >= 2000U &&
-            app_page_is_actived(APP_MANAGER_ID_MUSIC, MUSIC_PAGE_START))
+    const char *target = _start_destination(&status);
+    if (target != NULL)
     {
-        state->routed = false;
-    }
-
-    if (status.state == MUSIC_SERVICE_STATE_READY && status.logged_in)
-    {
-        if ((uint32_t)(lv_tick_get() - state->started_ms) <
-                MUSIC_START_MIN_DWELL_MS)
+        if (state->routed && (uint32_t)(lv_tick_get() - state->routed_ms) < 2000U)
         {
             return;
         }
-        if (!state->routed)
+        const app_manager_nav_request_t request =
         {
-            state->routed = true;
-            state->routed_ms = lv_tick_get();
-            (void)music_ui_open_player();
-        }
+            .operation = APP_MANAGER_NAV_OP_OPEN_PAGE,
+            .app_id = APP_MANAGER_ID_MUSIC,
+            .page_id = target,
+            .transition = { .effect = APP_MANAGER_TRANSITION_NONE },
+        };
+        state->routed = app_manager_navigate_async(&request, NULL, NULL) == ESP_OK;
+        state->routed_ms = lv_tick_get();
         return;
     }
-
-    if (status.state == MUSIC_SERVICE_STATE_QR_READY ||
-            status.state == MUSIC_SERVICE_STATE_QR_SCANNED ||
-            status.state == MUSIC_SERVICE_STATE_QR_EXPIRED ||
-            status.state == MUSIC_SERVICE_STATE_AUTHENTICATING)
-    {
-        if ((uint32_t)(lv_tick_get() - state->started_ms) <
-                MUSIC_START_MIN_DWELL_MS)
-        {
-            return;
-        }
-        if (!state->routed)
-        {
-            state->routed = true;
-            state->routed_ms = lv_tick_get();
-            (void)music_ui_open_login_qr(status.login_type);
-        }
-        return;
-    }
-
-    if (status.state == MUSIC_SERVICE_STATE_LOGGED_OUT ||
-            music_ui_login_required(&status) ||
-            music_ui_storage_failure(&status))
-    {
-        if ((uint32_t)(lv_tick_get() - state->started_ms) <
-                MUSIC_START_MIN_DWELL_MS)
-        {
-            return;
-        }
-        if (!state->routed)
-        {
-            state->routed = true;
-            state->routed_ms = lv_tick_get();
-            (void)music_ui_reset_to_login();
-        }
-        return;
-    }
-
+    state->routed = false;
     if (status.state == MUSIC_SERVICE_STATE_WAITING_NETWORK)
     {
-        _start_set_status(state, "正在连接网络…", APP_UI_COLOR_MUTED);
+        _start_set_status(state, "正在连接网络…", MUSIC_COLOR_MUTED);
         _start_set_retry(state, false);
         return;
     }
     if (status.state == MUSIC_SERVICE_STATE_WAITING_TIME)
     {
-        _start_set_status(state, "正在同步时间…", APP_UI_COLOR_MUTED);
+        _start_set_status(state, "正在同步时间…", MUSIC_COLOR_MUTED);
         _start_set_retry(state, false);
         return;
     }
     if (music_ui_validation_pending(&status))
     {
-        _start_set_status(state, "正在验证登录状态…", APP_UI_COLOR_MUTED);
+        _start_set_status(state, "正在验证登录状态…", MUSIC_COLOR_MUTED);
         _start_set_retry(state, false);
         return;
     }
@@ -139,7 +122,7 @@ static void _start_check(music_start_state_t *state)
         return;
     }
 
-    _start_set_status(state, "正在准备音乐…", APP_UI_COLOR_MUTED);
+    _start_set_status(state, "正在准备音乐…", MUSIC_COLOR_MUTED);
     _start_set_retry(state, false);
 }
 
@@ -152,12 +135,6 @@ static void _start_retry_clicked(lv_event_t *event)
         state->routed = false;
         _start_check(state);
     }
-}
-
-static void _start_close_clicked(lv_event_t *event)
-{
-    (void)event;
-    app_ui_request_back();
 }
 
 static void _start_timer_cb(lv_timer_t *timer)
@@ -190,44 +167,14 @@ static void _start_mount(const app_manager_page_context_t *context)
     memset(state, 0, sizeof(*state));
     state->subscription = EVENT_BUS_SUB_HANDLE_INVALID;
     app_ui_page_create_home(&state->page);
-    lv_obj_set_style_pad_all(state->page.content, 0, 0);
-    lv_obj_set_scroll_dir(state->page.content, LV_DIR_NONE);
-    lv_obj_set_flex_flow(state->page.content, LV_FLEX_FLOW_COLUMN);
+    app_ui_page_set_palette(&state->page, &music_palette);
     lv_obj_set_flex_align(state->page.content, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_row(state->page.content, 12, 0);
-
-    lv_obj_t *back = app_ui_icon_button_create(state->page.content,
-        APP_IMAGE_UI_BACK, LV_SYMBOL_LEFT, MUSIC_UI_CONTROL_SIZE, APP_UI_BUTTON_SECONDARY,
-        _start_close_clicked, state);
-    if (back != NULL)
-    {
-        lv_obj_set_ignore_layout(back, true);
-        lv_obj_align(back, LV_ALIGN_TOP_LEFT, APP_UI_PAGE_MARGIN, APP_UI_GAP_TIGHT);
-    }
-
-    lv_obj_t *icon = music_ui_image(state->page.content,
-                                    APP_IMAGE_MUSIC_ICON, LV_SYMBOL_AUDIO,
-                                    96);
-    if (icon != NULL)
-    {
-        app_ui_icon_set_color(icon, APP_UI_COLOR_RAIN);
-    }
-
-    lv_obj_t *title = app_ui_add_section(state->page.content, "QQ 音乐");
-    lv_obj_set_width(title, LV_PCT(100));
-    lv_obj_set_style_pad_top(title, 0, 0);
-    lv_obj_set_style_text_font(title, app_ui_font(APP_THEME_FONT_BIGL), 0);
-    lv_obj_set_style_text_color(title, lv_color_hex(APP_UI_COLOR_RAIN), 0);
-    lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, 0);
-
-    state->status_label = app_ui_add_body_label(state->page.content,
-        "正在启动音乐服务…");
-    lv_obj_set_width(state->status_label, LV_PCT(100));
-    lv_obj_set_style_text_font(state->status_label,
-                               app_ui_font(APP_THEME_FONT_SMALL), 0);
-    lv_obj_set_style_text_align(state->status_label,
-                                LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_t *back = app_ui_back_create(state->page.content, MUSIC_COLOR_INK);
+    lv_obj_set_ignore_layout(back, true);
+    lv_obj_align(back, LV_ALIGN_TOP_LEFT, 0, 0);
+    state->status_label = app_ui_add_body_label(state->page.content, "");
+    lv_obj_set_style_text_align(state->status_label, LV_TEXT_ALIGN_CENTER, 0);
 
     state->retry_button = music_ui_retry_button(state->page.content, _start_retry_clicked, state);
     if (state->retry_button != NULL)
@@ -240,7 +187,7 @@ static void _start_resume(const app_manager_page_context_t *context)
 {
     music_start_state_t *state = context->state;
     state->subscription = EVENT_BUS_SUB_HANDLE_INVALID;
-    state->started_ms = lv_tick_get();
+    state->routed = false;
     (void)event_bus_subscribe(MUSIC_SERVICE_MSG, EVENT_BUS_SUB_TYPE_ANY,
                               _start_event_cb, state, EVENT_BUS_DISPATCH_UI,
                               &state->subscription);
@@ -284,4 +231,5 @@ const app_manager_page_definition_t music_start_page_definition =
 {
     .ops = &s_start_ops,
     .memory_size = sizeof(music_start_state_t),
+    .resolve_entry = _start_resolve_entry,
 };

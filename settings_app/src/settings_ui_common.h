@@ -51,10 +51,11 @@ lv_obj_t *settings_ui_add_readout(lv_obj_t *parent, const char *caption,
  * @param parent receives the readout.
  * @param level identifies the full-screen system task.
  * @param value_out receives the percentage label.
+ * @param meter_out receives the passive level indicator.
  * @return The complete clickable entry.
  */
 lv_obj_t *settings_ui_add_level_entry(lv_obj_t *parent, app_manager_level_t level,
-                                      lv_obj_t **value_out);
+                                      lv_obj_t **value_out, lv_obj_t **meter_out);
 
 /**
  * @brief Add a 60 px segmented-control track whose chips are 52 px tall.

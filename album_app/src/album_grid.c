@@ -38,7 +38,8 @@ typedef struct album_grid_slot
 
 struct album_grid
 {
-    lv_obj_t *root;
+    lv_obj_t *viewport;
+    int32_t top;
     lv_obj_t *extent;
     const photo_entry_t *entries;
     album_grid_slot_t slots[ALBUM_GRID_SLOT_COUNT];
@@ -80,7 +81,7 @@ static void _album_grid_show_loading(album_grid_slot_t *slot)
     if (slot->placeholder != NULL)
     {
         lv_label_set_text(slot->placeholder, LV_SYMBOL_REFRESH);
-        lv_obj_set_style_text_color(slot->placeholder, lv_color_hex(APP_UI_COLOR_MUTED), 0);
+        lv_obj_set_style_text_color(slot->placeholder, lv_color_hex(app_ui_palette_for(slot->grid->viewport)->muted), 0);
         lv_obj_align(slot->placeholder, LV_ALIGN_CENTER, 0, 0);
         lv_obj_set_hidden(slot->placeholder, false);
     }
@@ -177,10 +178,10 @@ static bool _album_grid_init_slot(album_grid_t *grid, album_grid_slot_t *slot,
     lv_obj_remove_style_all(tile);
     lv_obj_set_size(tile, grid->tile_size, grid->tile_size);
     lv_obj_set_pos(tile, col * grid->row_pitch, row * grid->row_pitch);
-    lv_obj_set_style_bg_color(tile, lv_color_hex(APP_UI_COLOR_SURFACE_LO), 0);
+    lv_obj_set_style_bg_color(tile, lv_color_hex(app_ui_palette_for(grid->viewport)->surface), 0);
     lv_obj_set_style_bg_opa(tile, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(tile, 0, 0);
-    lv_obj_set_style_radius(tile, APP_UI_RADIUS_CONTROL, 0);
+    lv_obj_set_style_radius(tile, 5, 0);
     lv_obj_set_style_clip_corner(tile, true, 0);
     lv_obj_set_style_pad_all(tile, 0, 0);
     lv_obj_set_style_opa(tile, LV_OPA_40, LV_STATE_PRESSED);
@@ -206,7 +207,7 @@ static bool _album_grid_init_slot(album_grid_t *grid, album_grid_slot_t *slot,
         return false;
     }
     slot->placeholder = placeholder;
-    lv_obj_set_style_text_color(placeholder, lv_color_hex(APP_UI_COLOR_MUTED), 0);
+    lv_obj_set_style_text_color(placeholder, lv_color_hex(app_ui_palette_for(slot->grid->viewport)->muted), 0);
     lv_obj_set_style_text_align(placeholder, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(placeholder, LV_ALIGN_CENTER, 0, 0);
     lv_obj_set_clickable(placeholder, false);
@@ -220,11 +221,11 @@ static void _album_grid_sync(album_grid_t *grid)
     int32_t max_scroll;
     int32_t first_row;
 
-    if (grid == NULL || grid->root == NULL || grid->row_pitch <= 0)
+    if (grid == NULL || grid->viewport == NULL || grid->row_pitch <= 0)
     {
         return;
     }
-    scroll_y = lv_obj_get_scroll_y(grid->root);
+    scroll_y = lv_obj_get_scroll_y(grid->viewport);
     max_scroll = grid->total_height > grid->viewport_h ?
                  grid->total_height - grid->viewport_h : 0;
     if (scroll_y < 0)
@@ -235,7 +236,7 @@ static void _album_grid_sync(album_grid_t *grid)
     {
         scroll_y = max_scroll;
     }
-    first_row = scroll_y / grid->row_pitch;
+    first_row = scroll_y > grid->top ? (scroll_y - grid->top) / grid->row_pitch : 0;
     if (grid->row_count > 0 && first_row >= grid->row_count)
     {
         first_row = grid->row_count - 1;
@@ -343,7 +344,7 @@ static void _album_grid_start_next(album_grid_t *grid)
     }
 }
 
-album_grid_t *album_grid_create(lv_obj_t *parent, const photo_result_t *index,
+album_grid_t *album_grid_create(lv_obj_t *viewport, int32_t top, const photo_result_t *index,
                                 int32_t scroll_y, album_open_cb_t open, void *context)
 {
     album_grid_t *grid = NULL;
@@ -355,7 +356,7 @@ album_grid_t *album_grid_create(lv_obj_t *parent, const photo_result_t *index,
     int32_t max_scroll;
     int32_t clamped_scroll;
 
-    if (parent == NULL || index == NULL || index->entries == NULL ||
+    if (viewport == NULL || index == NULL || index->entries == NULL ||
             index->count == 0)
     {
         return NULL;
@@ -367,8 +368,10 @@ album_grid_t *album_grid_create(lv_obj_t *parent, const photo_result_t *index,
         return NULL;
     }
 
-    grid->viewport_w = lv_obj_get_width(parent);
-    grid->viewport_h = lv_obj_get_height(parent);
+    grid->viewport = viewport;
+    grid->top = top;
+    grid->viewport_w = lv_obj_get_width(viewport);
+    grid->viewport_h = lv_obj_get_height(viewport);
     tile_size = (grid->viewport_w - (ALBUM_GRID_COLS - 1) * ALBUM_GRID_GAP) /
                 ALBUM_GRID_COLS;
     if (tile_size <= 0 || grid->viewport_h <= 0)
@@ -388,7 +391,7 @@ album_grid_t *album_grid_create(lv_obj_t *parent, const photo_result_t *index,
 
     row_count = ((int64_t)index->count + ALBUM_GRID_COLS - 1) / ALBUM_GRID_COLS;
     grid->row_count = (int32_t)row_count;
-    total_height = row_count * grid->row_pitch - ALBUM_GRID_GAP;
+    total_height = top + row_count * grid->row_pitch - ALBUM_GRID_GAP;
     if (total_height > INT32_MAX)
     {
         total_height = INT32_MAX;
@@ -407,31 +410,14 @@ album_grid_t *album_grid_create(lv_obj_t *parent, const photo_result_t *index,
     }
     grid->slot_rows = slot_rows;
 
-    grid->root = lv_obj_create(parent);
-    if (grid->root == NULL)
-    {
-        goto exit;
-    }
-    lv_obj_remove_style_all(grid->root);
-    lv_obj_set_pos(grid->root, 0, 0);
-    lv_obj_set_size(grid->root, grid->viewport_w, grid->viewport_h);
-    app_ui_make_passive(grid->root, true);
-    lv_obj_set_scroll_dir(grid->root, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(grid->root, LV_SCROLLBAR_MODE_OFF);
-    lv_obj_set_style_bg_color(grid->root, lv_color_hex(APP_UI_COLOR_BACKGROUND), 0);
-    lv_obj_set_style_bg_opa(grid->root, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(grid->root, 0, 0);
-    lv_obj_set_style_radius(grid->root, 0, 0);
-    lv_obj_set_style_pad_all(grid->root, 0, 0);
-
-    grid->extent = lv_obj_create(grid->root);
+    grid->extent = lv_obj_create(grid->viewport);
     if (grid->extent == NULL)
     {
         goto exit;
     }
     lv_obj_remove_style_all(grid->extent);
-    lv_obj_set_pos(grid->extent, 0, 0);
-    lv_obj_set_size(grid->extent, grid->viewport_w, grid->total_height);
+    lv_obj_set_pos(grid->extent, 0, top);
+    lv_obj_set_size(grid->extent, grid->viewport_w, grid->total_height - top);
     lv_obj_set_style_bg_opa(grid->extent, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(grid->extent, 0, 0);
     lv_obj_set_clickable(grid->extent, false);
@@ -446,8 +432,10 @@ album_grid_t *album_grid_create(lv_obj_t *parent, const photo_result_t *index,
         }
     }
 
-    lv_obj_add_event_cb(grid->root, _album_grid_scroll_cb, LV_EVENT_SCROLL, grid);
-    lv_obj_update_layout(grid->root);
+    app_ui_make_passive(viewport, true);
+    lv_obj_set_scroll_dir(viewport, LV_DIR_VER);
+    lv_obj_add_event_cb(viewport, _album_grid_scroll_cb, LV_EVENT_SCROLL, grid);
+    lv_obj_update_layout(grid->viewport);
 
     max_scroll = grid->total_height > grid->viewport_h ?
                  grid->total_height - grid->viewport_h : 0;
@@ -460,7 +448,7 @@ album_grid_t *album_grid_create(lv_obj_t *parent, const photo_result_t *index,
     {
         clamped_scroll = max_scroll;
     }
-    lv_obj_scroll_to_y(grid->root, clamped_scroll, LV_ANIM_OFF);
+    lv_obj_scroll_to_y(grid->viewport, clamped_scroll, LV_ANIM_OFF);
     _album_grid_sync(grid);
     return grid;
 
@@ -473,7 +461,7 @@ void album_grid_tick(album_grid_t *grid)
 {
     const photo_result_t *result;
 
-    if (grid == NULL || grid->root == NULL)
+    if (grid == NULL || grid->viewport == NULL)
     {
         return;
     }
@@ -492,11 +480,11 @@ void album_grid_tick(album_grid_t *grid)
 
 int32_t album_grid_scroll_y(const album_grid_t *grid)
 {
-    if (grid == NULL || grid->root == NULL)
+    if (grid == NULL || grid->viewport == NULL)
     {
         return 0;
     }
-    return lv_obj_get_scroll_y(grid->root);
+    return lv_obj_get_scroll_y(grid->viewport);
 }
 
 void album_grid_destroy(album_grid_t *grid)
@@ -510,9 +498,12 @@ void album_grid_destroy(album_grid_t *grid)
     {
         _album_grid_slot_clear(grid, &grid->slots[i]);
     }
-    if (grid->root != NULL)
+    lv_obj_remove_event_cb_with_user_data(grid->viewport, _album_grid_scroll_cb, grid);
+    if (grid->extent != NULL)
     {
-        lv_obj_delete(grid->root);
+        lv_obj_delete(grid->extent);
     }
+    lv_obj_scroll_to_y(grid->viewport, 0, LV_ANIM_OFF);
+    app_ui_make_passive(grid->viewport, false);
     free(grid);
 }

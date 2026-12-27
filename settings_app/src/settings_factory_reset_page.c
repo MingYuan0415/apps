@@ -72,6 +72,7 @@ static void _settings_factory_reset_confirm(lv_event_t *event)
 
     state->accepted = true;
     lv_obj_add_state(state->confirm_button, LV_STATE_DISABLED);
+    lv_obj_set_hidden(state->status_label, false);
     app_ui_set_status_text(state->status_label, "正在保存恢复请求",
                            APP_UI_STATUS_ACCENT);
 
@@ -127,24 +128,20 @@ static void _settings_factory_reset_mount(
     settings_factory_reset_state_t *state = context->state;
     memset(state, 0, sizeof(*state));
     app_ui_page_create(&state->page, "恢复出厂设置", true);
-    lv_obj_set_scroll_dir(state->page.content, LV_DIR_NONE);
-    lv_obj_set_scrollable(state->page.content, false);
-
     app_ui_add_section(state->page.content, "将清除的内容");
-    lv_obj_t *prose = app_ui_add_body_label(state->page.content, "");
-    char scratch[512];
-    app_ui_set_prose_text(
-        prose,
-        "设备绑定授权、蓝牙配对与 CCCD 状态、Wi-Fi 配置和本地传输状态将全部清除，随后设备会重新启动。此操作无法撤销。",
-        scratch, sizeof(scratch));
+    app_ui_add_body_label(state->page.content,
+                          "设备绑定授权\n蓝牙配对与 CCCD 状态\nWi-Fi 配置\n本地传输状态");
 
-    app_ui_add_section(state->page.content, "确认操作");
-    state->confirm_button = app_ui_add_danger_action(
-                                state->page.content, LV_SYMBOL_TRASH,
-                                "确认恢复出厂设置", "清除本机数据并重新启动",
+    lv_obj_t *warning = app_ui_add_body_label(state->page.content, "");
+    char scratch[128];
+    app_ui_set_prose_text(warning, "清除后设备会重新启动。此操作无法撤销。",
+                          scratch, sizeof(scratch));
+    lv_obj_t *actions = app_ui_group_create(state->page.content);
+    state->confirm_button = app_ui_group_add_danger(
+                                actions, LV_SYMBOL_TRASH, "确认恢复出厂设置", NULL,
                                 _settings_factory_reset_request, state);
-    state->status_label = app_ui_add_body_label(state->page.content,
-        "等待确认");
+    state->status_label = app_ui_add_body_label(state->page.content, "");
+    lv_obj_set_hidden(state->status_label, true);
 }
 
 static void _settings_factory_reset_unmount(

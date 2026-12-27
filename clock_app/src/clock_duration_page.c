@@ -121,24 +121,29 @@ static void _duration_mount(const app_manager_page_context_t *context)
 {
     clock_duration_state_t *state = context->state;
     _duration_build_options();
-    app_ui_page_create_task(&state->page, "选择小时", APP_UI_PAGE_FOCUS);
-    app_ui_icon_button_set(state->page.back, APP_IMAGE_UI_CLOSE, LV_SYMBOL_CLOSE,
-                           APP_UI_BUTTON_SECONDARY);
+    app_ui_page_create_task(&state->page, "选择小时", APP_UI_PAGE_DIALOG);
+    app_ui_page_set_palette(&state->page, &clock_palette);
+    lv_obj_set_style_text_color(state->page.title, lv_color_hex(CLOCK_COLOR_INK), 0);
     lv_obj_t *stage = clock_ui_card_create(state->page.content);
     lv_obj_set_height(stage, 0);
     lv_obj_set_flex_grow(stage, 1);
     lv_obj_set_style_pad_all(stage, APP_UI_CARD_PAD, 0);
     lv_obj_set_style_pad_row(stage, APP_UI_GAP, 0);
     lv_obj_set_flex_align(stage, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    state->summary_label = clock_ui_label_create(stage, "", APP_THEME_FONT_HEAD, APP_UI_COLOR_TEXT);
+    state->summary_label = clock_ui_label_create(stage, "", APP_THEME_FONT_HEAD, CLOCK_COLOR_INK);
     lv_obj_t *roller = lv_roller_create(stage);
     state->roller = roller;
     app_ui_roller_style(roller);
+    lv_obj_set_style_text_color(roller, lv_color_hex(CLOCK_COLOR_SOFT), 0);
+    lv_obj_set_style_bg_color(roller, lv_color_hex(CLOCK_COLOR_COUNTDOWN), LV_PART_SELECTED);
+    lv_obj_set_style_text_color(roller, lv_color_hex(CLOCK_COLOR_BACKGROUND), LV_PART_SELECTED);
+    lv_obj_set_style_radius(roller, 12, LV_PART_SELECTED);
     lv_obj_t *controls = app_ui_button_row_create(state->page.content, APP_UI_BUTTON_HEIGHT);
     lv_obj_set_flex_align(controls, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(controls, 32, 0);
     state->previous = app_ui_icon_button_create(controls, APP_IMAGE_UI_BACK, LV_SYMBOL_LEFT,
         APP_UI_BUTTON_HEIGHT, APP_UI_BUTTON_SECONDARY, _duration_action, state);
+    lv_obj_set_style_bg_color(state->previous, lv_color_hex(CLOCK_COLOR_PANEL), 0);
     state->primary = app_ui_icon_button_create(controls, APP_IMAGE_UI_FORWARD, LV_SYMBOL_RIGHT,
         APP_UI_BUTTON_HEIGHT, APP_UI_BUTTON_PRIMARY, _duration_action, state);
     lv_obj_set_style_opa(state->primary, LV_OPA_40, LV_STATE_DISABLED);

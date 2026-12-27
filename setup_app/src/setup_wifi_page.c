@@ -168,17 +168,14 @@ static void _wifi_rescan(lv_event_t *event)
 static void _wifi_mount(const app_manager_page_context_t *context)
 {
     setup_wifi_t *state = context->state;
-    app_ui_page_create(&state->page, "连接 Wi-Fi", true);
+    app_ui_page_create(&state->page, "Wi-Fi", true);
     lv_obj_t *content = state->page.content;
-    state->notice = app_ui_add_body_label(content, "");
-    lv_obj_t *row = app_ui_button_row_create(content, APP_UI_CHIP_HEIGHT);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(row, APP_UI_BUTTON_HEIGHT, 0);
-    state->retry = app_ui_icon_button_create(row, APP_IMAGE_UI_REFRESH, LV_SYMBOL_REFRESH,
-        APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY, _wifi_rescan, state);
+    state->retry = app_ui_page_set_action(&state->page, APP_IMAGE_UI_REFRESH, LV_SYMBOL_REFRESH,
+                                          _wifi_rescan, state);
     lv_obj_set_style_opa(state->retry, LV_OPA_40, LV_STATE_DISABLED);
-    (void)app_ui_icon_button_create(row, APP_IMAGE_UI_PLUS, LV_SYMBOL_PLUS,
+    (void)app_ui_icon_button_create(state->page.header, APP_IMAGE_UI_PLUS, LV_SYMBOL_PLUS,
                                     APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY, _wifi_choose, state);
+    state->notice = app_ui_add_body_label(content, "");
     state->list = app_ui_group_create(content);
     state->timer = app_ui_timer_create_passive(_wifi_poll, 250U, state);
 }

@@ -15,8 +15,13 @@
 #include <stdatomic.h>
 #include <string.h>
 
-#define LEVEL_BOARD_SIZE 160
-#define LEVEL_BUBBLE_SIZE 24
+#define LEVEL_BOARD_SIZE 268
+#define LEVEL_BUBBLE_SIZE 32
+#define LEVEL_CENTER (LEVEL_BOARD_SIZE / 2)
+#define LEVEL_INK 0xE6FFFB
+#define LEVEL_GRID 0x387478
+#define LEVEL_CYAN 0x59EBD6
+#define LEVEL_BALANCED 0x98FFDF
 #define LEVEL_MAX_DEGREES 15.0F
 #define LEVEL_LEVEL_DEGREES 1.5F
 
@@ -31,8 +36,9 @@ static const level_math_config_t s_level_math_config =
 
 typedef struct level_page_state
 {
-    app_ui_page_t page;
-    lv_obj_t *angle_label;
+    lv_obj_t *root;
+    lv_obj_t *roll;
+    lv_obj_t *pitch;
     lv_obj_t *state_label;
     lv_obj_t *info_label;
     lv_obj_t *bubble;
@@ -42,7 +48,6 @@ typedef struct level_page_state
     int32_t last_bubble_y;
     uint32_t last_bubble_color;
     bool last_bubble_visible;
-    char last_angle[48];
     char last_state[24];
     uint32_t last_state_color;
     float roll_offset;
@@ -92,8 +97,9 @@ static void _level_render(level_page_state_t *state)
     if (imu_service_get_snapshot(&snapshot) != ESP_OK || !snapshot.valid)
     {
         _level_set_status(state, "传感器不可用", APP_UI_STATUS_ERROR, 0U);
-        lv_label_set_text(state->angle_label, "左右 --\n前后 --");
-        state->last_angle[0] = '\0';
+        app_ui_label_set_text_if(state->roll, "左右 --");
+        app_ui_label_set_text_if(state->pitch, "前后 --");
+        app_ui_label_set_text_if(state->info_label, "温度 -- °C");
         if (state->last_bubble_visible)
         {
             state->last_bubble_visible = false;
@@ -112,15 +118,11 @@ static void _level_render(level_page_state_t *state)
         &s_level_math_config, &state->filter,
         state->roll_offset,
         state->pitch_offset);
-    char text[48];
-    (void)snprintf(text, sizeof(text), "左右 %+.1f°\n前后 %+.1f°",
-                   result.roll_deg, result.pitch_deg);
-    if (strcmp(state->last_angle, text) != 0)
-    {
-        (void)snprintf(state->last_angle, sizeof(state->last_angle), "%s",
-                       text);
-        lv_label_set_text(state->angle_label, text);
-    }
+    char text[24];
+    (void)snprintf(text, sizeof(text), "左右 %+.1f°", result.roll_deg);
+    app_ui_label_set_text_if(state->roll, text);
+    (void)snprintf(text, sizeof(text), "前后 %+.1f°", result.pitch_deg);
+    app_ui_label_set_text_if(state->pitch, text);
     char info[64];
     (void)snprintf(info, sizeof(info), "温度 %.1f °C",
                    snapshot.sample.temperature_c);
@@ -139,7 +141,7 @@ static void _level_render(level_page_state_t *state)
     }
     else if (level)
     {
-        _level_set_status(state, "已水平", APP_UI_STATUS_NEUTRAL, APP_UI_COLOR_SUN);
+        _level_set_status(state, "已水平", APP_UI_STATUS_NEUTRAL, LEVEL_BALANCED);
     }
     else if (magnitude < 5.0F)
     {
@@ -152,7 +154,7 @@ static void _level_render(level_page_state_t *state)
 
     const int32_t x = result.bubble_x;
     const int32_t y = result.bubble_y;
-    const uint32_t color = level ? APP_UI_COLOR_SUN : APP_UI_COLOR_RAIN;
+    const uint32_t color = level ? LEVEL_BALANCED : LEVEL_CYAN;
     if (!state->last_bubble_visible)
     {
         state->last_bubble_visible = true;
@@ -169,7 +171,7 @@ static void _level_render(level_page_state_t *state)
         state->last_bubble_color = color;
         lv_obj_set_style_bg_color(state->bubble, lv_color_hex(color), 0);
         lv_obj_set_style_border_color(state->target, lv_color_hex(
-                                          level ? APP_UI_COLOR_SUN : APP_UI_COLOR_SURFACE_HI),
+                                          level ? LEVEL_BALANCED : LEVEL_CYAN),
                                       0);
     }
 }
@@ -331,68 +333,88 @@ static void _level_calibrate(lv_event_t *event)
                       APP_UI_STATUS_ERROR, 0U);
 }
 
-static lv_obj_t *_level_line(lv_obj_t *parent,
-                             const lv_point_precise_t *points,
-                             size_t count)
+static lv_obj_t *_level_label(lv_obj_t *parent, const char *text,
+                              app_theme_font_id_t font, uint32_t color)
 {
-    lv_obj_t *line = lv_line_create(parent);
-    lv_line_set_points(line, points, count);
-    lv_obj_set_style_line_width(line, 1, 0);
-    lv_obj_set_style_line_color(line, lv_color_hex(APP_UI_COLOR_SURFACE_HI),
-                                0);
-    app_ui_make_passive(line, false);
-    return line;
+    lv_obj_t *label = lv_label_create(parent);
+    lv_obj_set_style_text_font(label, app_ui_font(font), 0);
+    lv_obj_set_style_text_color(label, lv_color_hex(color), 0);
+    lv_label_set_text(label, text);
+    app_ui_make_passive(label, false);
+    return label;
+}
+
+static lv_obj_t *_level_circle(lv_obj_t *board, int32_t size, uint32_t color, int32_t stroke)
+{
+    lv_obj_t *circle = lv_obj_create(board);
+    lv_obj_remove_style_all(circle);
+    lv_obj_set_size(circle, size, size);
+    lv_obj_set_style_radius(circle, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_border_width(circle, stroke, 0);
+    lv_obj_set_style_border_color(circle, lv_color_hex(color), 0);
+    app_ui_make_passive(circle, false);
+    lv_obj_center(circle);
+    return circle;
+}
+
+static void _level_build_dial(level_page_state_t *state)
+{
+    lv_obj_t *board = lv_obj_create(state->root);
+    lv_obj_remove_style_all(board);
+    lv_obj_set_size(board, LEVEL_BOARD_SIZE, LEVEL_BOARD_SIZE);
+    lv_obj_align(board, LV_ALIGN_TOP_MID, 0, 36);
+    lv_obj_set_style_radius(board, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(board, lv_color_hex(0x0B2E35), 0);
+    lv_obj_set_style_bg_opa(board, LV_OPA_COVER, 0);
+    app_ui_make_passive(board, false);
+
+    /* The bubble centre moves 114 px at 15 degrees. Mark 5 and 10 degrees. */
+    _level_circle(board, LEVEL_BOARD_SIZE, LEVEL_CYAN, 2);
+    _level_circle(board, 152, LEVEL_GRID, 1);
+    _level_circle(board, 76, LEVEL_GRID, 1);
+    static const lv_point_precise_t axes[][2] =
+    {
+        {{4, LEVEL_CENTER}, {LEVEL_BOARD_SIZE - 4, LEVEL_CENTER}},
+        {{LEVEL_CENTER, 4}, {LEVEL_CENTER, LEVEL_BOARD_SIZE - 4}},
+    };
+    for (size_t axis = 0; axis < 2; ++axis)
+    {
+        lv_obj_t *line = lv_line_create(board);
+        lv_line_set_points(line, axes[axis], 2);
+        lv_obj_set_style_line_width(line, 1, 0);
+        lv_obj_set_style_line_color(line, lv_color_hex(LEVEL_GRID), 0);
+        app_ui_make_passive(line, false);
+    }
+    /* Direction scale: 36 marks at 10-degree steps, inset 5 px from the rim. */
+    lv_obj_t *ticks = app_ui_round_ticks_create(board, 36, 3);
+    lv_obj_set_style_pad_all(ticks, 5, 0);
+    lv_obj_set_style_length(ticks, 5, LV_PART_ITEMS);
+    lv_obj_set_style_line_width(ticks, 2, LV_PART_ITEMS);
+    lv_obj_set_style_line_color(ticks, lv_color_hex(LEVEL_GRID), LV_PART_ITEMS);
+    lv_obj_set_style_length(ticks, 9, LV_PART_INDICATOR);
+    lv_obj_set_style_line_width(ticks, 2, LV_PART_INDICATOR);
+    lv_obj_set_style_line_color(ticks, lv_color_hex(LEVEL_CYAN), LV_PART_INDICATOR);
+
+    state->target = _level_circle(board, 56, LEVEL_CYAN, 2);
+    state->bubble = _level_circle(board, LEVEL_BUBBLE_SIZE, LEVEL_INK, 2);
+    lv_obj_set_align(state->bubble, LV_ALIGN_TOP_LEFT);
+    lv_obj_set_style_bg_opa(state->bubble, LV_OPA_COVER, 0);
+    lv_obj_t *shine = _level_circle(state->bubble, 7, LEVEL_INK, 0);
+    lv_obj_set_style_bg_color(shine, lv_color_hex(LEVEL_INK), 0);
+    lv_obj_set_style_bg_opa(shine, LV_OPA_COVER, 0);
+    lv_obj_align(shine, LV_ALIGN_CENTER, -5, -6);
 }
 
 static void _level_mount(const app_manager_page_context_t *context)
 {
-    static const lv_point_precise_t horizontal[] = {{ 8, 80 }, { 152, 80 }};
-    static const lv_point_precise_t vertical[] = {{ 80, 8 }, { 80, 152 }};
     level_page_state_t *state = context->state;
     memset(state, 0, sizeof(*state));
-    state->last_bubble_color = APP_UI_COLOR_RAIN;
-    app_ui_page_create(&state->page, "水平仪", true);
-    lv_obj_set_style_pad_row(state->page.content, 4, 0);
-    lv_obj_set_style_pad_bottom(state->page.content, APP_UI_PAGE_MARGIN, 0);
-    lv_obj_set_scroll_dir(state->page.content, LV_DIR_NONE);
-    lv_obj_set_scrollable(state->page.content, false);
-
-    lv_obj_t *board_row = lv_obj_create(state->page.content);
-    lv_obj_remove_style_all(board_row);
-    lv_obj_set_width(board_row, LV_PCT(100));
-    lv_obj_set_height(board_row, LEVEL_BOARD_SIZE);
-    lv_obj_set_flex_flow(board_row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(board_row, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    app_ui_make_passive(board_row, false);
-
-    lv_obj_t *board = lv_obj_create(board_row);
-    lv_obj_remove_style_all(board);
-    lv_obj_set_size(board, LEVEL_BOARD_SIZE, LEVEL_BOARD_SIZE);
-    app_ui_make_passive(board, false);
-    (void)app_ui_ring_create(board, LEVEL_BOARD_SIZE, 3, APP_UI_COLOR_TRACK);
-    (void)_level_line(board, horizontal, 2);
-    (void)_level_line(board, vertical, 2);
-
-    state->target = lv_obj_create(board);
-    lv_obj_remove_style_all(state->target);
-    lv_obj_set_size(state->target, 44, 44);
-    lv_obj_set_style_radius(state->target, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_border_width(state->target, 2, 0);
-    lv_obj_set_style_border_color(state->target,
-                                  lv_color_hex(APP_UI_COLOR_TRACK), 0);
-    lv_obj_set_style_bg_opa(state->target, LV_OPA_TRANSP, 0);
-    app_ui_make_passive(state->target, false);
-    lv_obj_center(state->target);
-
-    state->bubble = lv_obj_create(board);
-    lv_obj_remove_style_all(state->bubble);
-    lv_obj_set_size(state->bubble, LEVEL_BUBBLE_SIZE, LEVEL_BUBBLE_SIZE);
-    lv_obj_set_style_radius(state->bubble, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(state->bubble, lv_color_hex(APP_UI_COLOR_RAIN),
-                              0);
-    lv_obj_set_style_bg_opa(state->bubble, LV_OPA_COVER, 0);
-    app_ui_make_passive(state->bubble, false);
+    lv_obj_t *root = app_ui_root_create(context->screen, 0x041A20);
+    state->root = root;
+    lv_obj_align(app_ui_back_create(root, LEVEL_INK), LV_ALIGN_TOP_LEFT, 12, 4);
+    state->info_label = _level_label(root, "温度 -- °C", APP_THEME_FONT_SMALL, 0xA3CBC8);
+    lv_obj_align(state->info_label, LV_ALIGN_TOP_MID, 0, 6);
+    _level_build_dial(state);
 
     if (_level_submit_calibration(state, LEVEL_CALIBRATION_LOAD, 0.0F,
                                   0.0F) != ESP_OK)
@@ -400,53 +422,20 @@ static void _level_mount(const app_manager_page_context_t *context)
         LOG_W("calibration load unavailable");
     }
 
-    state->angle_label = lv_label_create(state->page.content);
-    lv_obj_set_width(state->angle_label, LV_PCT(100));
-    lv_obj_set_style_text_align(state->angle_label, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_pad_top(state->angle_label, 8, 0);
-    lv_obj_set_style_text_line_space(state->angle_label, 0, 0);
-    lv_obj_set_style_text_color(state->angle_label,
-                                lv_color_hex(APP_UI_COLOR_TEXT), 0);
-    lv_obj_set_style_text_font(state->angle_label,
-                               app_ui_font(APP_THEME_FONT_BODY), 0);
-    lv_label_set_text(state->angle_label, "左右 --\n前后 --");
+    state->roll = _level_label(root, "左右 --", APP_THEME_FONT_BODY, LEVEL_INK);
+    state->pitch = _level_label(root, "前后 --", APP_THEME_FONT_BODY, LEVEL_INK);
+    lv_obj_align(state->roll, LV_ALIGN_TOP_MID, -86, 313);
+    lv_obj_align(state->pitch, LV_ALIGN_TOP_MID, 86, 313);
+    state->state_label = _level_label(root, "读取中", APP_THEME_FONT_SMALL, LEVEL_CYAN);
+    lv_obj_align(state->state_label, LV_ALIGN_TOP_MID, 0, 348);
 
-    state->state_label = app_ui_add_body_label(state->page.content, "读取中");
-    lv_obj_set_width(state->state_label, LV_PCT(100));
-    lv_obj_set_style_text_align(state->state_label, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_text_font(state->state_label,
-                               app_ui_font(APP_THEME_FONT_SMALL), 0);
-
-    state->info_label = app_ui_add_body_label(state->page.content,
-        "温度 -- °C");
-    lv_obj_set_width(state->info_label, LV_PCT(100));
-    lv_label_set_long_mode(state->info_label, LV_LABEL_LONG_DOT);
-    lv_obj_set_style_text_align(state->info_label, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_text_font(state->info_label,
-                               app_ui_font(APP_THEME_FONT_SMALL), 0);
-    lv_obj_set_style_text_color(state->info_label,
-                                lv_color_hex(APP_UI_COLOR_FAINT), 0);
-    lv_obj_set_flex_grow(state->info_label, 1);
-
-    lv_obj_t *calibrate = lv_button_create(state->page.content);
-    app_ui_click_only(calibrate);
-    lv_obj_set_width(calibrate, LV_PCT(100));
-    lv_obj_set_height(calibrate, 56);
-    lv_obj_set_style_radius(calibrate, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(calibrate,
-                              lv_color_hex(APP_UI_COLOR_SURFACE_HI), 0);
-    lv_obj_set_style_bg_color(calibrate, lv_color_hex(APP_UI_COLOR_TRACK),
-                              LV_STATE_PRESSED);
-    lv_obj_set_style_border_width(calibrate, 0, 0);
-    lv_obj_set_style_shadow_width(calibrate, 0, 0);
-    lv_obj_add_event_cb(calibrate, _level_calibrate, LV_EVENT_CLICKED, state);
-    lv_obj_t *calibrate_label = lv_label_create(calibrate);
-    lv_obj_set_style_text_font(calibrate_label,
-                               app_ui_font(APP_THEME_FONT_BODY), 0);
-    lv_obj_set_style_text_color(calibrate_label,
-                                lv_color_hex(APP_UI_COLOR_TEXT), 0);
-    lv_label_set_text(calibrate_label, "校准当前位置");
-    lv_obj_center(calibrate_label);
+    lv_obj_t *calibrate = app_ui_button_target_create(root, 260, 52, _level_calibrate, state);
+    lv_obj_align(calibrate, LV_ALIGN_BOTTOM_MID, 0, -14);
+    lv_obj_set_style_radius(calibrate, 10, 0);
+    lv_obj_set_style_bg_opa(calibrate, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(calibrate, lv_color_hex(0x144449), 0);
+    lv_obj_set_style_bg_color(calibrate, lv_color_hex(0x226162), LV_STATE_PRESSED);
+    lv_obj_center(_level_label(calibrate, "校准当前位置", APP_THEME_FONT_BODY, LEVEL_INK));
 
     state->refresh_timer = app_ui_timer_create_passive(_level_refresh, 50U, state);
     _level_render(state);
@@ -483,8 +472,10 @@ static void _level_unmount(const app_manager_page_context_t *context)
     /* No job cancel here: the bounded chore only writes the app-scope
      * generation mailbox, never this arena. A result that arrives after
      * unmount is consumed (or superseded) by the next mount's load. */
-    app_ui_page_destroy(&state->page);
-    state->angle_label = NULL;
+    lv_obj_delete(state->root);
+    state->root = NULL;
+    state->roll = NULL;
+    state->pitch = NULL;
     state->state_label = NULL;
     state->info_label = NULL;
     state->bubble = NULL;

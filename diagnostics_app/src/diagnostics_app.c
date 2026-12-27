@@ -13,19 +13,17 @@
 #include "sd_storage_service.h"
 #include "time_service.h"
 
-#include <stdio.h>
 #include <string.h>
 
 typedef struct diagnostics_row
 {
     lv_obj_t *dot;
-    lv_obj_t *text;
+    lv_obj_t *value;
 } diagnostics_row_t;
 
 typedef struct diagnostics_page_state
 {
     app_ui_page_t page;
-    lv_obj_t *status;
     diagnostics_row_t rows[6];
     lv_timer_t *refresh_timer;
 } diagnostics_page_state_t;
@@ -33,74 +31,79 @@ typedef struct diagnostics_page_state
 _Static_assert(sizeof(diagnostics_page_state_t) <= APP_MANAGER_PAGE_STATE_BYTES,
                "Diagnostics page state exceeds lifecycle arena slot");
 
+static const char *const s_diagnostics_names[] =
+{
+    "IMU", "音频", "SD", "RTC/NTP", "Wi-Fi", "蓝牙",
+};
+
 static void _diagnostics_set(diagnostics_row_t *row, uint32_t color,
                              const char *text)
 {
     lv_obj_set_style_bg_color(row->dot, lv_color_hex(color), 0);
-    lv_label_set_text(row->text, text);
+    app_ui_label_set_text_if(row->value, text);
 }
 
 static void _diagnostics_render(diagnostics_page_state_t *state)
 {
     imu_service_snapshot_t imu;
     const bool imu_ready = imu_service_get_snapshot(&imu) == ESP_OK && imu.valid;
-    _diagnostics_set(&state->rows[0], imu_ready ? APP_UI_COLOR_RAIN :
+    _diagnostics_set(&state->rows[0], imu_ready ? APP_UI_COLOR_SUCCESS :
                      APP_UI_COLOR_WARNING,
-                     imu_ready ? "IMU：有效采样" : "IMU：不可用");
+                     imu_ready ? "有效采样" : "不可用");
+    const bool audio_available = audio_service_is_available();
+    const bool audio_busy = audio_available && recorder_service_is_busy();
     _diagnostics_set(&state->rows[1],
-                     audio_service_is_available() ?
-                     (recorder_service_is_busy() ? APP_UI_COLOR_SUN :
-                      APP_UI_COLOR_RAIN) : APP_UI_COLOR_WARNING,
-                     audio_service_is_available() ?
-                     (recorder_service_is_busy() ? "音频：录音服务占用" : "音频：可用") :
-                     "音频：不可用");
+                     audio_available ?
+                     (audio_busy ? APP_UI_COLOR_SUN :
+                      APP_UI_COLOR_SUCCESS) : APP_UI_COLOR_WARNING,
+                     audio_available ?
+                     (audio_busy ? "录音服务占用" : "可用") :
+                     "不可用");
+    const bool sd_mounted = sd_storage_service_is_mounted();
     _diagnostics_set(&state->rows[2],
-                     sd_storage_service_is_mounted() ? APP_UI_COLOR_RAIN :
+                     sd_mounted ? APP_UI_COLOR_SUCCESS :
                      APP_UI_COLOR_SUN,
-                     sd_storage_service_is_mounted() ? "SD：已挂载" : "SD：未挂载");
+                     sd_mounted ? "已挂载" : "未挂载");
     const time_service_quality_t quality = time_service_get_quality();
     _diagnostics_set(&state->rows[3],
                      quality == TIME_SERVICE_QUALITY_INVALID ?
-                     APP_UI_COLOR_SUN : APP_UI_COLOR_RAIN,
+                     APP_UI_COLOR_SUN : APP_UI_COLOR_SUCCESS,
                      quality == TIME_SERVICE_QUALITY_INVALID ?
-                     "RTC/NTP：未校准" : "RTC/NTP：有效");
+                     "未校准" : "有效");
     connectivity_manager_status_snapshot_t wifi;
     if (connectivity_manager_get_status(&wifi) == ESP_OK)
     {
         const bool connected = wifi.state == CONNECTIVITY_MANAGER_STATE_IP_READY;
-        char text[48];
-        (void)snprintf(text, sizeof(text), "Wi-Fi：%s",
-                       connected ? (wifi.ssid[0] != '\0' ? wifi.ssid : "已连接") :
-                       (wifi.available ? "未连接" : "不可用"));
+        const char *text = connected ?
+                           (wifi.ssid[0] != '\0' ? wifi.ssid : "已连接") :
+                           (wifi.available ? "未连接" : "不可用");
         _diagnostics_set(&state->rows[4],
-                         connected ? APP_UI_COLOR_RAIN :
+                         connected ? APP_UI_COLOR_SUCCESS :
                          (wifi.available ? APP_UI_COLOR_MUTED :
                           APP_UI_COLOR_WARNING), text);
     }
     else
     {
-        _diagnostics_set(&state->rows[4], APP_UI_COLOR_WARNING,
-                         "Wi-Fi：不可用");
+        _diagnostics_set(&state->rows[4], APP_UI_COLOR_WARNING, "不可用");
     }
     device_link_service_status_t bluetooth;
     if (device_link_service_get_status(&bluetooth) == ESP_OK && bluetooth.available)
     {
-        const bool pending = bluetooth.revoke_pending || bluetooth.active;
+        const bool caution = bluetooth.revoke_pending || bluetooth.active ||
+                             bluetooth.binding_unknown;
         _diagnostics_set(&state->rows[5],
-                         pending ? APP_UI_COLOR_SUN :
-                         bluetooth.bound ? APP_UI_COLOR_RAIN : APP_UI_COLOR_MUTED,
-                         bluetooth.revoke_pending ? "蓝牙：解绑中" :
-                         bluetooth.binding_unknown ? "蓝牙：待确认" :
-                         bluetooth.bound ? "蓝牙：已绑定" :
-                         bluetooth.active ? "蓝牙：绑定窗口" : "蓝牙：未绑定");
+                         caution ? APP_UI_COLOR_SUN :
+                         bluetooth.bound ? APP_UI_COLOR_SUCCESS :
+                         APP_UI_COLOR_MUTED,
+                         bluetooth.revoke_pending ? "解绑中" :
+                         bluetooth.binding_unknown ? "待确认" :
+                         bluetooth.bound ? "已绑定" :
+                         bluetooth.active ? "绑定窗口" : "未绑定");
     }
     else
     {
-        _diagnostics_set(&state->rows[5], APP_UI_COLOR_WARNING,
-                         "蓝牙：不可用");
+        _diagnostics_set(&state->rows[5], APP_UI_COLOR_WARNING, "不可用");
     }
-    app_ui_set_status_text(state->status, "诊断页面仅供维护使用",
-                           APP_UI_STATUS_NEUTRAL);
 }
 
 static void _diagnostics_refresh(lv_timer_t *timer)
@@ -109,37 +112,52 @@ static void _diagnostics_refresh(lv_timer_t *timer)
 }
 
 static void _diagnostics_add_row(diagnostics_page_state_t *state,
-                                 diagnostics_row_t *row)
+                                 diagnostics_row_t *row, size_t index,
+                                 bool hairline)
 {
     lv_obj_t *line = lv_obj_create(state->page.content);
     lv_obj_remove_style_all(line);
     lv_obj_set_width(line, LV_PCT(100));
-    lv_obj_set_height(line, 40);
+    lv_obj_set_height(line, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_ver(line, 10, 0);
     lv_obj_set_flex_flow(line, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(line, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(line, 10, 0);
+    if (hairline)
+    {
+        lv_obj_set_style_border_side(line, LV_BORDER_SIDE_TOP, 0);
+        lv_obj_set_style_border_width(line, 1, 0);
+        lv_obj_set_style_border_color(line,
+                                      lv_color_hex(APP_UI_COLOR_HAIRLINE), 0);
+        lv_obj_set_style_border_opa(line, LV_OPA_COVER, 0);
+    }
     app_ui_make_passive(line, false);
 
     row->dot = lv_obj_create(line);
     lv_obj_remove_style_all(row->dot);
-    lv_obj_set_size(row->dot, 10, 10);
-    lv_obj_set_style_radius(row->dot, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(row->dot, lv_color_hex(APP_UI_COLOR_MUTED), 0);
+    lv_obj_set_size(row->dot, 5, 22);
+    lv_obj_set_style_radius(row->dot, 2, 0);
+    lv_obj_set_style_bg_color(row->dot,
+                              lv_color_hex(APP_UI_COLOR_MUTED), 0);
     lv_obj_set_style_bg_opa(row->dot, LV_OPA_COVER, 0);
     app_ui_make_passive(row->dot, false);
 
-    row->text = lv_label_create(line);
-    lv_obj_set_width(row->text, 0);
-    lv_obj_set_flex_grow(row->text, 1);
-    /* Diagnostics exists to show exact values: long SSIDs/paths scroll
-     * circularly instead of being silently truncated. */
-    lv_label_set_long_mode(row->text, LV_LABEL_LONG_SCROLL_CIRCULAR);
-    lv_obj_set_style_text_color(row->text, lv_color_hex(APP_UI_COLOR_TEXT),
+    lv_obj_t *name = lv_label_create(line);
+    lv_label_set_text(name, s_diagnostics_names[index]);
+    lv_obj_set_style_text_color(name, lv_color_hex(APP_UI_COLOR_MUTED), 0);
+    lv_obj_set_style_text_font(name, app_ui_font(APP_THEME_FONT_BODY), 0);
+
+    row->value = lv_label_create(line);
+    lv_obj_set_width(row->value, 0);
+    lv_obj_set_flex_grow(row->value, 1);
+    lv_label_set_long_mode(row->value, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_align(row->value, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_set_style_text_color(row->value, lv_color_hex(APP_UI_COLOR_TEXT),
                                 0);
-    lv_obj_set_style_text_font(row->text,
+    lv_obj_set_style_text_font(row->value,
                                app_ui_font(APP_THEME_FONT_BODY), 0);
-    lv_label_set_text(row->text, "");
+    lv_label_set_text(row->value, "");
 }
 
 static void _diagnostics_mount(const app_manager_page_context_t *context)
@@ -147,13 +165,17 @@ static void _diagnostics_mount(const app_manager_page_context_t *context)
     diagnostics_page_state_t *state = context->state;
     memset(state, 0, sizeof(*state));
     app_ui_page_create(&state->page, "诊断", true);
-    lv_obj_set_scroll_dir(state->page.content, LV_DIR_NONE);
-    lv_obj_set_scrollable(state->page.content, false);
+    lv_obj_set_style_pad_row(state->page.content, 8, 0);
+    lv_obj_set_style_pad_bottom(state->page.content, 16, 0);
     for (size_t index = 0U; index < 6U; ++index)
     {
-        _diagnostics_add_row(state, &state->rows[index]);
+        _diagnostics_add_row(state, &state->rows[index], index, index != 0U);
     }
-    state->status = app_ui_add_body_label(state->page.content, "读取中");
+    lv_obj_t *status = app_ui_add_body_label(state->page.content, "诊断页面仅供维护使用");
+    lv_obj_set_style_text_font(status,
+                               app_ui_font(APP_THEME_FONT_SMALL), 0);
+    lv_obj_set_style_text_color(status,
+                                lv_color_hex(APP_UI_COLOR_MUTED), 0);
     state->refresh_timer = app_ui_timer_create_passive(_diagnostics_refresh, 1000U, state);
     _diagnostics_render(state);
 }
@@ -188,7 +210,6 @@ static void _diagnostics_unmount(const app_manager_page_context_t *context)
     }
     app_ui_page_destroy(&state->page);
     memset(state->rows, 0, sizeof(state->rows));
-    state->status = NULL;
 }
 
 static const app_manager_page_ops_t s_diagnostics_ops =

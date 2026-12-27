@@ -34,7 +34,6 @@ typedef struct weather_alert_detail_state
     weather_sky_t sky;
     lv_obj_t *status_label;
     lv_obj_t *details;
-    lv_obj_t *title_label;
     lv_obj_t *type_value;
     lv_obj_t *period_value;
     lv_obj_t *description_value;
@@ -490,6 +489,7 @@ static void _weather_alert_detail_update(weather_alert_detail_state_t *state, bo
             return;
         }
         const bool missing = state->snapshot == NULL || !state->snapshot->alerts.meta.available;
+        app_ui_page_set_title(&state->page, "预警详情");
         weather_ui_status(state->status_label, missing ? "暂时无法获取预警" : "该预警已失效或被撤销",
                           APP_UI_STATUS_WARNING);
         lv_obj_scroll_to_y(state->page.content, 0, LV_ANIM_OFF);
@@ -514,7 +514,8 @@ static void _weather_alert_detail_update(weather_alert_detail_state_t *state, bo
     {
         return;
     }
-    lv_label_set_text(state->title_label, alert->title[0] ? alert->title : "气象预警");
+    app_ui_page_set_title(&state->page,
+                          alert->title[0] ? alert->title : "气象预警");
     lv_label_set_text(state->type_value,
                       weather_alert_type_text(alert->type_name));
     char period[64];
@@ -562,9 +563,26 @@ static void _weather_alert_detail_event(event_bus_msg_id_t msg_id,
     }
 }
 
+static void _weather_alert_title_resized(lv_event_t *event)
+{
+    lv_obj_t *label = lv_event_get_target_obj(event);
+    const lv_font_t *font = app_ui_font(APP_THEME_FONT_HEAD);
+    lv_point_t size;
+    lv_text_get_size(&size, lv_label_get_text(label), font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    if (size.x > lv_obj_get_content_width(label))
+    {
+        font = app_ui_font(APP_THEME_FONT_BODY);
+    }
+    if (font != lv_obj_get_style_text_font(label, 0))
+    {
+        lv_obj_set_style_text_font(label, font, 0);
+    }
+}
+
 static void _weather_alert_detail_build(weather_alert_detail_state_t *state)
 {
-    app_ui_page_create(&state->page, "预警详情", true);
+    app_ui_page_create_task(&state->page, "预警详情", APP_UI_PAGE_SELECTION);
+    lv_obj_add_event_cb(state->page.title, _weather_alert_title_resized, LV_EVENT_SIZE_CHANGED, NULL);
     weather_ui_sky_create(&state->sky, &state->page, false, _weather_alert_detail_tick, state);
     lv_obj_set_style_pad_row(state->page.content, 4, 0);
     state->status_label = weather_ui_text_label(state->page.content,
@@ -574,12 +592,6 @@ static void _weather_alert_detail_build(weather_alert_detail_state_t *state)
     lv_obj_t *details = weather_ui_container(state->page.content, LV_SIZE_CONTENT, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(details, 4, 0);
     state->details = details;
-    state->title_label = weather_ui_text_label(details, APP_THEME_FONT_HEAD);
-    lv_obj_set_width(state->title_label, LV_PCT(100));
-    lv_label_set_long_mode(state->title_label, LV_LABEL_LONG_WRAP);
-    lv_obj_set_style_text_color(state->title_label,
-                                lv_color_hex(WEATHER_COLOR_TEXT), 0);
-
     _weather_alert_detail_section(details, "有效时段");
     state->period_value = _weather_alert_detail_value(details, "--");
     state->truncated_label = weather_ui_caption(details, "内容已截断", WEATHER_COLOR_SUN);
@@ -670,7 +682,6 @@ static void _weather_alert_detail_unmount(
     weather_ui_release_snapshot(&state->snapshot);
     weather_ui_page_destroy(&state->sky, &state->page);
     state->status_label = NULL;
-    state->title_label = NULL;
     state->type_value = NULL;
     state->details = NULL;
     state->period_value = NULL;

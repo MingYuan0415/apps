@@ -172,23 +172,16 @@ static void _bluetooth_render(settings_bluetooth_state_t *state,
         lv_obj_set_hidden(state->passkey_label, false);
         lv_obj_set_hidden(state->ring_row, true);
         lv_obj_set_hidden(state->confirm_row, false);
-        app_ui_set_status_text(state->detail_label, "请核对两端数字",
-                               APP_UI_STATUS_ACCENT);
+        if (!pairing)
+        {
+            app_ui_set_status_text(state->detail_label, "数字不同请拒绝", APP_UI_STATUS_ACCENT);
+        }
     }
     else
     {
         _bluetooth_scrub_confirmation(state);
         if (pairing)
         {
-            char detail[48];
-            const uint32_t seconds = status->window_remaining_ms / 1000U;
-            (void)snprintf(detail, sizeof(detail),
-                           status->client_connected ? "已连接 · %u:%02u" :
-                           "等待连接 · %u:%02u",
-                           (unsigned)(seconds / 60U),
-                           (unsigned)(seconds % 60U));
-            app_ui_set_status_text(state->detail_label, detail,
-                                   APP_UI_STATUS_NEUTRAL);
             lv_obj_set_hidden(state->ring_row, false);
             uint32_t clamped = status->window_remaining_ms;
             if (clamped > SETTINGS_BT_WINDOW_TOTAL_MS)
@@ -211,7 +204,7 @@ static void _bluetooth_render(settings_bluetooth_state_t *state,
                                    !status->available ? "蓝牙不可用" :
                                    status->revoke_pending ? (status->enabled ?
                                            "正在解除绑定" : "开启蓝牙完成解绑") :
-                                   status->binding_unknown ? "开启蓝牙查看绑定状态" :
+                                   status->binding_unknown ? "开启蓝牙查看绑定" :
                                    status->client_connected ? "手机已连接" :
                                    !status->bound ? "尚无配对" :
                                    status->enabled ? "手机可随时连接" : "已绑定，已暂停连接",
@@ -220,8 +213,20 @@ static void _bluetooth_render(settings_bluetooth_state_t *state,
         }
     }
 
+    if (pairing)
+    {
+        char detail[48];
+        const uint32_t seconds = status->window_remaining_ms / 1000U;
+        const char *label = confirmation ? "窗口剩余" :
+                            status->client_connected ? "已连接" : "等待连接";
+        (void)snprintf(detail, sizeof(detail), "%s · %u:%02u", label,
+                       (unsigned)(seconds / 60U), (unsigned)(seconds % 60U));
+        app_ui_set_status_text(state->detail_label, detail, APP_UI_STATUS_NEUTRAL);
+    }
+
     lv_obj_set_hidden(state->pair_panel, !(pairing || confirmation));
-    lv_obj_set_hidden(state->switch_group, confirmation || pairing);
+    lv_obj_set_hidden(lv_obj_get_parent(state->enable_switch),
+                      confirmation || pairing);
     lv_obj_set_hidden(state->action_group, !status->available || confirmation || pairing || status->bound ||
                       status->revoke_pending || status->binding_unknown);
     lv_obj_set_hidden(state->danger_group, confirmation || pairing || !status->bound);
@@ -433,23 +438,6 @@ static void _bluetooth_mount(const app_manager_page_context_t *context)
     memset(state, 0, sizeof(*state));
     state->subscription = EVENT_BUS_SUB_HANDLE_INVALID;
     app_ui_page_create(&state->page, "蓝牙", true);
-    lv_obj_set_style_pad_bottom(state->page.content, 8, 0);
-
-    state->switch_group = app_ui_group_create(state->page.content);
-    (void)app_ui_group_add_switch(state->switch_group, "蓝牙开关",
-                                  "关闭后暂停连接",
-                                  _bluetooth_enable_event, state,
-                                  &state->enable_switch);
-
-    lv_obj_t *bt_status = app_ui_group_create(state->page.content);
-    (void)app_ui_group_add_value(bt_status, "状态", "读取中", &state->status_value);
-    state->detail_label = settings_ui_add_detail(bt_status, "详情", " ");
-
-    state->action_group = app_ui_group_create(state->page.content);
-    state->pair_command = app_ui_group_add_command_image(
-                              state->action_group, APP_IMAGE_UI_BLUETOOTH, LV_SYMBOL_BLUETOOTH,
-                              "配对手机", "开启蓝牙并等待连接",
-                              _bluetooth_pair_event, state);
 
     /* The passkey panel is the page's single focal block: instruction, code,
      * then a thin countdown ring that only occupies space while the window is
@@ -495,21 +483,39 @@ static void _bluetooth_mount(const app_manager_page_context_t *context)
                                      APP_UI_COLOR_TRACK);
     lv_obj_set_hidden(state->ring_row, true);
     lv_obj_set_hidden(state->pair_panel, true);
-    lv_obj_move_to_index(state->pair_panel, 3);
 
     state->confirm_row = app_ui_button_row_create(state->page.content,
         APP_UI_BUTTON_HEIGHT);
-    (void)app_ui_button_create(state->confirm_row, "确认",
-                               _bluetooth_confirm_event, state);
+    lv_obj_t *confirm = app_ui_button_create(state->confirm_row, "确认",
+        _bluetooth_confirm_event, state);
+    if (confirm != NULL)
+    {
+        app_ui_button_set_kind(confirm, APP_UI_BUTTON_PRIMARY);
+    }
     (void)app_ui_button_create(state->confirm_row, "拒绝",
                                _bluetooth_deny_event, state);
     lv_obj_set_hidden(state->confirm_row, true);
+
+    state->switch_group = app_ui_group_create(state->page.content);
+    (void)app_ui_group_add_switch(state->switch_group, "蓝牙开关",
+                                  "关闭后暂停连接",
+                                  _bluetooth_enable_event, state,
+                                  &state->enable_switch);
+    (void)app_ui_group_add_value(state->switch_group, "状态", "读取中",
+                                 &state->status_value);
+    state->detail_label = settings_ui_add_detail(state->switch_group, "详情", "");
+
+    state->action_group = app_ui_group_create(state->page.content);
+    state->pair_command = app_ui_group_add_command_image(
+                              state->action_group, APP_IMAGE_UI_BLUETOOTH, LV_SYMBOL_BLUETOOTH,
+                              "配对手机", "开启蓝牙并等待连接",
+                              _bluetooth_pair_event, state);
 
     state->danger_group = app_ui_group_create(state->page.content);
     state->unbind_action = app_ui_group_add_danger(
                                state->danger_group, LV_SYMBOL_TRASH, "解除绑定",
                                NULL, _bluetooth_unbind_event, state);
-    state->unbind_status = app_ui_add_body_label(state->page.content, " ");
+    state->unbind_status = app_ui_add_body_label(state->page.content, "");
     lv_obj_set_hidden(state->unbind_status, true);
 
     state->refresh_timer = app_ui_timer_create_passive(_bluetooth_timer, 1000U,

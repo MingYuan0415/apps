@@ -23,10 +23,26 @@
 #define FLYBIRDS_OVER_SFX_DELAY_MS 420U
 #define FLYBIRDS_CARD_FADE_MS      140U
 #define FLYBIRDS_RIDGE_HEIGHT      40
+#define FLYBIRDS_HUD_HEIGHT        60
+#define FLYBIRDS_SKY               0x171D51
+#define FLYBIRDS_HIGHLIGHT         0xFFDA56
+#define FLYBIRDS_MIST              0xC8D6FF
+#define FLYBIRDS_INK               0xFAFBFF
+
+static const app_ui_palette_t s_flybirds_palette =
+{
+    .background = FLYBIRDS_SKY,
+    .surface = 0x34427F,
+    .sheet = 0x252C60,
+    .pressed = 0x5266AF,
+    .ink = FLYBIRDS_INK,
+    .muted = FLYBIRDS_MIST,
+    .accent = FLYBIRDS_HIGHLIGHT,
+};
 
 typedef struct flybirds_page_state
 {
-    app_ui_page_t page;
+    lv_obj_t *root;
     flybirds_game_t game;
     lv_obj_t *field;
     lv_obj_t *bird;
@@ -128,6 +144,18 @@ static lv_obj_t *_flybirds_label(lv_obj_t *parent, const char *text,
     return label;
 }
 
+static lv_obj_t *_flybirds_button(lv_obj_t *parent, uint32_t image_id, const char *symbol,
+                                  int32_t size, bool primary, lv_event_cb_t callback,
+                                  flybirds_page_state_t *state)
+{
+    lv_obj_t *button = app_ui_icon_button_create(parent, image_id, symbol, size,
+        APP_UI_BUTTON_SECONDARY, callback, state);
+    lv_obj_set_style_bg_color(button, lv_color_hex(primary ? FLYBIRDS_HIGHLIGHT : 0x384A8A), 0);
+    lv_obj_set_style_bg_color(button, lv_color_hex(primary ? 0xFFA44E : 0x526CC1), LV_STATE_PRESSED);
+    app_ui_icon_button_set_color(button, primary ? FLYBIRDS_SKY : FLYBIRDS_INK);
+    return button;
+}
+
 static void _flybirds_landscape(flybirds_page_state_t *state)
 {
     lv_obj_t *field = state->field;
@@ -138,18 +166,18 @@ static void _flybirds_landscape(flybirds_page_state_t *state)
     {
         lv_obj_t *moon = lv_image_create(field);
         lv_image_set_src(moon, image);
-        lv_obj_set_pos(moon, width / 3 - 36, APP_UI_GAP_TIGHT);
+        lv_obj_set_pos(moon, width / 3 - 36, 14);
         app_ui_make_passive(moon, false);
     }
     static const uint8_t stars[][2] =
     {
-        {9, 17}, {53, 7}, {32, 28}, {66, 15}, {71, 30}, {95, 22},
-        {17, 37}, {7, 60}, {57, 78}, {21, 85}, {59, 89}, {96, 77},
+        {7, 14}, {53, 7}, {32, 28}, {66, 15}, {71, 30}, {95, 22},
+        {17, 37}, {7, 60}, {57, 78}, {21, 85}, {66, 87}, {96, 77},
     };
     for (size_t index = 0U; index < sizeof(stars) / sizeof(stars[0]); ++index)
     {
         const int32_t size = index % 3U == 0U ? 4 : 2;
-        lv_obj_t *star = _flybirds_block(field, size, size, APP_UI_COLOR_FAINT);
+        lv_obj_t *star = _flybirds_block(field, size, size, index % 3U == 0U ? 0xFFB88B : FLYBIRDS_MIST);
         lv_obj_set_style_radius(star, LV_RADIUS_CIRCLE, 0);
         lv_obj_set_pos(star, width * stars[index][0] / 100, ground * stars[index][1] / 100);
     }
@@ -161,22 +189,24 @@ static void _flybirds_landscape(flybirds_page_state_t *state)
         app_ui_make_passive(ridge, false);
     }
     lv_obj_t *base = _flybirds_block(field, LV_PCT(100), FLYBIRDS_GROUND_HEIGHT,
-                                     APP_UI_COLOR_SURFACE_HI);
+                                     0x111D45);
     lv_obj_set_y(base, ground);
-    (void)_flybirds_block(base, LV_PCT(100), 2, APP_UI_COLOR_FAINT);
+    (void)_flybirds_block(base, LV_PCT(100), 2, 0xB39AF4);
 }
 
 static lv_obj_t *_flybirds_gate(lv_obj_t *field, bool upper)
 {
-    lv_obj_t *gate = _flybirds_block(field, FLYBIRDS_PIPE_WIDTH, 1, APP_UI_COLOR_SURFACE);
+    lv_obj_t *gate = _flybirds_block(field, FLYBIRDS_PIPE_WIDTH, 1, 0x31559D);
     lv_obj_set_style_border_width(gate, 2, 0);
-    lv_obj_set_style_border_color(gate, lv_color_hex(APP_UI_COLOR_TRACK), 0);
-    lv_obj_t *inlay = _flybirds_block(gate, 8, LV_PCT(100), APP_UI_COLOR_SURFACE_HI);
-    lv_obj_set_x(inlay, APP_UI_GAP_TIGHT);
+    lv_obj_set_style_border_color(gate, lv_color_hex(0x709EE0), 0);
+    lv_obj_t *inlay = _flybirds_block(gate, 8, LV_PCT(100), 0x4A79C7);
+    lv_obj_set_x(inlay, 5);
+    lv_obj_t *shade = _flybirds_block(gate, 12, LV_PCT(100), 0x273F83);
+    lv_obj_set_align(shade, LV_ALIGN_RIGHT_MID);
     const lv_align_t edge = upper ? LV_ALIGN_BOTTOM_MID : LV_ALIGN_TOP_MID;
-    lv_obj_t *cap = _flybirds_block(gate, LV_PCT(100), 12, APP_UI_COLOR_TRACK);
+    lv_obj_t *cap = _flybirds_block(gate, LV_PCT(100), 13, 0x638EDB);
     lv_obj_set_align(cap, edge);
-    lv_obj_t *lip = _flybirds_block(cap, LV_PCT(100), 4, APP_UI_COLOR_RAIN_HI);
+    lv_obj_t *lip = _flybirds_block(cap, LV_PCT(100), 5, 0x62F3E3);
     lv_obj_set_align(lip, edge);
     return gate;
 }
@@ -193,9 +223,9 @@ static void _flybirds_build_bird(flybirds_page_state_t *state)
     else
     {
         state->bird = _flybirds_block(state->field, FLYBIRDS_BIRD_WIDTH,
-                                      FLYBIRDS_BIRD_HEIGHT, APP_UI_COLOR_RAIN);
+                                      FLYBIRDS_BIRD_HEIGHT, FLYBIRDS_HIGHLIGHT);
         lv_obj_set_style_radius(state->bird, LV_RADIUS_CIRCLE, 0);
-        lv_obj_t *eye = _flybirds_block(state->bird, 4, 4, APP_UI_COLOR_ON_ACCENT);
+        lv_obj_t *eye = _flybirds_block(state->bird, 4, 4, FLYBIRDS_SKY);
         lv_obj_set_pos(eye, 20, 6);
     }
     lv_obj_set_x(state->bird, FLYBIRDS_BIRD_X);
@@ -239,15 +269,13 @@ static void _flybirds_build_ready(flybirds_page_state_t *state)
     for (size_t index = 0U; index < sizeof(arc); ++index)
     {
         const int32_t left = start + (route_end - start) * (int32_t)(index + 1U) / 8;
-        lv_obj_t *dot = _flybirds_block(state->ready, 4, 4, APP_UI_COLOR_RAIN_HI);
+        lv_obj_t *dot = _flybirds_block(state->ready, 4, 4, FLYBIRDS_HIGHLIGHT);
         lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
         lv_obj_set_pos(dot, left - 2, center - arc[index]);
     }
-    lv_obj_t *row = app_ui_button_row_create(state->ready, APP_UI_BUTTON_HEIGHT);
-    lv_obj_set_width(row, APP_UI_BUTTON_HEIGHT);
-    lv_obj_align(row, LV_ALIGN_CENTER, 0, center / 3);
-    (void)app_ui_icon_button_create(row, APP_IMAGE_UI_PLAY, LV_SYMBOL_PLAY, APP_UI_BUTTON_HEIGHT,
-                                    APP_UI_BUTTON_PRIMARY, _flybirds_launch_clicked, state);
+    lv_obj_t *play = _flybirds_button(state->ready, APP_IMAGE_UI_PLAY, LV_SYMBOL_PLAY,
+                                      72, true, _flybirds_launch_clicked, state);
+    lv_obj_align(play, LV_ALIGN_CENTER, 0, center / 3);
 }
 
 static void _flybirds_set_value(lv_obj_t *label, const char *prefix, uint16_t score)
@@ -276,7 +304,7 @@ static void _flybirds_enter_over(flybirds_page_state_t *state, uint32_t now)
     app_ui_label_set_text_if(state->outcome, record ? "新纪录" :
                              (landed ? "落地了" : "撞上石柱了"));
     lv_obj_set_style_text_color(state->outcome,
-                                lv_color_hex(record ? APP_UI_COLOR_SUCCESS : APP_UI_COLOR_MUTED), 0);
+                                lv_color_hex(record ? FLYBIRDS_HIGHLIGHT : FLYBIRDS_INK), 0);
     _flybirds_set_value(state->over_score, "", score);
     _flybirds_set_value(state->over_best, "最高 ", s_preferences.best_score);
     lv_obj_set_hidden(state->hud, true);
@@ -423,9 +451,12 @@ static void _flybirds_sound_switch(lv_obj_t *group, const char *title, bool *set
 {
     lv_obj_t *toggle = NULL;
     (void)app_ui_group_add_switch(group, title, NULL, _flybirds_sound_changed, setting, &toggle);
-    if (*setting && toggle != NULL)
+    if (toggle != NULL)
     {
-        lv_obj_add_state(toggle, LV_STATE_CHECKED);
+        if (*setting)
+        {
+            lv_obj_add_state(toggle, LV_STATE_CHECKED);
+        }
     }
 }
 
@@ -433,76 +464,83 @@ static void _flybirds_options_clicked(lv_event_t *event)
 {
     flybirds_page_state_t *state = lv_event_get_user_data(event);
     const bool playing = state->game.phase == FLYBIRDS_PHASE_PLAYING;
-    state->sheet = app_ui_sheet_open(state->page.root, playing ? "已暂停" : "声音设置", NULL);
+    state->sheet = app_ui_sheet_open(state->root, playing ? "已暂停" : "声音设置", NULL);
     if (state->sheet == NULL)
     {
         return;
     }
     lv_timer_set_period(state->timer, FLYBIRDS_TICK_IDLE_MS);
-    lv_obj_t *panel = lv_obj_get_child(state->sheet, 0);
+    lv_obj_t *panel = app_ui_sheet_panel(state->sheet);
+    lv_obj_set_style_bg_color(panel, lv_color_hex(0x252C60), 0);
     lv_obj_set_scrollable(panel, false);
     lv_obj_set_scroll_dir(panel, LV_DIR_NONE);
     lv_obj_t *group = app_ui_group_create(panel);
+    lv_obj_set_style_bg_color(group, lv_color_hex(FLYBIRDS_SKY), 0);
     _flybirds_sound_switch(group, "背景音乐", &s_preferences.music);
     _flybirds_sound_switch(group, "音效", &s_preferences.sfx);
     lv_obj_t *row = app_ui_button_row_create(panel, APP_UI_BUTTON_HEIGHT);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(row, APP_UI_BUTTON_HEIGHT, 0);
-    (void)app_ui_icon_button_create(row, APP_IMAGE_UI_HOME, LV_SYMBOL_HOME, APP_UI_BUTTON_HEIGHT,
-                                    APP_UI_BUTTON_SECONDARY, _flybirds_home_clicked, state);
-    (void)app_ui_icon_button_create(row, playing ? APP_IMAGE_UI_PLAY : APP_IMAGE_UI_CHECK,
-                                    playing ? LV_SYMBOL_PLAY : LV_SYMBOL_OK, APP_UI_BUTTON_HEIGHT,
-                                    APP_UI_BUTTON_PRIMARY, _flybirds_resume_clicked, state);
+    (void)_flybirds_button(row, APP_IMAGE_UI_HOME, LV_SYMBOL_HOME, APP_UI_BUTTON_HEIGHT,
+                           false, _flybirds_home_clicked, state);
+    (void)_flybirds_button(row, playing ? APP_IMAGE_UI_PLAY : APP_IMAGE_UI_CHECK,
+                           playing ? LV_SYMBOL_PLAY : LV_SYMBOL_OK, APP_UI_BUTTON_HEIGHT,
+                           true, _flybirds_resume_clicked, state);
 }
 
 static void _flybirds_build_header(flybirds_page_state_t *state)
 {
-    app_ui_page_t *page = &state->page;
-    state->sound_button = app_ui_page_set_action(page, APP_IMAGE_UI_VOLUME, LV_SYMBOL_VOLUME_MAX,
-        _flybirds_options_clicked, state);
-    state->pause_button = app_ui_page_set_action(page, APP_IMAGE_UI_PAUSE, LV_SYMBOL_PAUSE,
-        _flybirds_options_clicked, state);
+    lv_obj_t *header = _flybirds_box(state->root, LV_PCT(100), FLYBIRDS_HUD_HEIGHT);
+    lv_obj_set_flex_flow(header, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(header, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_hor(header, APP_UI_PAGE_MARGIN, 0);
+    lv_obj_set_style_pad_column(header, APP_UI_GAP_TIGHT, 0);
+    (void)app_ui_back_create(header, FLYBIRDS_INK);
+    lv_obj_t *scoreboard = _flybirds_box(header, 0, LV_PCT(100));
+    lv_obj_set_flex_grow(scoreboard, 1);
+    state->sound_button = _flybirds_button(header, APP_IMAGE_UI_VOLUME, LV_SYMBOL_VOLUME_MAX,
+                                           52, false, _flybirds_options_clicked, state);
+    state->pause_button = _flybirds_button(header, APP_IMAGE_UI_PAUSE, LV_SYMBOL_PAUSE,
+                                           52, false, _flybirds_options_clicked, state);
     lv_obj_set_hidden(state->pause_button, true);
-    lv_label_set_long_mode(page->title, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(page->title, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(page->header_text, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(page->header_text, LV_FLEX_ALIGN_SPACE_BETWEEN,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_right(page->header_text, APP_UI_BUTTON_HEIGHT, 0);
-    state->best = _flybirds_label(page->header_text, "", APP_THEME_FONT_BODY, APP_UI_COLOR_MUTED);
+    state->best = _flybirds_label(scoreboard, "", APP_THEME_FONT_BODY, FLYBIRDS_HIGHLIGHT);
+    lv_obj_align(state->best, LV_ALIGN_LEFT_MID, 0, 0);
     _flybirds_set_value(state->best, "最高 ", s_preferences.best_score);
-    state->hud = _flybirds_box(page->header_text, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    state->hud = _flybirds_box(scoreboard, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_align(state->hud, LV_ALIGN_LEFT_MID, 0, 0);
     lv_obj_set_flex_flow(state->hud, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(state->hud, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(state->hud, APP_UI_GAP_TIGHT, 0);
-    (void)_flybirds_label(state->hud, "得分", APP_THEME_FONT_SMALL, APP_UI_COLOR_MUTED);
-    state->score = _flybirds_label(state->hud, "0", APP_THEME_FONT_HEAD, APP_UI_COLOR_RAIN_HI);
+    (void)_flybirds_label(state->hud, "得分", APP_THEME_FONT_SMALL, FLYBIRDS_MIST);
+    state->score = _flybirds_label(state->hud, "0", APP_THEME_FONT_HEAD, FLYBIRDS_HIGHLIGHT);
     lv_obj_set_hidden(state->hud, true);
 }
 
 static void _flybirds_build_result(flybirds_page_state_t *state)
 {
-    const int32_t width = state->game.field_width - APP_UI_PAGE_MARGIN * 2;
-    lv_obj_t *card = _flybirds_block(state->field, width, LV_SIZE_CONTENT, APP_UI_COLOR_SHEET);
+    const int32_t width = state->game.field_width - 72;
+    lv_obj_t *card = _flybirds_block(state->field, width, LV_SIZE_CONTENT, 0x242E67);
     state->result = card;
-    lv_obj_set_style_radius(card, APP_UI_RADIUS_SHEET, 0);
+    lv_obj_set_style_radius(card, 22, 0);
+    lv_obj_set_style_border_color(card, lv_color_hex(0x7287DB), 0);
+    lv_obj_set_style_border_width(card, 2, 0);
     lv_obj_set_style_pad_all(card, APP_UI_CARD_PAD, 0);
     lv_obj_set_style_pad_row(card, 4, 0);
     lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_align(card, LV_ALIGN_BOTTOM_MID, 0, -FLYBIRDS_GROUND_HEIGHT - FLYBIRDS_RIDGE_HEIGHT);
-    state->outcome = _flybirds_label(card, "", APP_THEME_FONT_HEAD, APP_UI_COLOR_MUTED);
-    (void)_flybirds_label(card, "本局得分", APP_THEME_FONT_SMALL, APP_UI_COLOR_MUTED);
-    state->over_score = _flybirds_label(card, "0", APP_THEME_FONT_HUGE, APP_UI_COLOR_TEXT);
-    state->over_best = _flybirds_label(card, "", APP_THEME_FONT_SMALL, APP_UI_COLOR_MUTED);
+    state->outcome = _flybirds_label(card, "", APP_THEME_FONT_HEAD, FLYBIRDS_MIST);
+    (void)_flybirds_label(card, "本局得分", APP_THEME_FONT_SMALL, FLYBIRDS_MIST);
+    state->over_score = _flybirds_label(card, "0", APP_THEME_FONT_HUGE, FLYBIRDS_HIGHLIGHT);
+    state->over_best = _flybirds_label(card, "", APP_THEME_FONT_SMALL, FLYBIRDS_MIST);
     lv_obj_t *row = app_ui_button_row_create(card, APP_UI_BUTTON_HEIGHT);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(row, APP_UI_BUTTON_HEIGHT, 0);
-    (void)app_ui_icon_button_create(row, APP_IMAGE_UI_HOME, LV_SYMBOL_HOME, APP_UI_BUTTON_HEIGHT,
-                                    APP_UI_BUTTON_SECONDARY, _flybirds_home_clicked, state);
-    (void)app_ui_icon_button_create(row, APP_IMAGE_UI_REFRESH, LV_SYMBOL_REFRESH, APP_UI_BUTTON_HEIGHT,
-                                    APP_UI_BUTTON_PRIMARY, _flybirds_launch_clicked, state);
+    (void)_flybirds_button(row, APP_IMAGE_UI_HOME, LV_SYMBOL_HOME, APP_UI_BUTTON_HEIGHT,
+                           false, _flybirds_home_clicked, state);
+    (void)_flybirds_button(row, APP_IMAGE_UI_REFRESH, LV_SYMBOL_REFRESH, APP_UI_BUTTON_HEIGHT,
+                           true, _flybirds_launch_clicked, state);
     lv_obj_set_hidden(card, true);
 }
 
@@ -525,18 +563,20 @@ static void _flybirds_start(const app_manager_page_context_t *context)
 static void _flybirds_mount(const app_manager_page_context_t *context)
 {
     flybirds_page_state_t *state = context->state;
-    app_ui_page_create(&state->page, "飞鸟", true);
+    state->root = app_ui_root_create(context->screen, FLYBIRDS_SKY);
+    if (state->root == NULL)
+    {
+        return;
+    }
+    app_ui_palette_bind(state->root, &s_flybirds_palette);
     _flybirds_build_header(state);
-    lv_obj_t *content = state->page.content;
-    lv_obj_set_style_pad_all(content, 0, 0);
-    lv_obj_set_scrollable(content, false);
-    lv_obj_set_scroll_dir(content, LV_DIR_NONE);
-    state->field = _flybirds_box(content, LV_PCT(100), LV_PCT(100));
+    lv_obj_update_layout(state->root);
+    const int32_t height = lv_obj_get_height(state->root) - FLYBIRDS_HUD_HEIGHT;
+    state->field = _flybirds_box(state->root, LV_PCT(100), height);
+    lv_obj_set_y(state->field, FLYBIRDS_HUD_HEIGHT);
     lv_obj_set_clickable(state->field, true);
     lv_obj_add_event_cb(state->field, _flybirds_field_pressed, LV_EVENT_PRESSED, state);
-    lv_obj_update_layout(content);
-    flybirds_game_init(&state->game, (uint16_t)lv_obj_get_width(content),
-                       (uint16_t)lv_obj_get_height(content));
+    flybirds_game_init(&state->game, (uint16_t)lv_obj_get_width(state->root), (uint16_t)height);
     _flybirds_landscape(state);
     for (size_t index = 0U; index < FLYBIRDS_PIPE_COUNT; ++index)
     {
@@ -583,7 +623,10 @@ static void _flybirds_unmount(const app_manager_page_context_t *context)
     {
         lv_timer_delete(state->timer);
     }
-    app_ui_page_destroy(&state->page);
+    if (state->root != NULL)
+    {
+        lv_obj_delete(state->root);
+    }
     memset(state, 0, sizeof(*state));
 }
 

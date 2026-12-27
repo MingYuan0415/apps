@@ -13,8 +13,24 @@
 #include <string.h>
 
 #define ALBUM_INTENT_SELECTION 0x414DU
-#define ALBUM_GRID_TOP 76
+#define ALBUM_GRID_TOP 68
 #define ALBUM_TICK_MS 40U
+#define ALBUM_BACKDROP 0x07090DU
+#define ALBUM_SURFACE 0x09101CU
+#define ALBUM_SURFACE_PRESSED 0x1C2738U
+#define ALBUM_INK 0xFFFFFFU
+#define ALBUM_DELETE_INK 0xFFA09BU
+
+static const app_ui_palette_t s_album_palette =
+{
+    .background = ALBUM_BACKDROP,
+    .surface = 0x222630,
+    .sheet = 0x15191F,
+    .pressed = 0x343B47,
+    .ink = ALBUM_INK,
+    .muted = 0xC6CAD2,
+    .accent = 0xD8E5FF,
+};
 
 typedef struct album_selection
 {
@@ -44,7 +60,7 @@ typedef struct album_page
     lv_obj_t *image;
     lv_obj_t *status;
     lv_obj_t *hint;
-    lv_obj_t *back;
+    lv_obj_t *heading;
     lv_obj_t *title;
     lv_obj_t *refresh;
     lv_obj_t *trash;
@@ -77,13 +93,13 @@ static void _album_controls(album_page_t *state)
     const bool photo = _album_has_photo(state);
     const bool visible = !photo || state->chrome;
     const bool arrows = photo && visible && state->index->count > 1U;
-    lv_obj_set_hidden(state->back, !visible);
-    lv_obj_set_hidden(state->title, !visible);
+    lv_obj_set_hidden(state->heading, !visible);
     lv_obj_set_hidden(state->refresh, photo);
     lv_obj_set_hidden(state->trash, !visible || !photo);
     lv_obj_set_hidden(state->prev, !arrows);
     lv_obj_set_hidden(state->next, !arrows);
     lv_obj_set_hidden(state->name, !visible || !photo);
+    lv_obj_set_style_bg_opa(state->title, photo ? LV_OPA_80 : LV_OPA_TRANSP, 0);
     if (photo)
     {
         char position[32];
@@ -248,7 +264,8 @@ static void _album_index_ready(album_page_t *state, const photo_result_t *index)
     }
     _album_controls(state);
     lv_obj_update_layout(state->viewport);
-    state->grid = album_grid_create(state->viewport, index, state->scroll_y, _album_open, state);
+    state->grid = album_grid_create(state->viewport, ALBUM_GRID_TOP, index,
+                                    state->scroll_y, _album_open, state);
     _album_status(state, state->grid != NULL ? NULL : "内存不足");
 }
 
@@ -512,12 +529,6 @@ static void _album_input_cb(lv_event_t *event)
     }
 }
 
-static void _album_back_cb(lv_event_t *event)
-{
-    (void)event;
-    app_ui_request_back();
-}
-
 static void _album_refresh_cb(lv_event_t *event)
 {
     album_page_t *state = lv_event_get_user_data(event);
@@ -534,16 +545,19 @@ static lv_obj_t *_album_label(lv_obj_t *root, int32_t width, app_theme_font_id_t
     lv_obj_remove_style_all(label);
     lv_obj_set_width(label, width);
     lv_obj_set_style_text_font(label, app_ui_font(font), 0);
-    lv_obj_set_style_text_color(label, lv_color_hex(APP_UI_COLOR_TEXT), 0);
+    lv_obj_set_style_text_color(label, lv_color_hex(ALBUM_INK), 0);
     lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_text(label, "");
     if (pill)
     {
-        lv_label_set_long_mode(label, LV_LABEL_LONG_SCROLL_CIRCULAR);
+        if (width != LV_SIZE_CONTENT)
+        {
+            lv_label_set_long_mode(label, LV_LABEL_LONG_SCROLL_CIRCULAR);
+        }
         lv_obj_set_height(label, APP_UI_CHIP_HEIGHT);
-        lv_obj_set_style_bg_color(label, lv_color_hex(APP_UI_COLOR_SHEET), 0);
-        lv_obj_set_style_bg_opa(label, LV_OPA_COVER, 0);
-        lv_obj_set_style_radius(label, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(label, lv_color_hex(ALBUM_SURFACE), 0);
+        lv_obj_set_style_bg_opa(label, LV_OPA_80, 0);
+        lv_obj_set_style_radius(label, 12, 0);
         lv_obj_set_style_pad_hor(label, 8, 0);
         lv_obj_set_style_pad_ver(label, (APP_UI_CHIP_HEIGHT -
                                          lv_font_get_line_height(app_ui_font(font))) / 2, 0);
@@ -552,26 +566,27 @@ static lv_obj_t *_album_label(lv_obj_t *root, int32_t width, app_theme_font_id_t
     return label;
 }
 
+static void _album_button_style(lv_obj_t *button, uint32_t ink)
+{
+    lv_obj_set_style_bg_color(button, lv_color_hex(ALBUM_SURFACE), 0);
+    lv_obj_set_style_bg_opa(button, LV_OPA_80, 0);
+    lv_obj_set_style_radius(button, 12, 0);
+    lv_obj_set_style_bg_color(button, lv_color_hex(ALBUM_SURFACE_PRESSED), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(button, LV_OPA_COVER, LV_STATE_PRESSED);
+    app_ui_icon_button_set_color(button, ink);
+}
+
 static void _album_mount(const app_manager_page_context_t *context)
 {
     album_page_t *state = context->state;
-    lv_obj_t *root = lv_obj_create(context->screen);
+    lv_obj_t *root = app_ui_root_create(context->screen, ALBUM_BACKDROP);
+    app_ui_palette_bind(root, &s_album_palette);
     state->root = root;
-    lv_obj_remove_style_all(root);
-    lv_obj_set_size(root, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_style_bg_color(root, lv_color_hex(APP_UI_COLOR_BACKGROUND), 0);
-    lv_obj_set_style_bg_opa(root, LV_OPA_COVER, 0);
-    app_ui_make_passive(root, false);
     lv_obj_set_clickable(root, true);
     lv_obj_add_event_cb(root, _album_input_cb, LV_EVENT_ALL, state);
     lv_obj_update_layout(root);
     state->width = lv_obj_get_width(root);
     state->height = lv_obj_get_height(root);
-    state->viewport = lv_obj_create(root);
-    lv_obj_remove_style_all(state->viewport);
-    lv_obj_set_pos(state->viewport, 8, ALBUM_GRID_TOP);
-    lv_obj_set_size(state->viewport, state->width - 16, state->height - ALBUM_GRID_TOP);
-    app_ui_make_passive(state->viewport, false);
 
     state->image = lv_image_create(root);
     app_ui_make_passive(state->image, false);
@@ -580,25 +595,33 @@ static void _album_mount(const app_manager_page_context_t *context)
     lv_obj_align(state->status, LV_ALIGN_CENTER, 0, -12);
     state->hint = _album_label(root, state->width - 32, APP_THEME_FONT_SMALL, false);
     lv_label_set_text(state->hint, "SD / DCIM");
-    lv_obj_set_style_text_color(state->hint, lv_color_hex(APP_UI_COLOR_MUTED), 0);
+    lv_obj_set_style_text_color(state->hint, lv_color_hex(s_album_palette.muted), 0);
     lv_obj_align(state->hint, LV_ALIGN_CENTER, 0, 24);
 
-    state->back = app_ui_icon_button_create(root, APP_IMAGE_UI_BACK, LV_SYMBOL_LEFT,
-                                            APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY, _album_back_cb, state);
-    lv_obj_set_pos(state->back, 16, 12);
-    state->title = _album_label(root, state->width - 152, APP_THEME_FONT_BODY, true);
-    lv_obj_align(state->title, LV_ALIGN_TOP_MID, 0, 12);
-    state->refresh = app_ui_icon_button_create(root, APP_IMAGE_UI_REFRESH, LV_SYMBOL_REFRESH,
+    state->viewport = lv_obj_create(root);
+    lv_obj_remove_style_all(state->viewport);
+    lv_obj_set_pos(state->viewport, 8, 0);
+    lv_obj_set_size(state->viewport, state->width - 16, state->height);
+    lv_obj_set_scrollbar_mode(state->viewport, LV_SCROLLBAR_MODE_OFF);
+    app_ui_make_passive(state->viewport, false);
+    state->heading = app_ui_button_row_create(state->viewport, ALBUM_GRID_TOP);
+    lv_obj_set_style_pad_hor(state->heading, APP_UI_GAP_TIGHT, 0);
+    lv_obj_t *back = app_ui_back_create(state->heading, ALBUM_INK);
+    _album_button_style(back, ALBUM_INK);
+    state->title = _album_label(state->heading, LV_SIZE_CONTENT, APP_THEME_FONT_HEAD, true);
+    state->refresh = app_ui_icon_button_create(state->heading, APP_IMAGE_UI_REFRESH, LV_SYMBOL_REFRESH,
         APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY, _album_refresh_cb, state);
-    lv_obj_align(state->refresh, LV_ALIGN_TOP_RIGHT, -16, 12);
-    state->trash = app_ui_icon_button_create(root, APP_IMAGE_UI_TRASH, LV_SYMBOL_TRASH,
+    _album_button_style(state->refresh, ALBUM_INK);
+    state->trash = app_ui_icon_button_create(state->heading, APP_IMAGE_UI_TRASH, LV_SYMBOL_TRASH,
         APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY, _album_delete_cb, state);
-    lv_obj_align(state->trash, LV_ALIGN_TOP_RIGHT, -16, 12);
+    _album_button_style(state->trash, ALBUM_DELETE_INK);
     state->prev = app_ui_icon_button_create(root, APP_IMAGE_UI_CHEVRON_LEFT, LV_SYMBOL_LEFT,
                                             APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY, _album_arrow_cb, state);
+    _album_button_style(state->prev, ALBUM_INK);
     lv_obj_align(state->prev, LV_ALIGN_BOTTOM_LEFT, 16, -16);
     state->next = app_ui_icon_button_create(root, APP_IMAGE_UI_CHEVRON_RIGHT, LV_SYMBOL_RIGHT,
                                             APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY, _album_arrow_cb, state);
+    _album_button_style(state->next, ALBUM_INK);
     lv_obj_align(state->next, LV_ALIGN_BOTTOM_RIGHT, -16, -16);
     state->name = _album_label(root, state->width - 152, APP_THEME_FONT_SMALL, true);
     lv_obj_align(state->name, LV_ALIGN_BOTTOM_MID, 0, -16);

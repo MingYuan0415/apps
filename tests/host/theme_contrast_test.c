@@ -1,5 +1,4 @@
-/* Emissive palette guard: raw hexes live only in app_theme_colors.h, and the
- * language is defined by the contrast floors asserted here. Run on host. */
+/* Contrast and tonal ordering of the system defaults in app_theme_colors.h. */
 
 #include <math.h>
 #include <stdio.h>

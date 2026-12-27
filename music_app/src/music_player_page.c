@@ -7,7 +7,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#define MUSIC_PLAYER_COVER_SIZE 72
 #define MUSIC_PLAYER_COVER_TIMEOUT_MS 12000U
 #define MUSIC_PLAYER_COVER_MAX_ATTEMPTS 2U
 #define MUSIC_PLAYER_NOTICE_MS 2500U
@@ -15,12 +14,13 @@
 
 typedef struct music_player_state
 {
-    app_ui_page_t page;
+    lv_obj_t *root;
     lv_obj_t *context_label;
     lv_obj_t *meta_label;
     lv_obj_t *browse;
     lv_obj_t *browse_title;
     lv_obj_t *daily;
+    lv_obj_t *daily_title;
     lv_obj_t *liked;
     lv_obj_t *browse_action;
     lv_obj_t *retry_button;
@@ -40,6 +40,7 @@ typedef struct music_player_state
     lv_obj_t *next_button;
     lv_obj_t *queue_button;
     lv_obj_t *menu_button;
+    lv_obj_t *mode_icon;
     lv_obj_t *mode_label;
     lv_obj_t *sheet;
     lv_timer_t *timer;
@@ -81,15 +82,12 @@ static lv_obj_t *_player_box(lv_obj_t *parent, lv_flex_flow_t flow, int32_t heig
 static lv_obj_t *_player_button(lv_obj_t *parent, lv_flex_flow_t flow,
                                 lv_event_cb_t callback, music_player_state_t *state)
 {
-    lv_obj_t *button = lv_button_create(parent);
-    app_ui_click_only(button);
-    music_ui_flat_button_reset(button, APP_UI_RADIUS_CONTROL);
-    lv_obj_set_size(button, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(button, lv_color_hex(APP_UI_COLOR_SURFACE_HI), LV_STATE_PRESSED);
+    lv_obj_t *button = app_ui_button_target_create(parent, LV_PCT(100), LV_SIZE_CONTENT, callback, state);
+    lv_obj_set_style_radius(button, APP_UI_RADIUS_CONTROL, 0);
+    lv_obj_set_style_bg_color(button, lv_color_hex(MUSIC_COLOR_PRESSED), LV_STATE_PRESSED);
     lv_obj_set_style_bg_opa(button, LV_OPA_COVER, LV_STATE_PRESSED);
     lv_obj_set_flex_flow(button, flow);
     lv_obj_set_flex_align(button, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, state);
     return button;
 }
 
@@ -186,8 +184,8 @@ static void _player_update_cover(music_player_state_t *state, const char *url)
     const music_image_t *image = NULL;
     ++state->cover_attempts;
     state->cover_requested_ms = lv_tick_get();
-    const esp_err_t result = music_service_image_acquire(url, MUSIC_PLAYER_COVER_SIZE,
-        MUSIC_PLAYER_COVER_SIZE, token, &image);
+    const esp_err_t result = music_service_image_acquire(url, state->cover.size,
+        state->cover.size, token, &image);
     state->cover_pending = result == ESP_ERR_NOT_FOUND;
     if (result == ESP_OK && image != NULL)
     {
@@ -238,7 +236,6 @@ static void _player_dismiss(music_player_state_t *state)
     {
         app_ui_sheet_dismiss(state->sheet);
         state->sheet = NULL;
-        state->mode_label = NULL;
     }
 }
 
@@ -283,12 +280,50 @@ static void _player_browse_update(music_player_state_t *state, const music_playe
     }
     const music_playlist_t *daily = _player_shortcut(home, true);
     const music_playlist_t *liked = _player_shortcut(home, false);
-    lv_obj_set_hidden(state->daily, daily == NULL || !music_ui_playlist_ref_valid(&daily->ref));
+    const bool show_daily = daily != NULL && music_ui_playlist_ref_valid(&daily->ref);
+    lv_obj_set_hidden(state->daily, !show_daily);
+    if (show_daily)
+    {
+        const bool has_title = daily->title[0] != '\0' && strcmp(daily->title, "每日推荐") != 0;
+        lv_obj_set_hidden(state->daily_title, !has_title);
+        app_ui_label_set_text_if(state->daily_title, daily->title);
+    }
     lv_obj_set_hidden(state->liked, liked == NULL || !music_ui_playlist_ref_valid(&liked->ref));
     if (home != NULL)
     {
         music_service_home_release(home);
     }
+}
+
+static void _player_update_mode(music_player_state_t *state, music_play_mode_t mode)
+{
+    if (state->shown_mode == mode)
+    {
+        return;
+    }
+    state->shown_mode = mode;
+    lv_label_set_text(state->mode_label, music_ui_mode_text(mode));
+    uint32_t image_id = APP_IMAGE_MUSIC_SEQUENTIAL;
+    switch (mode)
+    {
+    case MUSIC_PLAY_MODE_REPEAT_ALL:
+        image_id = APP_IMAGE_UI_LOOP;
+        break;
+    case MUSIC_PLAY_MODE_REPEAT_ONE:
+        image_id = APP_IMAGE_MUSIC_REPEAT_ONE;
+        break;
+    case MUSIC_PLAY_MODE_SHUFFLE:
+        image_id = APP_IMAGE_MUSIC_SHUFFLE;
+        break;
+    default:
+        break;
+    }
+    const lv_image_dsc_t *icon = NULL;
+    if (app_manager_get_image(image_id, &icon) == ESP_OK && icon != NULL)
+    {
+        lv_image_set_src(state->mode_icon, icon);
+    }
+    lv_obj_set_hidden(state->mode_icon, icon == NULL);
 }
 
 static void _player_update_transport(music_player_state_t *state,
@@ -305,22 +340,16 @@ static void _player_update_transport(music_player_state_t *state,
     {
         music_ui_set_plain_icon_button(state->play_button, icon,
                                        retry ? LV_SYMBOL_REFRESH : playing ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY,
-                                       retry ? 36 : 48, enabled ? APP_UI_COLOR_ON_ACCENT : APP_UI_COLOR_MUTED);
+                                       retry ? 36 : 48, enabled ? MUSIC_COLOR_BACKGROUND : MUSIC_COLOR_MUTED);
         lv_obj_set_style_bg_color(state->play_button,
-                                  lv_color_hex(enabled ? APP_UI_COLOR_RAIN : APP_UI_COLOR_SURFACE), 0);
+                                  lv_color_hex(enabled ? MUSIC_COLOR_MINT : MUSIC_COLOR_PANEL), 0);
         music_ui_set_button_enabled(state->play_button, enabled);
         state->shown_icon = icon;
     }
     music_ui_set_button_busy(state->play_button, busy);
     music_ui_set_button_enabled(state->previous_button, music_ui_can_step(status, false));
     music_ui_set_button_enabled(state->next_button, music_ui_can_step(status, true));
-    state->shown_mode = status->mode;
-    if (state->mode_label != NULL)
-    {
-        char label[64];
-        (void)snprintf(label, sizeof(label), "模式 · %s", music_ui_mode_text(status->mode));
-        app_ui_button_set_text(state->mode_label, label);
-    }
+    _player_update_mode(state, status->mode);
 }
 
 /* Return whether the transport still owns the page. A sheet action can
@@ -411,8 +440,8 @@ static void _player_refresh_volume(music_player_state_t *state)
     state->muted = muted;
     const uint32_t icon = muted ? APP_IMAGE_UI_MUTE : APP_IMAGE_UI_VOLUME;
     const char *symbol = muted ? LV_SYMBOL_MUTE : LV_SYMBOL_VOLUME_MAX;
-    music_ui_set_plain_icon_button(state->browse_volume, icon, symbol, 28, APP_UI_COLOR_TEXT);
-    app_ui_icon_button_set(state->player_volume, icon, symbol, APP_UI_BUTTON_SECONDARY);
+    music_ui_set_plain_icon_button(state->browse_volume, icon, symbol, 28, MUSIC_COLOR_INK);
+    music_ui_set_plain_icon_button(state->player_volume, icon, symbol, 28, MUSIC_COLOR_MUTED);
 }
 
 static void _player_timer_cb(lv_timer_t *timer)
@@ -480,7 +509,6 @@ static void _player_mode_clicked(lv_event_t *event)
     {
         return;
     }
-    _player_dismiss(state);
     const esp_err_t result = music_service_set_mode(music_ui_next_mode(state->shown_mode));
     _player_notice(state, result == ESP_OK ? NULL : "切换模式失败");
     _player_update(state);
@@ -511,7 +539,7 @@ static void _player_stop_clicked(lv_event_t *event)
         return;
     }
     _player_dismiss(state);
-    state->sheet = app_ui_sheet_open(state->page.root, "停止播放？", "停止后将清空播放列表。");
+    state->sheet = app_ui_sheet_open(state->root, "停止播放？", "停止后将清空播放列表。");
     (void)app_ui_sheet_add_action(state->sheet, "停止播放", true, _player_stop_confirm, state);
     (void)app_ui_sheet_add_action(state->sheet, "取消", false, _player_close_clicked, state);
 }
@@ -530,7 +558,7 @@ static void _player_info_clicked(lv_event_t *event)
     (void)snprintf(detail, sizeof(detail), "%s\n%s · %s",
                    status.artist[0] == '\0' ? "未知歌手" : status.artist,
                    music_ui_quality_text(status.quality), status.duration_ms != 0U ? duration : "--:--");
-    state->sheet = app_ui_sheet_open(state->page.root, status.title, detail);
+    state->sheet = app_ui_sheet_open(state->root, status.title, detail);
     (void)app_ui_sheet_add_icon(state->sheet, APP_IMAGE_UI_CLOSE, LV_SYMBOL_CLOSE,
                                 APP_UI_BUTTON_SECONDARY, _player_close_clicked, state);
 }
@@ -590,6 +618,26 @@ static void _player_lyrics_clicked(lv_event_t *event)
     (void)music_ui_open_lyrics();
 }
 
+static void _player_create_daily(music_player_state_t *state)
+{
+    lv_obj_t *daily = _player_button(state->browse, LV_FLEX_FLOW_COLUMN, _player_browse_clicked, state);
+    state->daily = daily;
+    lv_obj_set_style_radius(daily, APP_UI_RADIUS_CARD, 0);
+    lv_obj_set_style_bg_opa(daily, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(daily, lv_color_hex(MUSIC_COLOR_PANEL), 0);
+    lv_obj_set_style_pad_all(daily, APP_UI_CARD_PAD, 0);
+    lv_obj_set_style_pad_row(daily, APP_UI_GAP, 0);
+    lv_obj_t *heading = _player_box(daily, LV_FLEX_FLOW_ROW, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_column(heading, APP_UI_GAP_TIGHT, 0);
+    app_ui_icon_set_color(music_ui_image(heading, APP_IMAGE_MUSIC_DAILY, LV_SYMBOL_IMAGE, 28),
+                          MUSIC_COLOR_MINT);
+    (void)music_ui_line_label(heading, "每日推荐", APP_THEME_FONT_SMALL, MUSIC_COLOR_MINT, 0);
+    app_ui_icon_set_color(music_ui_image(heading, APP_IMAGE_UI_CHEVRON_RIGHT, LV_SYMBOL_RIGHT, 20),
+                          MUSIC_COLOR_FAINT);
+    state->daily_title = music_ui_line_label(daily, "", APP_THEME_FONT_HEAD, MUSIC_COLOR_INK,
+        LV_PCT(100));
+}
+
 static void _player_create_browse(music_player_state_t *state, lv_obj_t *parent)
 {
     lv_obj_t *browse = _player_box(parent, LV_FLEX_FLOW_COLUMN, 0);
@@ -599,76 +647,96 @@ static void _player_create_browse(music_player_state_t *state, lv_obj_t *parent)
     lv_obj_t *intro = _player_box(browse, LV_FLEX_FLOW_COLUMN, 0);
     lv_obj_set_flex_grow(intro, 1);
     lv_obj_set_style_pad_row(intro, APP_UI_GAP_TIGHT, 0);
-    lv_obj_t *icon = music_ui_image(intro, APP_IMAGE_MUSIC_ICON, LV_SYMBOL_AUDIO, 56);
-    app_ui_icon_set_color(icon, APP_UI_COLOR_RAIN);
     state->browse_title = music_ui_row_label(intro, "", APP_THEME_FONT_HEAD,
-        APP_UI_COLOR_TEXT, LV_SIZE_CONTENT);
-    state->daily = music_ui_add_nav_row(browse, APP_IMAGE_MUSIC_DAILY, LV_SYMBOL_IMAGE,
-                                        "每日推荐", NULL, _player_browse_clicked, state, false);
+        MUSIC_COLOR_INK, LV_SIZE_CONTENT);
+    state->retry_button = music_ui_retry_button(intro, _player_browse_clicked, state);
+    _player_create_daily(state);
     state->liked = music_ui_add_nav_row(browse, APP_IMAGE_MUSIC_HEART, LV_SYMBOL_AUDIO,
                                         "我喜欢的音乐", NULL, _player_browse_clicked, state, false);
     lv_obj_t *row = app_ui_button_row_create(browse, APP_UI_BUTTON_HEIGHT);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     state->browse_action = app_ui_button_create(row, "全部歌单", _player_browse_clicked, state);
     app_ui_button_set_kind(state->browse_action, APP_UI_BUTTON_PRIMARY);
-    state->retry_button = music_ui_retry_button(row, _player_browse_clicked, state);
+    lv_obj_set_style_bg_color(state->browse_action, lv_color_hex(MUSIC_COLOR_MINT_PRESSED), LV_STATE_PRESSED);
     state->browse_volume = music_ui_plain_icon_button(row, APP_IMAGE_UI_VOLUME, LV_SYMBOL_VOLUME_MAX,
-        MUSIC_UI_CONTROL_SIZE, 28, APP_UI_COLOR_TEXT,
+        MUSIC_UI_CONTROL_SIZE, 28, MUSIC_COLOR_INK,
         _player_volume_clicked, state);
+}
+
+static void _player_create_mode(music_player_state_t *state, lv_obj_t *details)
+{
+    lv_obj_t *mode = _player_button(details, LV_FLEX_FLOW_ROW, _player_mode_clicked, state);
+    lv_obj_set_size(mode, LV_SIZE_CONTENT, MUSIC_UI_CONTROL_SIZE);
+    lv_obj_set_style_radius(mode, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(mode, lv_color_hex(MUSIC_COLOR_TINT), 0);
+    lv_obj_set_style_bg_opa(mode, LV_OPA_COVER, 0);
+    lv_obj_set_style_pad_hor(mode, 14, 0);
+    lv_obj_set_style_pad_column(mode, 6, 0);
+    state->mode_icon = lv_image_create(mode);
+    lv_obj_set_size(state->mode_icon, 28, 28);
+    app_ui_make_passive(state->mode_icon, false);
+    app_ui_icon_set_color(state->mode_icon, MUSIC_COLOR_MINT);
+    state->mode_label = music_ui_row_label(mode, "", APP_THEME_FONT_SMALL,
+                                           MUSIC_COLOR_MINT, LV_SIZE_CONTENT);
 }
 
 static void _player_create_track(music_player_state_t *state, lv_obj_t *parent)
 {
     lv_obj_t *heading = _player_button(parent, LV_FLEX_FLOW_ROW, _player_info_clicked, state);
     lv_obj_set_style_pad_column(heading, APP_UI_GAP, 0);
-    music_ui_cover_create(&state->cover, heading, LV_SYMBOL_AUDIO, MUSIC_PLAYER_COVER_SIZE);
-    lv_obj_set_style_bg_color(state->cover.frame, lv_color_hex(APP_UI_COLOR_SURFACE), 0);
+    /* Keep a short title stationary even on the narrower panel. */
+    const int32_t width = lv_display_get_horizontal_resolution(lv_obj_get_display(heading));
+    const int32_t size = width < 352 ? 96 : 120;
+    music_ui_cover_create(&state->cover, heading, LV_SYMBOL_AUDIO, size);
+    lv_obj_set_style_bg_color(state->cover.frame, lv_color_hex(MUSIC_COLOR_PANEL), 0);
     lv_obj_t *details = _player_box(heading, LV_FLEX_FLOW_COLUMN, LV_SIZE_CONTENT);
     lv_obj_set_width(details, 0);
     lv_obj_set_flex_grow(details, 1);
-    lv_obj_set_style_pad_row(details, 4, 0);
+    lv_obj_set_flex_align(details, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_row(details, 5, 0);
     state->title_label = _player_scroll_summary(details, APP_THEME_FONT_HEAD,
-        APP_UI_COLOR_TEXT, LV_TEXT_ALIGN_LEFT);
+        MUSIC_COLOR_INK, LV_TEXT_ALIGN_LEFT);
     state->artist_label = _player_scroll_summary(details, APP_THEME_FONT_SMALL,
-        APP_UI_COLOR_MUTED, LV_TEXT_ALIGN_LEFT);
+        MUSIC_COLOR_MUTED, LV_TEXT_ALIGN_LEFT);
+    _player_create_mode(state, details);
     lv_obj_t *lyrics = _player_button(parent, LV_FLEX_FLOW_COLUMN, _player_lyrics_clicked, state);
     lv_obj_set_height(lyrics, 0);
     lv_obj_set_flex_grow(lyrics, 1);
-    lv_obj_set_style_pad_row(lyrics, 4, 0);
+    lv_obj_set_style_pad_row(lyrics, 6, 0);
     state->lyric_previous = _player_lyric_summary(lyrics, APP_THEME_FONT_SMALL,
-        APP_UI_COLOR_FAINT, LV_TEXT_ALIGN_CENTER);
+        MUSIC_COLOR_FAINT, LV_TEXT_ALIGN_CENTER);
     state->lyric_current = _player_lyric_summary(lyrics, APP_THEME_FONT_BODY,
-        APP_UI_COLOR_RAIN, LV_TEXT_ALIGN_CENTER);
+        MUSIC_COLOR_MINT, LV_TEXT_ALIGN_CENTER);
     state->lyric_next = _player_lyric_summary(lyrics, APP_THEME_FONT_SMALL,
-        APP_UI_COLOR_MUTED, LV_TEXT_ALIGN_CENTER);
+        MUSIC_COLOR_MUTED, LV_TEXT_ALIGN_CENTER);
 
     lv_obj_t *time = _player_box(parent, LV_FLEX_FLOW_ROW, LV_SIZE_CONTENT);
     lv_obj_set_style_pad_column(time, APP_UI_GAP, 0);
     state->position_label = music_ui_row_label(time, "0:00", APP_THEME_FONT_SMALL,
-        APP_UI_COLOR_MUTED, LV_SIZE_CONTENT);
+        MUSIC_COLOR_MUTED, LV_SIZE_CONTENT);
     lv_obj_t *bar = lv_bar_create(time);
     state->progress_bar = bar;
-    lv_obj_set_size(bar, 0, 4);
+    lv_obj_set_size(bar, 0, 6);
     lv_obj_set_flex_grow(bar, 1);
     lv_bar_set_range(bar, 0, MUSIC_PLAYER_PROGRESS_MAX);
-    lv_obj_set_style_bg_color(bar, lv_color_hex(APP_UI_COLOR_TRACK), 0);
-    lv_obj_set_style_bg_color(bar, lv_color_hex(APP_UI_COLOR_RAIN), LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(bar, lv_color_hex(MUSIC_COLOR_TRACK), 0);
+    lv_obj_set_style_bg_color(bar, lv_color_hex(MUSIC_COLOR_MINT), LV_PART_INDICATOR);
     lv_obj_set_style_radius(bar, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_radius(bar, LV_RADIUS_CIRCLE, LV_PART_INDICATOR);
     app_ui_make_passive(bar, false);
     state->duration_label = music_ui_row_label(time, "--:--", APP_THEME_FONT_SMALL,
-        APP_UI_COLOR_MUTED, LV_SIZE_CONTENT);
+        MUSIC_COLOR_MUTED, LV_SIZE_CONTENT);
 }
 
 static void _player_options_clicked(lv_event_t *event)
 {
     music_player_state_t *state = lv_event_get_user_data(event);
-    state->sheet = app_ui_options_open(state->page.root, "播放选项", _player_close_clicked, state);
+    state->sheet = app_ui_options_open(state->root, "播放选项", _player_close_clicked, state);
     if (state->sheet == NULL)
     {
         return;
     }
     (void)app_ui_sheet_add_action(state->sheet, "播放队列", false, _player_queue_clicked, state);
-    state->mode_label = app_ui_sheet_add_action(state->sheet, "播放模式", false, _player_mode_clicked, state);
     (void)app_ui_sheet_add_action(state->sheet, "停止播放", true, _player_stop_clicked, state);
     _player_update(state);
 }
@@ -676,33 +744,26 @@ static void _player_options_clicked(lv_event_t *event)
 static void _player_create_controls(music_player_state_t *state, lv_obj_t *parent)
 {
     lv_obj_t *transport = _player_box(parent, LV_FLEX_FLOW_ROW, MUSIC_UI_PLAY_SIZE);
-    lv_obj_set_flex_align(transport, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+    lv_obj_set_flex_align(transport, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(transport, 24, 0);
+    state->player_volume = music_ui_plain_icon_button(transport, APP_IMAGE_UI_VOLUME, LV_SYMBOL_VOLUME_MAX,
+        MUSIC_UI_CONTROL_SIZE, 28, MUSIC_COLOR_MUTED, _player_volume_clicked, state);
     state->previous_button = music_ui_plain_icon_button(transport, APP_IMAGE_MUSIC_PREV,
-        LV_SYMBOL_PREV, MUSIC_UI_TRANSPORT_SIZE, 40, APP_UI_COLOR_TEXT,
+        LV_SYMBOL_PREV, MUSIC_UI_CONTROL_SIZE, 40, MUSIC_COLOR_INK,
         _player_step_clicked, state);
     state->play_button = music_ui_plain_icon_button(transport, APP_IMAGE_MUSIC_PLAY,
-        LV_SYMBOL_PLAY, MUSIC_UI_PLAY_SIZE, 48, APP_UI_COLOR_ON_ACCENT,
+        LV_SYMBOL_PLAY, MUSIC_UI_PLAY_SIZE, 48, MUSIC_COLOR_BACKGROUND,
         _player_play_clicked, state);
     lv_obj_set_style_bg_opa(state->play_button, LV_OPA_COVER, 0);
     lv_obj_set_style_opa(state->play_button, LV_OPA_COVER, LV_STATE_DISABLED);
-    lv_obj_set_style_bg_color(state->play_button, lv_color_hex(APP_UI_COLOR_RAIN_HI),
+    lv_obj_set_style_bg_color(state->play_button, lv_color_hex(MUSIC_COLOR_MINT_PRESSED),
                               LV_STATE_PRESSED);
     state->next_button = music_ui_plain_icon_button(transport, APP_IMAGE_MUSIC_NEXT,
-        LV_SYMBOL_NEXT, MUSIC_UI_TRANSPORT_SIZE, 40, APP_UI_COLOR_TEXT,
+        LV_SYMBOL_NEXT, MUSIC_UI_CONTROL_SIZE, 40, MUSIC_COLOR_INK,
         _player_step_clicked, state);
-    lv_obj_t *options = app_ui_button_row_create(parent, APP_UI_CHIP_HEIGHT);
-    state->player_volume = app_ui_icon_button_create(options, APP_IMAGE_UI_VOLUME, LV_SYMBOL_VOLUME_MAX,
-        APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY, _player_volume_clicked, state);
-    (void)app_ui_icon_button_create(options, APP_IMAGE_UI_MORE, LV_SYMBOL_LIST,
-                                    APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY, _player_options_clicked, state);
-}
-
-static void _player_back(lv_event_t *event)
-{
-    (void)event;
-    app_ui_request_back();
+    (void)music_ui_plain_icon_button(transport, APP_IMAGE_UI_MORE, LV_SYMBOL_LIST,
+                                     MUSIC_UI_CONTROL_SIZE, 28, MUSIC_COLOR_MUTED,
+                                     _player_options_clicked, state);
 }
 
 static void _player_mount(const app_manager_page_context_t *context)
@@ -711,31 +772,34 @@ static void _player_mount(const app_manager_page_context_t *context)
     state->subscription = EVENT_BUS_SUB_HANDLE_INVALID;
     state->shown_progress = -1;
     state->shown_mode = UINT8_MAX;
-    app_ui_page_create_home(&state->page);
-    lv_obj_t *root = state->page.content;
-    lv_obj_set_style_pad_all(root, 0, 0);
-    lv_obj_set_style_pad_row(root, 0, 0);
-    lv_obj_t *body = _player_box(root, LV_FLEX_FLOW_COLUMN, LV_PCT(100));
+    state->root = app_ui_root_create(context->screen, MUSIC_COLOR_BACKGROUND);
+    if (state->root == NULL)
+    {
+        return;
+    }
+    app_ui_palette_bind(state->root, &music_palette);
+    lv_obj_t *body = _player_box(state->root, LV_FLEX_FLOW_COLUMN, LV_PCT(100));
     lv_obj_set_style_pad_left(body, APP_UI_PAGE_MARGIN, 0);
     lv_obj_set_style_pad_right(body, APP_UI_PAGE_MARGIN, 0);
     lv_obj_set_style_pad_top(body, APP_UI_GAP_TIGHT, 0);
-    lv_obj_set_style_pad_bottom(body, APP_UI_GAP_TIGHT, 0);
+    lv_obj_set_style_pad_bottom(body, APP_UI_PAGE_MARGIN, 0);
     lv_obj_set_style_pad_row(body, APP_UI_GAP_TIGHT, 0);
     lv_obj_t *top = _player_box(body, LV_FLEX_FLOW_ROW, MUSIC_UI_CONTROL_SIZE);
-    (void)app_ui_icon_button_create(top, APP_IMAGE_UI_BACK, LV_SYMBOL_LEFT,
-                                    MUSIC_UI_CONTROL_SIZE, APP_UI_BUTTON_SECONDARY,
-                                    _player_back, state);
-    lv_obj_t *caption = _player_box(top, LV_FLEX_FLOW_COLUMN, LV_SIZE_CONTENT);
+    (void)app_ui_back_create(top, MUSIC_COLOR_INK);
+    lv_obj_t *caption = _player_box(top, LV_FLEX_FLOW_ROW_WRAP, LV_SIZE_CONTENT);
+    lv_obj_set_flex_align(caption, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(caption, APP_UI_GAP, 0);
     lv_obj_set_width(caption, 0);
     lv_obj_set_flex_grow(caption, 1);
     state->context_label = music_ui_row_label(caption, "QQ 音乐", APP_THEME_FONT_SMALL,
-        APP_UI_COLOR_TEXT, LV_SIZE_CONTENT);
+        MUSIC_COLOR_INK, LV_SIZE_CONTENT);
     state->meta_label = music_ui_row_label(caption, "", APP_THEME_FONT_SMALL,
-                                           APP_UI_COLOR_MUTED, LV_SIZE_CONTENT);
-    state->queue_button = app_ui_icon_button_create(top, APP_IMAGE_MUSIC_QUEUE, LV_SYMBOL_LIST,
-        MUSIC_UI_CONTROL_SIZE, APP_UI_BUTTON_SECONDARY, _player_queue_clicked, state);
-    state->menu_button = app_ui_icon_button_create(top, APP_IMAGE_MUSIC_MENU, LV_SYMBOL_LIST,
-        MUSIC_UI_CONTROL_SIZE, APP_UI_BUTTON_SECONDARY, _player_browse_clicked, state);
+                                           MUSIC_COLOR_MUTED, LV_SIZE_CONTENT);
+    lv_obj_set_style_max_width(state->meta_label, LV_PCT(100), 0);
+    state->queue_button = music_ui_icon_button(top, APP_IMAGE_MUSIC_QUEUE, LV_SYMBOL_LIST,
+        MUSIC_UI_CONTROL_SIZE, _player_queue_clicked, state);
+    state->menu_button = music_ui_icon_button(top, APP_IMAGE_MUSIC_MENU, LV_SYMBOL_LIST,
+        MUSIC_UI_CONTROL_SIZE, _player_browse_clicked, state);
     _player_create_browse(state, body);
     state->play_view = _player_box(body, LV_FLEX_FLOW_COLUMN, 0);
     lv_obj_set_flex_grow(state->play_view, 1);
@@ -749,6 +813,10 @@ static void _player_mount(const app_manager_page_context_t *context)
 static void _player_resume(const app_manager_page_context_t *context)
 {
     music_player_state_t *state = context->state;
+    if (state->root == NULL)
+    {
+        return;
+    }
     state->routed_login = false;
     state->requested_home = false;
     if (state->subscription == EVENT_BUS_SUB_HANDLE_INVALID)
@@ -789,7 +857,7 @@ static esp_err_t _player_pause(const app_manager_page_context_t *context)
 static void _player_unmount(const app_manager_page_context_t *context)
 {
     music_player_state_t *state = context->state;
-    app_ui_page_destroy(&state->page);
+    lv_obj_delete(state->root);
     memset(state, 0, sizeof(*state));
 }
 

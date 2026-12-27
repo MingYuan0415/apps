@@ -12,6 +12,7 @@
 
 struct lv_obj_t
 {
+    void *user_data;
     bool live;
     bool label;
     bool explicit_font;
@@ -354,6 +355,26 @@ void lv_obj_set_style_text_font(lv_obj_t *object, const lv_font_t *font,
     assert(object != NULL);
     object->font = font;
     object->explicit_font = true;
+}
+
+void lv_obj_set_user_data(lv_obj_t *object, void *user_data)
+{
+    object->user_data = user_data;
+}
+
+void *lv_obj_get_user_data(lv_obj_t *object)
+{
+    return object->user_data;
+}
+
+lv_obj_t *lv_obj_get_parent(const lv_obj_t *object)
+{
+    return object->parent;
+}
+
+void app_manager_this_page_bind_back(lv_obj_t *button)
+{
+    lv_obj_set_hidden(button, true);
 }
 
 lv_obj_t *app_manager_this_page_screen(void)

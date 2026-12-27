@@ -6,10 +6,21 @@
 #include <stdio.h>
 #include <string.h>
 
-#define MUSIC_UI_COVER_RADIUS       APP_UI_RADIUS_CONTROL
+#define MUSIC_UI_COVER_RADIUS       9
 #define MUSIC_UI_ROW_PAD            8
 #define MUSIC_UI_ORDINAL_MIN_WIDTH  30
 #define MUSIC_UI_BUSY_USER_DATA     ((void *)(uintptr_t)UINTPTR_MAX)
+
+const app_ui_palette_t music_palette =
+{
+    .background = MUSIC_COLOR_BACKGROUND,
+    .surface = MUSIC_COLOR_PANEL,
+    .sheet = 0x1D192F,
+    .pressed = MUSIC_COLOR_PRESSED,
+    .ink = MUSIC_COLOR_INK,
+    .muted = MUSIC_COLOR_MUTED,
+    .accent = MUSIC_COLOR_MINT,
+};
 
 static lv_obj_t *_music_ui_passive_box(lv_obj_t *parent);
 #define MUSIC_SESSION_CLEANUP_RETRY_MS 250U
@@ -79,14 +90,14 @@ void music_ui_pager_create(music_ui_pager_t *pager, lv_obj_t *parent,
     lv_obj_set_size(pager->row, LV_PCT(100), MUSIC_UI_CONTROL_SIZE + 2 * APP_UI_GAP_TIGHT);
     app_ui_make_passive(pager->row, false);
     lv_obj_set_hidden(pager->row, true);
-    pager->previous = app_ui_icon_button_create(pager->row, APP_IMAGE_UI_CHEVRON_LEFT,
-        LV_SYMBOL_LEFT, MUSIC_UI_CONTROL_SIZE, APP_UI_BUTTON_SECONDARY, previous, user_data);
+    pager->previous = music_ui_icon_button(pager->row, APP_IMAGE_UI_CHEVRON_LEFT,
+                                           LV_SYMBOL_LEFT, MUSIC_UI_CONTROL_SIZE, previous, user_data);
     lv_obj_align(pager->previous, LV_ALIGN_LEFT_MID, APP_UI_PAGE_MARGIN, 0);
     pager->position = music_ui_row_label(pager->row, "", APP_THEME_FONT_SMALL,
-                                         APP_UI_COLOR_MUTED, LV_SIZE_CONTENT);
+                                         MUSIC_COLOR_MUTED, LV_SIZE_CONTENT);
     lv_obj_center(pager->position);
-    pager->next = app_ui_icon_button_create(pager->row, APP_IMAGE_UI_CHEVRON_RIGHT,
-                                            LV_SYMBOL_RIGHT, MUSIC_UI_CONTROL_SIZE, APP_UI_BUTTON_SECONDARY, next, user_data);
+    pager->next = music_ui_icon_button(pager->row, APP_IMAGE_UI_CHEVRON_RIGHT,
+                                       LV_SYMBOL_RIGHT, MUSIC_UI_CONTROL_SIZE, next, user_data);
     lv_obj_align(pager->next, LV_ALIGN_RIGHT_MID, -APP_UI_PAGE_MARGIN, 0);
 }
 
@@ -103,43 +114,20 @@ void music_ui_pager_update(music_ui_pager_t *pager, uint16_t page, uint16_t coun
 
 lv_obj_t *music_ui_retry_button(lv_obj_t *parent, lv_event_cb_t callback, void *user_data)
 {
-    return app_ui_icon_button_create(parent, APP_IMAGE_UI_REFRESH, LV_SYMBOL_REFRESH,
-                                     APP_UI_BUTTON_HEIGHT, APP_UI_BUTTON_SECONDARY, callback, user_data);
+    return music_ui_icon_button(parent, APP_IMAGE_UI_REFRESH, LV_SYMBOL_REFRESH,
+                                APP_UI_BUTTON_HEIGHT, callback, user_data);
 }
 
 lv_obj_t *music_ui_icon_button(lv_obj_t *parent, uint32_t image_id,
                                const char *fallback_symbol, int32_t size,
                                lv_event_cb_t callback, void *user_data)
 {
-    if (parent == NULL)
+    lv_obj_t *button = music_ui_plain_icon_button(parent, image_id, fallback_symbol, size,
+        28, MUSIC_COLOR_INK, callback, user_data);
+    if (button != NULL)
     {
-        return NULL;
-    }
-    lv_obj_t *button = lv_button_create(parent);
-    if (button == NULL)
-    {
-        return NULL;
-    }
-    app_ui_click_only(button);
-    const int32_t target = size > 0 ? size : MUSIC_UI_CONTROL_SIZE;
-    lv_obj_set_size(button, target, target);
-    music_ui_flat_button_reset(button, LV_RADIUS_CIRCLE);
-    lv_obj_set_style_bg_color(button, lv_color_hex(APP_UI_COLOR_TRACK), 0);
-    lv_obj_set_style_bg_opa(button, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(button, lv_color_hex(APP_UI_COLOR_SURFACE_HI),
-                              LV_STATE_PRESSED);
-    lv_obj_set_style_bg_opa(button, LV_OPA_COVER, LV_STATE_PRESSED);
-    lv_obj_set_style_opa(button, LV_OPA_40, LV_STATE_DISABLED);
-    lv_obj_t *glyph = music_ui_image(button, image_id, fallback_symbol,
-                                     target >= MUSIC_UI_PLAY_SIZE ? 30 : 28);
-    if (glyph != NULL)
-    {
-        app_ui_icon_set_color(glyph, APP_UI_COLOR_TEXT);
-        lv_obj_center(glyph);
-    }
-    if (callback != NULL)
-    {
-        lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, user_data);
+        lv_obj_set_style_bg_color(button, lv_color_hex(MUSIC_COLOR_PANEL), 0);
+        lv_obj_set_style_bg_opa(button, LV_OPA_COVER, 0);
     }
     return button;
 }
@@ -153,31 +141,18 @@ lv_obj_t *music_ui_plain_icon_button(lv_obj_t *parent, uint32_t image_id,
     {
         return NULL;
     }
-    lv_obj_t *button = lv_button_create(parent);
+    const int32_t target = size > 0 ? size : MUSIC_UI_CONTROL_SIZE;
+    lv_obj_t *button = app_ui_button_target_create(parent, target, target, callback, user_data);
     if (button == NULL)
     {
         return NULL;
     }
-    app_ui_click_only(button);
-    const int32_t target = size > 0 ? size : MUSIC_UI_CONTROL_SIZE;
-    const int32_t glyph = glyph_size > 0 ? glyph_size : 28;
-    lv_obj_set_size(button, target, target);
-    music_ui_flat_button_reset(button, LV_RADIUS_CIRCLE);
-    lv_obj_set_style_bg_color(button, lv_color_hex(APP_UI_COLOR_SURFACE_HI),
+    lv_obj_set_style_radius(button, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(button, lv_color_hex(MUSIC_COLOR_PRESSED),
                               LV_STATE_PRESSED);
     lv_obj_set_style_bg_opa(button, LV_OPA_COVER, LV_STATE_PRESSED);
     lv_obj_set_style_opa(button, LV_OPA_40, LV_STATE_DISABLED);
-    lv_obj_t *icon = music_ui_image(button, image_id, fallback_symbol, glyph);
-    if (icon != NULL)
-    {
-        lv_obj_set_user_data(icon, (void *)(uintptr_t)image_id);
-        app_ui_icon_set_color(icon, color);
-        lv_obj_center(icon);
-    }
-    if (callback != NULL)
-    {
-        lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, user_data);
-    }
+    music_ui_set_plain_icon_button(button, image_id, fallback_symbol, glyph_size, color);
     return button;
 }
 
@@ -268,44 +243,17 @@ void music_ui_set_button_busy(lv_obj_t *button, bool busy)
         lv_obj_set_user_data(spinner, MUSIC_UI_BUSY_USER_DATA);
         lv_obj_set_size(spinner, 32, 32);
         lv_obj_set_style_arc_width(spinner, 4, LV_PART_MAIN);
-        lv_obj_set_style_arc_color(spinner, lv_color_hex(APP_UI_COLOR_TRACK),
+        lv_obj_set_style_arc_color(spinner, lv_color_hex(MUSIC_COLOR_TRACK),
                                    LV_PART_MAIN);
         lv_obj_set_style_arc_width(spinner, 4, LV_PART_INDICATOR);
         lv_obj_set_style_arc_color(spinner,
-                                   lv_color_hex(APP_UI_COLOR_RAIN),
+                                   lv_color_hex(MUSIC_COLOR_MINT),
                                    LV_PART_INDICATOR);
         lv_obj_center(spinner);
     }
     if (icon != NULL)
     {
         lv_obj_set_hidden(icon, true);
-    }
-}
-
-void music_ui_set_icon_button(lv_obj_t *button, uint32_t image_id,
-                              const char *fallback_symbol, uint32_t color)
-{
-    if (button == NULL)
-    {
-        return;
-    }
-    lv_obj_t *old_icon = _music_ui_icon_child(button);
-    if (old_icon != NULL &&
-            (uint32_t)(uintptr_t)lv_obj_get_user_data(old_icon) == image_id)
-    {
-        app_ui_icon_set_color(old_icon, color);
-        return;
-    }
-    if (old_icon != NULL)
-    {
-        lv_obj_delete(old_icon);
-    }
-    lv_obj_t *icon = music_ui_image(button, image_id, fallback_symbol, 28);
-    if (icon != NULL)
-    {
-        lv_obj_set_user_data(icon, (void *)(uintptr_t)image_id);
-        app_ui_icon_set_color(icon, color);
-        lv_obj_center(icon);
     }
 }
 
@@ -352,7 +300,7 @@ lv_obj_t *music_ui_add_nav_row(lv_obj_t *parent, uint32_t image_id,
     lv_obj_set_style_outline_opa(row, LV_OPA_TRANSP, 0);
     lv_obj_set_style_pad_all(row, MUSIC_UI_ROW_PAD, 0);
     lv_obj_set_style_pad_column(row, 14, 0);
-    lv_obj_set_style_bg_color(row, lv_color_hex(APP_UI_COLOR_SURFACE),
+    lv_obj_set_style_bg_color(row, lv_color_hex(MUSIC_COLOR_PANEL),
                               LV_STATE_PRESSED);
     lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_PRESSED);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
@@ -367,15 +315,18 @@ lv_obj_t *music_ui_add_nav_row(lv_obj_t *parent, uint32_t image_id,
         lv_obj_set_style_radius(well, LV_RADIUS_CIRCLE, 0);
         lv_obj_set_style_bg_color(well, lv_color_hex(
                                       danger ? APP_UI_COLOR_WARNING_TINT :
-                                      APP_UI_COLOR_RAIN_TINT), 0);
+                                      MUSIC_COLOR_TINT), 0);
         lv_obj_set_style_bg_opa(well, LV_OPA_COVER, 0);
         app_ui_make_passive(well, false);
         lv_obj_t *icon = music_ui_image(well, image_id, fallback_symbol, 28);
         if (icon != NULL)
         {
-            app_ui_icon_set_color(icon,
-                                  danger ? APP_UI_COLOR_WARNING :
-                                  APP_UI_COLOR_RAIN);
+            if (image_id != APP_IMAGE_MUSIC_ICON)
+            {
+                app_ui_icon_set_color(icon,
+                                      danger ? APP_UI_COLOR_WARNING :
+                                      MUSIC_COLOR_MINT);
+            }
             lv_obj_center(icon);
         }
     }
@@ -387,18 +338,18 @@ lv_obj_t *music_ui_add_nav_row(lv_obj_t *parent, uint32_t image_id,
     lv_obj_set_width(text, 0);
     lv_obj_set_flex_grow(text, 1);
     (void)music_ui_line_label(text, title, APP_THEME_FONT_BODY,
-                              danger ? APP_UI_COLOR_WARNING : APP_UI_COLOR_TEXT,
+                              danger ? APP_UI_COLOR_WARNING : MUSIC_COLOR_INK,
                               LV_PCT(100));
     if (subtitle != NULL && subtitle[0] != '\0')
     {
         (void)music_ui_line_label(text, subtitle, APP_THEME_FONT_SMALL,
-                                  APP_UI_COLOR_MUTED, LV_PCT(100));
+                                  MUSIC_COLOR_MUTED, LV_PCT(100));
     }
     lv_obj_t *chevron = music_ui_image(row, APP_IMAGE_UI_CHEVRON_RIGHT,
                                        LV_SYMBOL_RIGHT, 20);
     if (chevron != NULL)
     {
-        app_ui_icon_set_color(chevron, APP_UI_COLOR_FAINT);
+        app_ui_icon_set_color(chevron, MUSIC_COLOR_FAINT);
     }
     if (callback != NULL)
     {
@@ -551,7 +502,7 @@ void music_ui_cover_create(music_ui_cover_t *cover, lv_obj_t *parent,
     lv_obj_set_size(cover->frame, cover->size, cover->size);
     lv_obj_set_style_radius(cover->frame, MUSIC_UI_COVER_RADIUS, 0);
     lv_obj_set_style_bg_color(cover->frame,
-                              lv_color_hex(APP_UI_COLOR_RAIN_TINT), 0);
+                              lv_color_hex(MUSIC_COLOR_TINT), 0);
     lv_obj_set_style_bg_opa(cover->frame, LV_OPA_COVER, 0);
     lv_obj_set_style_clip_corner(cover->frame, true, 0);
     app_ui_make_passive(cover->frame, false);
@@ -562,7 +513,6 @@ void music_ui_cover_create(music_ui_cover_t *cover, lv_obj_t *parent,
                                         cover->size / 2);
     if (cover->placeholder != NULL)
     {
-        app_ui_icon_set_color(cover->placeholder, APP_UI_COLOR_RAIN);
         lv_obj_center(cover->placeholder);
     }
     cover->image_object = lv_image_create(cover->frame);
@@ -665,7 +615,7 @@ static lv_obj_t *_music_ui_row_create(lv_obj_t *parent)
     lv_obj_set_style_outline_opa(row, LV_OPA_TRANSP, 0);
     lv_obj_set_style_pad_all(row, MUSIC_UI_ROW_PAD, 0);
     lv_obj_set_style_pad_column(row, 12, 0);
-    lv_obj_set_style_bg_color(row, lv_color_hex(APP_UI_COLOR_SURFACE),
+    lv_obj_set_style_bg_color(row, lv_color_hex(MUSIC_COLOR_PANEL),
                               LV_STATE_PRESSED);
     lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_PRESSED);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
@@ -690,7 +640,7 @@ lv_obj_t *music_ui_add_song_row(lv_obj_t *parent, const music_song_t *song,
     char ordinal[8];
     (void)snprintf(ordinal, sizeof(ordinal), "%u", (unsigned)(index + 1U));
     lv_obj_t *number = music_ui_row_label(row, ordinal, APP_THEME_FONT_SMALL,
-                                          APP_UI_COLOR_FAINT, LV_SIZE_CONTENT);
+                                          MUSIC_COLOR_FAINT, LV_SIZE_CONTENT);
     if (number != NULL)
     {
         lv_obj_set_style_min_width(number, MUSIC_UI_ORDINAL_MIN_WIDTH, 0);
@@ -715,11 +665,11 @@ lv_obj_t *music_ui_add_song_row(lv_obj_t *parent, const music_song_t *song,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(title_row, APP_UI_GAP_TIGHT, 0);
     (void)music_ui_line_label(title_row, song->title, APP_THEME_FONT_BODY,
-                              APP_UI_COLOR_TEXT, 0);
+                              MUSIC_COLOR_INK, 0);
     char duration[16];
     music_ui_format_time(song->duration_ms, duration, sizeof(duration));
     (void)music_ui_row_label(title_row, duration, APP_THEME_FONT_SMALL,
-                             APP_UI_COLOR_FAINT, LV_SIZE_CONTENT);
+                             MUSIC_COLOR_FAINT, LV_SIZE_CONTENT);
 
     char detail[MUSIC_SERVICE_ARTIST_BYTES + MUSIC_SERVICE_ALBUM_BYTES + 4U];
     if (song->album[0] != '\0')
@@ -734,7 +684,7 @@ lv_obj_t *music_ui_add_song_row(lv_obj_t *parent, const music_song_t *song,
                        song->artist[0] == '\0' ? "未知歌手" : song->artist);
     }
     (void)music_ui_line_label(text, detail, APP_THEME_FONT_SMALL,
-                              APP_UI_COLOR_MUTED, LV_PCT(100));
+                              MUSIC_COLOR_MUTED, LV_PCT(100));
     if (callback != NULL)
     {
         lv_obj_add_event_cb(row, callback, LV_EVENT_CLICKED, user_data);
@@ -978,8 +928,11 @@ esp_err_t music_ui_reset_to_login(void)
         s_session_cleanup_target = 0U;
         s_session_cleanup_phase = MUSIC_SESSION_CLEANUP_OPENING_LOGIN;
     }
-    _music_session_cleanup_driver_start();
     _music_session_cleanup_step();
+    if (s_session_cleanup_phase != MUSIC_SESSION_CLEANUP_IDLE)
+    {
+        _music_session_cleanup_driver_start();
+    }
     return ESP_OK;
 }
 

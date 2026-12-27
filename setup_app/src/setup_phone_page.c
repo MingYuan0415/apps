@@ -50,6 +50,7 @@ static void _phone_show(setup_phone_t *state, const char *code, const char *hint
     app_ui_label_set_text_if(state->code, code);
     app_ui_label_set_text_if(state->hint, hint);
     app_ui_label_set_text_if(state->remaining, footer);
+    lv_obj_set_hidden(state->remaining, footer[0] == '\0');
     lv_obj_set_hidden(state->confirm, state->token == 0U);
     lv_obj_set_hidden(lv_obj_get_parent(state->retry), retry == NULL);
     lv_obj_set_hidden(lv_obj_get_parent(state->local), state->token != 0U);
@@ -335,15 +336,17 @@ static void _phone_mount(const app_manager_page_context_t *context)
     lv_obj_set_style_pad_row(content, APP_UI_GAP_TIGHT, 0);
     lv_obj_t *group = lv_obj_create(content);
     lv_obj_remove_style_all(group);
-    lv_obj_set_size(group, LV_PCT(100), 0);
-    lv_obj_set_flex_grow(group, 1);
+    lv_obj_set_size(group, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_min_height(group, 192, 0);
+    lv_obj_set_style_pad_ver(group, APP_UI_GAP, 0);
     lv_obj_set_flex_flow(group, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(group, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(group, APP_UI_GAP_TIGHT, 0);
     app_ui_make_passive(group, false);
     state->code = _phone_label(group, APP_THEME_FONT_HUGE, APP_UI_COLOR_RAIN);
-    state->hint = _phone_label(group, APP_THEME_FONT_BODY, APP_UI_COLOR_TEXT);
     state->remaining = _phone_label(group, APP_THEME_FONT_SMALL, APP_UI_COLOR_MUTED);
+    state->hint = _phone_label(group, APP_THEME_FONT_BODY, APP_UI_COLOR_TEXT);
+    lv_obj_set_style_text_line_space(state->hint, 4, 0);
     state->confirm = app_ui_button_row_create(content, APP_UI_ROW_HEIGHT);
     state->accept = app_ui_button_create(state->confirm, "确认绑定", _phone_action, state);
     app_ui_button_set_kind(state->accept, APP_UI_BUTTON_PRIMARY);

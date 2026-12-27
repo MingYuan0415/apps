@@ -1,12 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!-- MicroTech app icon: dark-theme geometric glyph, transparent base. -->
-<!-- Shared icon rule: the 64-unit design box is exported at 72 px and drawn
-     1:1 in the launcher well (72) and task switcher (56); every art element
-     stays inside the centred x,y = 12..52 design box. -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <path d="M18 27 V37" stroke="#F6EFE6" stroke-width="4" stroke-linecap="round"/>
-  <path d="M25 21 V43" stroke="#F6EFE6" stroke-width="4" stroke-linecap="round"/>
-  <path d="M32 15 V49" stroke="#FF9288" stroke-width="4" stroke-linecap="round"/>
-  <path d="M39 21 V43" stroke="#F6EFE6" stroke-width="4" stroke-linecap="round"/>
-  <path d="M46 27 V37" stroke="#F6EFE6" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="32" cy="32" r="21" fill="#FF425F"/>
+  <path d="M17 31v3m5-8v12m5-18v24m5-17v10m5-14v18m5-13v8m5-5v2" stroke="#FFF4EA" stroke-width="2.8" stroke-linecap="round"/>
 </svg>

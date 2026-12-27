@@ -26,13 +26,22 @@
 
 #define MUSIC_UI_PAGE_MARGIN        16
 #define MUSIC_UI_ROW_HEIGHT         64
-#define MUSIC_UI_HERO_COVER         96
 #define MUSIC_UI_LIST_COVER         56
 #define MUSIC_UI_CONTROL_SIZE       52
 #define MUSIC_UI_WELL_SIZE          44
-#define MUSIC_UI_TRANSPORT_SIZE     64
-#define MUSIC_UI_PLAY_SIZE          80
+#define MUSIC_UI_PLAY_SIZE          76
 #define MUSIC_UI_MAX_PLAYLIST_REFS  36U
+
+#define MUSIC_COLOR_BACKGROUND    0x120F22U
+#define MUSIC_COLOR_PANEL         0x27233CU
+#define MUSIC_COLOR_PRESSED       0x443D61U
+#define MUSIC_COLOR_TRACK         0x514968U
+#define MUSIC_COLOR_TINT          0x34314DU
+#define MUSIC_COLOR_INK           0xF6F4FFU
+#define MUSIC_COLOR_MUTED         0xC7C3DFU
+#define MUSIC_COLOR_FAINT         0xACA9C9U
+#define MUSIC_COLOR_MINT          0x8EE8D0U
+#define MUSIC_COLOR_MINT_PRESSED  0x5AC7ADU
 
 typedef struct music_playlist_arguments
 {
@@ -49,6 +58,8 @@ typedef struct music_playlist_refs
     music_playlist_ref_t items[MUSIC_UI_MAX_PLAYLIST_REFS];
     size_t count;
 } music_playlist_refs_t;
+
+extern const app_ui_palette_t music_palette;
 
 extern const app_manager_page_definition_t music_start_page_definition;
 extern const app_manager_page_definition_t music_player_page_definition;
@@ -120,7 +131,7 @@ bool music_ui_cover_accept_event(music_ui_cover_t *cover, uint32_t token,
 /** @brief Release the service image and restore the cover placeholder. */
 void music_ui_cover_release(music_ui_cover_t *cover);
 
-/** @brief Create one 52 px round icon button with pressed/disabled styling. */
+/** @brief Create a round music control with a surface behind its glyph. */
 lv_obj_t *music_ui_icon_button(lv_obj_t *parent, uint32_t image_id,
                                const char *fallback_symbol, int32_t size,
                                lv_event_cb_t callback, void *user_data);
@@ -130,10 +141,6 @@ lv_obj_t *music_ui_plain_icon_button(lv_obj_t *parent, uint32_t image_id,
                                      const char *fallback_symbol, int32_t size,
                                      int32_t glyph_size, uint32_t color,
                                      lv_event_cb_t callback, void *user_data);
-
-/** @brief Replace an icon button glyph and tint. */
-void music_ui_set_icon_button(lv_obj_t *button, uint32_t image_id,
-                              const char *fallback_symbol, uint32_t color);
 
 /** @brief Replace a borderless icon button glyph, size and tint. */
 void music_ui_set_plain_icon_button(lv_obj_t *button, uint32_t image_id,

@@ -10,11 +10,23 @@ drivers directly.
 
 ## Directory Structure and Apps
 
-- `common/` provides the page shell for the S3 AMOLED and P4 IPS panels.
-  `app_ui_page_create_task()` supports overview, focus, selection and status
-  layouts. The header reserves space for a Back arrow and a trailing action.
-  `app_ui_icon_button_create()` separates the button target from its artwork,
-  with an LVGL symbol fallback. Shared components include
+- `common/` supplies UI primitives and optional layouts for S3 AMOLED and
+  P4 IPS. `app_ui_root_create()` creates a passive full-screen canvas with
+  the caller's background. `app_ui_button_target_create()` and
+  `app_ui_back_create()` provide a plain click target and a transparent
+  52 px Back button. `app_ui_modal_create()` blocks touches behind custom
+  dialogs. `app_ui_sheet_panel()` gives access to a standard sheet's content.
+  `app_ui_round_ticks_create()` spaces ticks on a dial. The app chooses the
+  inset, weights and colors.
+  Overview, selection and status layouts from `app_ui_page_create_task()`
+  scroll the heading with the content. Focus and dialog layouts keep the
+  controls in one workspace. Dialogs include a close button. The heading and content
+  let the root color show through. `app_ui_icon_button_create()` separates
+  the touch target from its artwork and supplies a symbol fallback.
+  Standard widgets use Warm Dark defaults, and an optional per-page palette
+  colors the page and its sheets, buttons and toasts. `app_ui_page_set_palette()`
+  applies it to a standard page and `app_ui_palette_bind()` to a custom root.
+  Shared components include
   navigation/command rows, value rows and semantic status, retaining the async
   navigation API; grouped lists (`app_ui_group_*`, 1 px separators between
   rows), capsule buttons (`app_ui_button_set_kind` primary/secondary/danger),
@@ -55,9 +67,11 @@ drivers directly.
   bound textarea and content callbacks before deleting the keyboard host.
 - `home_app/`: a 60-tick ring sweeps to the current second around the local
   time and drains at each minute boundary. When the weather summary or alert
-  needs more room, the seconds dial moves beside the time. The top row sits
-  below the control-center pull band with wider side insets and shows the
-  date and battery. Tap the date for Calendar or the dial for Clock when those
+  needs more room, the seconds dial moves beside the time. The strip above
+  the date and battery shows a landscape in daylight from 06:00 to 17:59
+  local time and at night otherwise. The ring changes color with the scene.
+  Swipe down from the middle of the top edge to open the control center.
+  Tap the date for Calendar or the dial for Clock when those
   Apps are installed. Tap the weather summary for conditions and location
   details, “逐小时” for available hourly forecasts, or an active warning for
   the alert list. Cached or expired readings carry a timestamp when known.
@@ -68,13 +82,14 @@ drivers directly.
   Selection order follows `launcher_order`, and the default skips Weather.
   The HOME key opens the complete directory from the face and returns to the
   face from either subpage.
-- `menu_app/`: registry-driven application index ordered by `launcher_order`.
-  Every visible App uses the same two-line navigation row with its icon, name,
-  launcher summary and a chevron; adding an App extends the scrollable list
-  without introducing fixed feature slots or per-App layout branches.
+- `menu_app/`: registry-driven application index ordered by `launcher_order`,
+  shown as a three-column wrapping grid of colorful 72 px App icons with names
+  and a count. Hidden Apps, Home and the menu itself are excluded.
 - `clock_app/` shows the local time, weekday, clock source, progress through
-  the day and live summaries for countdown, stopwatch and focus. Each timer
-  has a large central play/pause action. The pencil opens duration or
+  the day and live summaries for countdown, stopwatch and focus. Countdown
+  shows the time left on a ring. The stopwatch shows a 60-second scale
+  and lap times. A vertical meter fills as each focus or rest period
+  progresses. A central button starts or pauses the timer. The pencil opens duration or
   work/break presets. Custom duration uses successive hour and minute
   rollers. The bottom arrow returns from minutes to hours with the draft
   intact. Waking the display restores both the draft and the current step.
@@ -82,9 +97,10 @@ drivers directly.
   The check mark applies the duration. While the stopwatch runs, the flag to the right of Pause records
   a lap in one tap. Reset stays in the options menu.
 - `recorder_app/` contains the recording home, playback library and details.
-  A round record button becomes Stop with the caption “停止并保存”.
-  The options button opens pause or resume. When recording ends,
-  the page shows an “已保存 m:ss” receipt.
+  During recording, the pause or resume control sits to the right of
+  “停止并保存”. The progress bar tracks elapsed time
+  against the 30-minute recording limit or the playback length. When
+  recording ends, the page shows an “已保存 m:ss” receipt.
   When a command is rejected the status row gives the reason (insufficient
   free space, storage card or audio unavailable, read/write failure); the
   auto-stop receipt at the 30-minute limit is "已保存 m:ss · 达到上限" (limit
@@ -95,9 +111,10 @@ drivers directly.
   the index is stale (the card was written or deleted outside the app) it
   actively requests a republish and never stays on the previous card's count.
   Each playback library row pairs the duration with a short file identifier.
-  Local recording times include seconds when available. Tap a row for the
-  full filename, duration, size, recording time and playback controls. The
-  delete confirmation repeats the filename. Successful deletion returns to
+  Local recording times include seconds when available. Tap a row for a
+  detail page with the full filename as its title, duration, size, recording
+  time and playback controls. The delete confirmation repeats the filename.
+  Successful deletion returns to
   the list. When the index generation or
   the content revision does not match, the list refuses the jump and the
   detail page hides play and delete and shows "内容已变化" (content has
@@ -117,10 +134,9 @@ drivers directly.
   local time and quality; provides previous month / next month / today
   navigation, a read-only seven-column grid and a date summary (weekday, ISO
   week number, day of year). Tap the summary to open the day roller and
-  confirm with the check mark. Today has an accent tint and the
-  selected day with an accent outline; a day rollover is followed by its own
-  1 s timer, the grid is rebuilt for the displayed month, and the page fits a
-  single screen without scrolling. Waking the display preserves the selected
+  confirm with the check mark. A red outline marks today, and a dark fill
+  marks the selection. The cues can overlap. The page checks for a day
+  change every second and fits a six-week month on one screen. Waking the display preserves the selected
   date. Tap Today to return to the current date.
 - `calculator_app/`: single-page four-function calculator, a static page (no
   timer/subscription) with a fixed 5 x 4 keypad; the expression row and the
@@ -132,11 +148,13 @@ drivers directly.
   Erasing the last digit leaves an explicit zero. With no right operand
   entered, equals repeats the left operand. Computed values retain their
   numeric precision independently of the formatted display.
-- `level_app/`: IMU bubble level; the calibration offset is read and written
-  through `chore_service` short tasks and retained across mounts; after a
-  factory reset it is reloaded as zero.
+- `level_app/` shows the IMU tilt on two axes. Concentric circles mark
+  tilt magnitudes of 5° and 10°. Ticks around the rim mark direction in
+  10° steps. Short `chore_service` tasks load and save the calibration
+  offset across mounts. A factory reset restores the zero offset.
 - `camera_app/` (P4 reference only): 320 × 480 RGB565 full-screen live preview
-  (`preview` route) with Back and system back gesture. RESUME starts a
+  (`preview` route). Swipe inward from either edge to leave the viewfinder.
+  When edge navigation is disabled, a Back button appears. RESUME starts a
   `camera_service` session; its 15 ms passive LVGL timer is created (paused)
   once after hardware availability is confirmed and before
   `camera_service_start`, and resumed only after start succeeds, borrowing
@@ -163,9 +181,10 @@ drivers directly.
   stays on while browsing. Manual screen-off preserves the selection on
   the same unchanged volume.
 - `files_app/` provides paginated storage card browsing and details. The
-  header offers refresh in the browser and a trash icon in details. Below
-  root, the up arrow opens the parent directory. Page arrows appear as
-  needed. Rows wrap to show full file names and grow to fit the content.
+  browser title is the current directory path or name. The header offers
+  refresh in the browser and a trash icon in details. The pager holds the up
+  arrow below root, which opens the parent directory, and page arrows appear
+  as needed. Rows wrap to show full file names and grow to fit the content.
   Tapping a directory opens it. The "当前目录详情" (current directory details) of a non-root
   directory supports explicitly deleting an empty directory. 16 entries per
   batch, and the previous batch is restored through a bounded re-enumeration;
@@ -186,8 +205,9 @@ drivers directly.
   versus media failure are hinted separately. The device status page treats
   both READY and BUSY as mounted, and BUSY keeps the warning color.
 - `notes_app/` provides `root` and `editor` routes. The plus icon opens the
-  creation menu. A row opens the editor, with read-only to-do status on the
-  second line. The ellipsis opens completion, pin, conversion and deletion
+  creation menu. A gold edge marks pinned entries. Paper, peach and mint
+  backgrounds distinguish notes, pending tasks and completed tasks.
+  A row opens the editor. The second line also spells out task status. The ellipsis opens completion, pin, conversion and deletion
   actions. The menu and individual delete confirmation preview the first
   two nonblank lines. Each record has a file in the configured `app_storage` data root.
   The app retains up to 64 records of 1 to 2048 UTF-8 bytes, with normalized
@@ -207,7 +227,8 @@ drivers directly.
   on the settings page; the `HIDDEN` flag keeps it out of the normal app
   catalog.
 - `settings_app/`: the single-screen hub opens “显示与电源” and “声音” from
-  brightness and volume readouts. Four links show Wi-Fi, Bluetooth, “按键设置”
+  brightness and volume readouts. Gold and blue meters on the respective
+  settings pages show the current levels. Four links show Wi-Fi, Bluetooth, “按键设置”
   and “设备状态” with battery status. The footer opens “关于与维护” and, when
   installed, “连接向导”. “按键设置” opens a two-page flow: choose “主页键” or
   “电源键”, then bind its “单击”, “双击” and “长按” rows from a picker of
@@ -286,10 +307,13 @@ drivers directly.
   the matching operation ID completes a local request; a late completion
   cannot replace newer link facts.
 - `weather_app/`: tap the observation, the next four available hours or the
-  weekly range to open the corresponding forecast tab. The hourly preview
-  shows the highest precipitation probability among the displayed hours.
-  Swipe between tabs or tap their labels. The hourly chart covers up to 24
-  readings, and daily ranges share one temperature scale. Alert severity,
+  weekly range to open the corresponding forecast tab (“实况”, “逐小时” or
+  “7 天”). The hourly
+  preview shows the highest precipitation probability among the displayed
+  hours and a bar below each temperature for that hour's probability. A tinted
+  warning row identifies active alerts. The list and details use the alert
+  title. Swipe between tabs or tap their labels. The hourly chart covers up to 24 readings. Daily ranges share
+  one temperature scale. Alert severity,
   status, and type names accept both English API values and localized Chinese
   values; known English vocabulary is mapped to Chinese while non-ASCII Chinese
   values pass through unchanged. Home and Weather count a warning from its
@@ -298,8 +322,8 @@ drivers directly.
   The list initially shows active warnings first. Time changes update the
   labels in place, including “未生效”, “已结束” and “已解除”. Details show the
   validity period and protective advice before the description.
-  The location and refresh button stay in the header while the forecast
-  scrolls. Long names use up to two lines, breaking between city and district
+  The location, status and refresh button scroll with the cards. Long names
+  use up to two lines, breaking between city and district
   when both fit individually. When only a shorter name fits,
   the full location appears at the end of the forecast. Temperature sizing
   uses the rendered width, including the sign and degree symbol.
@@ -307,8 +331,9 @@ drivers directly.
   without a reading, enable phone sharing or open Wi-Fi settings and return directly to Weather.
   With a reading, the offline header shows the cache or expiry label and
   the last known update time. The date appears when the local day changes.
-  The root page labels cached or expired observations and highlights reused
-  locations. Other service errors take precedence over the timestamp. Forecasts and
+  The root page groups the data source and update time with humidity,
+  precipitation and wind speed. It labels cached or expired observations
+  and highlights reused locations. Other service errors take precedence over the timestamp. Forecasts and
   alerts identify cached, expired and truncated data.
   The sky behind the temperature and translucent panels follows the current
   condition. Explicit day and night codes take precedence over the local
@@ -316,11 +341,11 @@ drivers directly.
   missing observation uses a neutral gradient. Forecasts and alerts use a
   darker version of the same sky. The App reads `weather_service` snapshots
   and local time from `time_service` and performs no network, JSON or cache I/O.
-- `music_app/`: QQ Music online player with eight routes: a startup gate
-  used as the code root, the player interaction home, sidebar,
-  playlist, queue, lyrics, login-method selection and QR login. The start page
-  checks service/login state and enters the player or login flow. It can be
-  closed while waiting. Music declares
+- `music_app/` has eight routes for startup, playback, playlists, the sidebar,
+  queue, lyrics, sign-in methods and QR login. The startup route reads the
+  service snapshot before mounting so the first frame can show the player
+  or login page directly. Pending requests show the current wait reason.
+  Errors offer retry. Music declares
   `APP_MANAGER_APP_FLAG_TRANSIENT_ROOT` so a cold start from the control-center
   card opens only the player. The two login routes are transient, so Back from
   QR login still returns to channel selection. If Music was backgrounded during
@@ -328,19 +353,23 @@ drivers directly.
   in the same navigation. Back returns to the previous App. With no track,
   the player opens all playlists or goes directly to daily recommendations
   and liked songs when available. During playback, tap the cover or title for
-  full track details and the three-line preview for lyrics. The transport
-  row keeps previous and next (64 px each) beside play/pause (80 px).
+  full track details and the three-line preview for lyrics. The cover is
+  120 px on S3 and 96 px on P4. A 76 px play/pause button sits between
+  52 px track controls with volume and more options at the ends of the row.
   Queue position and elapsed time are read-only. The top-right button
   opens the catalog. The volume icon reflects speaker mute and opens the
-  system editor. The ellipsis opens
-  the queue, mode and stop actions. Stopping clears the queue after
+  system editor. The button below the artist shows the current mode with
+  an icon and a label. Tap it to cycle through sequential playback, repeat
+  all, repeat one and shuffle in place. The ellipsis offers the queue and
+  stop actions. Stopping clears the queue after
   confirmation. Returning to the catalog or login closes any open track
   details, playback options or stop confirmation. Recoverable failures offer retry.
   The sidebar is a long scrolling page that shows the current signed-in account
   avatar and display name, and includes personal radio, daily recommendation,
   liked playlist, self-created and available collected playlists, and confirmed
-  logout. The playlist uses 10-track pages with adjacent prefetch. The
-  queue uses 20-track pages with a live summary, track selection and
+  logout. Tap a playlist cover to play from the first track or a row to
+  start at that song. The playlist uses 10-track pages with adjacent
+  prefetch. The queue uses 20-track pages with a live summary, track selection and
   confirmed removal. A fixed footer provides page numbers and direction
   buttons only for multi-page lists. Lyrics reuses seven rows, wraps long lines and
   follows the current line. Paging or scrolling pauses following without
@@ -362,9 +391,9 @@ drivers directly.
   from the account catalog, and the whole collected section is hidden when
   `collected_ok` is false. Seeking, buffered ranges and downloads are absent.
 - `flybirds_app/`: tap the field or the play icon to start through the opening
-  shown at rest. `flybirds_game` centres the first gap, limits subsequent
-  height changes to 64 px and increases speed from 80 to 120 px/s over the
-  first 20 points. Restarts advance the course generator. The header shows the
+  shown at rest. The score overlays the playing field. `flybirds_game` centres the first gap, limits
+  subsequent height changes to 64 px and increases speed from 80 to 120 px/s
+  over the first 20 points. Restarts advance the course generator. The header shows the
   best score before launch and the live score during flight. The result shows
   a new record or the cause of the crash. Music and effects can be changed
   before launch, during pause or after a run. The simulation uses elapsed
@@ -400,8 +429,9 @@ is not committed): at build time `cmake/mt_app_resources.cmake` uniformly runs
 which are then converted through the pinned LVGLImage.py into RGB565A8 BIN and
 packaged into the single `res` partition; the width/height recorded in the
 manifest is the export size, the same SVG may register several size records,
-and kind takes `SVG|PNG|FONT`. SVG must be written in final colors
-(`currentColor` is not allowed) and must carry a `viewBox`. At runtime they are
+and kind takes `SVG|PNG|FONT`. Each App owns its artwork palette.
+SVG sources carry a `viewBox` and explicit final colors in place of
+`currentColor`. At runtime they are
 queried by semantic ID in `app_image_ids.h`; the App descriptor's `icon_id`
 points to the same resource table, and a missing resource falls back to an
 LVGL symbol in the system UI; adding a resource requires updating the manifest,
@@ -410,12 +440,11 @@ the semantic ID and `tests/resources` together, and running
 the `N-fill.svg` vendor sources of QWeather Icons (MIT), shipped with
 `weather_app/assets/qweather-icons-LICENSE.txt`.
 
-A plain `lv_image` draws at its original size, center-crops inside the object
-box and does not scale unless the caller applies `lv_image_set_scale`, so
-**the icon's artwork must fall inside the window the consumer actually
-draws**: App icons are drawn in a 64-unit design box and exported at 72 px,
-the Home quick panel uses 72 px. The shortcut picker and task switcher use
-52 px. The artwork fits inside `x,y = 13..50` in the design box.
+A plain `lv_image` draws at its original size and center-crops to the
+object box. App icons are exported at 72 px from a 64-unit design box.
+Menu and Home center them in a 72 × 60 px window. The shortcut picker and
+task switcher use 52 px windows. The artwork fits the smallest window
+with at least one pixel of clearance.
 `tests/resources/test_icon_fit.py` records every drawing window by semantic ID
 and validates the ink box; adding or changing an icon must keep it passing.
 
@@ -425,12 +454,12 @@ is committed with a neutral INK final color, and is recolored at runtime via
 `lv_obj_set_style_image_recolor`; `app_ui_image()` falls back to an LVGL symbol
 when the image is missing. Setup uses the shared check icon for success.
 
-The shared header uses a 52 × 52 px Back button on the left and reserves a
-matching space on the right when `app_ui_page_set_action()` adds an action.
-Both buttons use 28 px icons. The system control center leaves 76 px clear
-at each end of its 52 px top capture band. Header text wraps between the
-buttons. Multiple actions occupy the same anchor, so pages keep the handles
-and switch which action is visible.
+The standard heading shows Back when a destination exists and either edge
+navigation is disabled or setup owns an exclusive flow. Back and actions
+added by `app_ui_page_set_action()` use 28 px icons inside 52 × 52 px
+targets. Each visible button takes a position in the row. The title and
+subtitle wrap in the remaining space. Pages can toggle the visibility of
+mutually exclusive actions.
 
 `app_ui_group_add_switch()` uses one touch target for the label, gap and
 switch. The row changes the switch state on an accepted click and sends
@@ -438,9 +467,9 @@ switch. The row changes the switch state on an accepted click and sends
 
 Pull-to-refresh is configured by `app_ui_pull_refresh_attach()` in MOUNT and
 enabled by `app_ui_pull_refresh_resume()` in RESUME. Dragging down on
-`content` or a clickable root moves the content up to 56 px. The header and
-weather sky stay fixed. The hint appears below the header when a line of
-text fits in the gap. Releasing at 25 px or more fires the refresh callback
+`content` or a clickable root moves the heading and content together up to
+56 px while the weather sky stays fixed. The hint appears when a line of text
+fits. Releasing at 25 px or more fires the refresh callback
 and keeps “正在刷新…” visible until the 140 ms return animation starts via
 `app_ui_pull_refresh_set_refreshing(false)` (or the 8 s fallback). The weather
 root page bubbles drags from its cards to the content so a pull at the top
@@ -451,7 +480,9 @@ clickable network rows to normal scrolling. Pages call
 RESUME so no gesture handler or fallback timer survives a successful PAUSE.
 `app_ui_page_create_home()` has no separate content layer (root == content),
 so pull-to-refresh ignores that page and leaves the state zeroed and detached.
-The control center's top 52 px pull-down still belongs to the control center.
+Start below the top 24 px to refresh. A downward drag from the middle of
+the top edge opens the control center, leaving 76 px at each corner for
+page controls.
 
 Each app describes its typed ops and private memory size with a plain `const`
 Page definition, and explicitly binds `page_id`, the definition and the route

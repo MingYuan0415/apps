@@ -13,10 +13,6 @@
 #define COLOR_TEXT       APP_UI_COLOR_TEXT
 #define COLOR_MUTED      APP_UI_COLOR_MUTED
 
-/* Header trailing action geometry. The action is overlay-positioned so it can
- * sit at the bottom of the header without stretching the header; the header
- * text column must reserve the same width or a long title renders underneath
- * the button. */
 #define APP_UI_PAGE_ACTION_SIZE 52
 #define APP_UI_PAGE_ACTION_RESERVE (APP_UI_PAGE_ACTION_SIZE + APP_UI_GAP_TIGHT)
 
@@ -38,17 +34,14 @@
 #define APP_UI_ROW_ICON_DISPLAY 42
 #define APP_UI_APP_ICON_ARTWORK 72
 
-/* Launcher icon well; the 72 px record is drawn 1:1 inside it. */
-#define APP_UI_TILE_WELL  72
+/* Clip only the transparent vertical margins of the launcher artwork. */
+#define APP_UI_TILE_WINDOW_HEIGHT 60
 
 /* Shared local styles. Instantiating one style per property on every widget
  * fragments the heap and costs more than the widgets themselves; this table
  * is initialized once on the LVGL worker after lv_init(). */
-static lv_style_t s_page_root;
 static lv_style_t s_page_content;
-static lv_style_t s_page_content_home;
-static lv_style_t s_page_header;
-static lv_style_t s_header_text;
+static lv_style_t s_page_headerless;
 static lv_style_t s_section_label;
 static lv_style_t s_symbol;
 static lv_style_t s_title_label;
@@ -68,7 +61,6 @@ static lv_style_t s_chip_button;
 static lv_style_t s_chip_selected;
 static lv_style_t s_chip_pressed;
 static lv_style_t s_icon_tile;
-static lv_style_t s_icon_chip;
 static lv_style_t s_group;
 static lv_style_t s_group_row;
 static lv_style_t s_group_divider;
@@ -86,44 +78,75 @@ static lv_style_t s_switch_knob_checked;
 static lv_style_t s_pill;
 static bool s_styles_ready;
 
+static const app_ui_palette_t s_system_palette =
+{
+    .background = COLOR_BACKGROUND,
+    .surface = COLOR_SURFACE,
+    .sheet = COLOR_SHEET,
+    .pressed = COLOR_SURFACE_HI,
+    .ink = COLOR_TEXT,
+    .muted = COLOR_MUTED,
+    .accent = APP_UI_COLOR_RAIN,
+};
+
+void app_ui_palette_bind(lv_obj_t *root, const app_ui_palette_t *palette)
+{
+    if (root != NULL && palette != NULL)
+    {
+        /* Children also use user data for row IDs and timers. Only the page
+         * root marked with flag 2 holds a palette. */
+        lv_obj_set_user_data(root, (void *)palette);
+        lv_obj_set_user_flag(root, 2U, true);
+        lv_obj_set_style_bg_color(root, lv_color_hex(palette->background), 0);
+    }
+}
+
+const app_ui_palette_t *app_ui_palette_for(lv_obj_t *object)
+{
+    for (lv_obj_t *node = object; node != NULL; node = lv_obj_get_parent(node))
+    {
+        if (lv_obj_get_user_flag(node, 2U))
+        {
+            return lv_obj_get_user_data(node);
+        }
+    }
+    return &s_system_palette;
+}
+
+void app_ui_page_set_palette(app_ui_page_t *page, const app_ui_palette_t *palette)
+{
+    if (page == NULL || page->root == NULL || palette == NULL)
+    {
+        return;
+    }
+    app_ui_palette_bind(page->root, palette);
+    if (page->title != NULL)
+    {
+        lv_obj_set_style_text_color(page->title, lv_color_hex(palette->ink), 0);
+    }
+    if (page->back != NULL)
+    {
+        lv_obj_set_style_bg_color(page->back, lv_color_hex(palette->surface), 0);
+        lv_obj_set_style_bg_color(page->back, lv_color_hex(palette->pressed), LV_STATE_PRESSED);
+        app_ui_icon_button_set_color(page->back, palette->ink);
+    }
+}
+
 static void _app_ui_styles_init_layout(void)
 {
-    lv_style_init(&s_page_root);
-    lv_style_set_bg_color(&s_page_root, lv_color_hex(COLOR_BACKGROUND));
-    lv_style_set_bg_opa(&s_page_root, LV_OPA_COVER);
-    lv_style_set_pad_all(&s_page_root, 0);
-    lv_style_set_pad_gap(&s_page_root, 0);
-
     lv_style_init(&s_page_content);
-    lv_style_set_bg_color(&s_page_content, lv_color_hex(COLOR_BACKGROUND));
-    lv_style_set_bg_opa(&s_page_content, LV_OPA_COVER);
     lv_style_set_pad_left(&s_page_content, APP_UI_PAGE_MARGIN);
     lv_style_set_pad_right(&s_page_content, APP_UI_PAGE_MARGIN);
     lv_style_set_pad_top(&s_page_content, 8);
-    lv_style_set_pad_bottom(&s_page_content, 24);
+    lv_style_set_pad_bottom(&s_page_content, APP_UI_PAGE_MARGIN);
     lv_style_set_pad_row(&s_page_content, APP_UI_GAP);
 
-    lv_style_init(&s_page_content_home);
-    lv_style_set_bg_color(&s_page_content_home, lv_color_hex(COLOR_BACKGROUND));
-    lv_style_set_bg_opa(&s_page_content_home, LV_OPA_COVER);
-    lv_style_set_pad_left(&s_page_content_home, APP_UI_PAGE_MARGIN);
-    lv_style_set_pad_right(&s_page_content_home, APP_UI_PAGE_MARGIN);
-    lv_style_set_pad_top(&s_page_content_home, 10);
-    lv_style_set_pad_bottom(&s_page_content_home, APP_UI_PAGE_MARGIN);
-    lv_style_set_pad_row(&s_page_content_home, APP_UI_GAP);
-
-    /* The pull band leaves both header corners available for actions. */
-    lv_style_init(&s_page_header);
-    lv_style_set_bg_color(&s_page_header, lv_color_hex(COLOR_BACKGROUND));
-    lv_style_set_bg_opa(&s_page_header, LV_OPA_COVER);
-    lv_style_set_pad_left(&s_page_header, APP_UI_PAGE_MARGIN + 4);
-    lv_style_set_pad_right(&s_page_header, APP_UI_PAGE_MARGIN);
-    lv_style_set_pad_top(&s_page_header, 12);
-    lv_style_set_pad_bottom(&s_page_header, 4);
-    lv_style_set_pad_column(&s_page_header, APP_UI_GAP);
-
-    lv_style_init(&s_header_text);
-    lv_style_set_pad_row(&s_header_text, 0);
+    lv_style_init(&s_page_headerless);
+    lv_style_set_pad_left(&s_page_headerless, APP_UI_PAGE_MARGIN);
+    lv_style_set_pad_right(&s_page_headerless, APP_UI_PAGE_MARGIN);
+    lv_style_set_pad_top(&s_page_headerless, 10);
+    lv_style_set_pad_bottom(&s_page_headerless, APP_UI_PAGE_MARGIN);
+    lv_style_set_pad_row(&s_page_headerless, APP_UI_GAP);
 
     lv_style_init(&s_section_label);
     lv_style_set_text_color(&s_section_label, lv_color_hex(APP_UI_COLOR_FAINT));
@@ -247,8 +270,7 @@ static void _app_ui_styles_init_surfaces(void)
 }
 static void _app_ui_styles_init_controls(void)
 {
-    /* Pill buttons: secondary is the default, primary/danger are accent fills.
-     * Pressed states always lighten (emissive panel). */
+    /* Default system styles for the three button roles. */
     lv_style_init(&s_button);
     lv_style_set_radius(&s_button, LV_RADIUS_CIRCLE);
     lv_style_set_bg_color(&s_button, lv_color_hex(COLOR_SURFACE));
@@ -300,14 +322,9 @@ static void _app_ui_styles_init_controls(void)
     lv_style_set_bg_opa(&s_icon_tile, LV_OPA_TRANSP);
     lv_style_set_shadow_width(&s_icon_tile, 0);
     lv_style_set_border_width(&s_icon_tile, 0);
-    lv_style_set_pad_all(&s_icon_tile, 4);
-    lv_style_set_pad_row(&s_icon_tile, 8);
-
-    /* Track-step well keeps the 72 px app-icon disc visible on PLUME. */
-    lv_style_init(&s_icon_chip);
-    lv_style_set_radius(&s_icon_chip, LV_RADIUS_CIRCLE);
-    lv_style_set_bg_color(&s_icon_chip, lv_color_hex(APP_UI_COLOR_TRACK));
-    lv_style_set_bg_opa(&s_icon_chip, LV_OPA_COVER);
+    lv_style_set_pad_all(&s_icon_tile, 0);
+    lv_style_set_pad_bottom(&s_icon_tile, 10);
+    lv_style_set_pad_row(&s_icon_tile, 0);
 
     lv_style_init(&s_page_action_button);
     lv_style_set_radius(&s_page_action_button, LV_RADIUS_CIRCLE);
@@ -452,74 +469,37 @@ void app_ui_request_open_page(const char *app_id, const char *page_id)
                            "open page");
 }
 
-static void _app_ui_page_create_root(app_ui_page_t *page, bool with_header)
+lv_obj_t *app_ui_root_create(lv_obj_t *screen, uint32_t background)
+{
+    if (screen == NULL)
+    {
+        return NULL;
+    }
+    lv_obj_t *root = lv_obj_create(screen);
+    if (root == NULL)
+    {
+        return NULL;
+    }
+    lv_obj_remove_style_all(root);
+    lv_obj_set_size(root, LV_PCT(100), LV_PCT(100));
+    lv_obj_align(root, LV_ALIGN_TOP_LEFT, 0, 0);
+    lv_obj_set_style_bg_color(root, lv_color_hex(background), 0);
+    lv_obj_set_style_bg_opa(root, LV_OPA_COVER, 0);
+    app_ui_make_passive(root, false);
+    return root;
+}
+
+static void _app_ui_page_create_root(app_ui_page_t *page)
 {
     _app_ui_styles_init();
     memset(page, 0, sizeof(*page));
-
-    lv_obj_t *screen = app_manager_this_page_screen();
-    if (screen == NULL)
+    page->root = app_ui_root_create(app_manager_this_page_screen(), COLOR_BACKGROUND);
+    if (page->root == NULL)
     {
-        LOG_E("page screen unavailable");
+        LOG_E("page root unavailable");
         return;
     }
-    page->root = lv_obj_create(screen);
-    lv_obj_remove_style_all(page->root);
-    lv_obj_set_size(page->root, LV_PCT(100), LV_PCT(100));
-    lv_obj_align(page->root, LV_ALIGN_TOP_LEFT, 0, 0);
-    lv_obj_add_style(page->root, &s_page_root, 0);
     lv_obj_set_flex_flow(page->root, LV_FLEX_FLOW_COLUMN);
-    app_ui_make_passive(page->root, false);
-
-    if (!with_header)
-    {
-        page->content = page->root;
-        lv_obj_add_style(page->content, &s_page_content_home, 0);
-        lv_obj_set_flex_flow(page->content, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_flex_align(page->content, LV_FLEX_ALIGN_START,
-                              LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-        app_ui_make_passive(page->content, false);
-        return;
-    }
-
-    page->header = lv_obj_create(page->root);
-    lv_obj_remove_style_all(page->header);
-    lv_obj_set_width(page->header, LV_PCT(100));
-    lv_obj_set_height(page->header, LV_SIZE_CONTENT);
-    lv_obj_set_style_min_height(page->header, 64, 0);
-    lv_obj_add_style(page->header, &s_page_header, 0);
-    lv_obj_set_flex_flow(page->header, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(page->header, LV_FLEX_ALIGN_START,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    app_ui_make_passive(page->header, false);
-
-    page->header_text = lv_obj_create(page->header);
-    lv_obj_remove_style_all(page->header_text);
-    lv_obj_set_width(page->header_text, 0);
-    lv_obj_set_height(page->header_text, LV_SIZE_CONTENT);
-    lv_obj_set_flex_grow(page->header_text, 1);
-    lv_obj_set_flex_flow(page->header_text, LV_FLEX_FLOW_COLUMN);
-    lv_obj_add_style(page->header_text, &s_header_text, 0);
-    app_ui_make_passive(page->header_text, false);
-
-    page->title = lv_label_create(page->header_text);
-    lv_obj_set_width(page->title, LV_PCT(100));
-    lv_obj_add_style(page->title, &s_title_label, 0);
-    lv_obj_set_style_text_font(page->title, app_ui_font(APP_THEME_FONT_BIGL), 0);
-    lv_label_set_long_mode(page->title, LV_LABEL_LONG_SCROLL_CIRCULAR);
-
-    page->content = lv_obj_create(page->root);
-    lv_obj_remove_style_all(page->content);
-    lv_obj_set_width(page->content, LV_PCT(100));
-    lv_obj_set_height(page->content, 0);
-    lv_obj_set_flex_grow(page->content, 1);
-    lv_obj_add_style(page->content, &s_page_content, 0);
-    lv_obj_set_flex_flow(page->content, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(page->content, LV_FLEX_ALIGN_START,
-                          LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-    app_ui_make_passive(page->content, true);
-    lv_obj_set_scroll_dir(page->content, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(page->content, LV_SCROLLBAR_MODE_AUTO);
 }
 
 static void _app_ui_back_click(lv_event_t *event)
@@ -528,61 +508,110 @@ static void _app_ui_back_click(lv_event_t *event)
     app_ui_request_back();
 }
 
-void app_ui_page_create(app_ui_page_t *page, const char *title, bool show_back)
+lv_obj_t *app_ui_back_create(lv_obj_t *parent, uint32_t color)
 {
-    _app_ui_page_create_root(page, true);
-    if (page->header == NULL)
+    lv_obj_t *back = app_ui_button_target_create(parent, APP_UI_PAGE_ACTION_SIZE,
+        APP_UI_PAGE_ACTION_SIZE, _app_ui_back_click, NULL);
+    if (back != NULL)
+    {
+        lv_obj_set_style_bg_color(back, lv_color_hex(color), LV_STATE_PRESSED);
+        app_manager_this_page_bind_back(back);
+        lv_obj_set_style_bg_opa(back, 40, LV_STATE_PRESSED);
+        lv_obj_set_style_radius(back, LV_RADIUS_CIRCLE, 0);
+        lv_obj_t *icon = app_ui_image(back, APP_IMAGE_UI_BACK, LV_SYMBOL_LEFT, APP_UI_ROW_GLYPH);
+        if (icon != NULL)
+        {
+            app_ui_icon_set_color(icon, color);
+            lv_obj_center(icon);
+        }
+    }
+    return back;
+}
+
+static void _app_ui_create_heading(app_ui_page_t *page, lv_obj_t *parent,
+                                   const char *title, bool show_back, app_ui_page_kind_t kind)
+{
+    page->header = app_ui_button_row_create(parent, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_column(page->header, APP_UI_GAP_TIGHT, 0);
+    if (kind == APP_UI_PAGE_DIALOG)
+    {
+        page->back = app_ui_icon_button_create(page->header, APP_IMAGE_UI_CLOSE,
+                                               LV_SYMBOL_CLOSE, APP_UI_PAGE_ACTION_SIZE, APP_UI_BUTTON_SECONDARY,
+                                               _app_ui_back_click, NULL);
+    }
+    else if (show_back)
+    {
+        page->back = app_ui_back_create(page->header, COLOR_TEXT);
+    }
+    page->header_text = lv_obj_create(page->header);
+    lv_obj_remove_style_all(page->header_text);
+    lv_obj_set_width(page->header_text, 0);
+    lv_obj_set_height(page->header_text, LV_SIZE_CONTENT);
+    lv_obj_set_flex_grow(page->header_text, 1);
+    lv_obj_set_flex_flow(page->header_text, LV_FLEX_FLOW_COLUMN);
+    app_ui_make_passive(page->header_text, false);
+    page->title = lv_label_create(page->header_text);
+    lv_obj_set_width(page->title, LV_PCT(100));
+    lv_obj_add_style(page->title, &s_title_label, 0);
+    const app_theme_font_id_t font = kind == APP_UI_PAGE_OVERVIEW ?
+                                     APP_THEME_FONT_BIGL : APP_THEME_FONT_HEAD;
+    lv_obj_set_style_text_font(page->title, app_ui_font(font), 0);
+    lv_label_set_long_mode(page->title, LV_LABEL_LONG_WRAP);
+    app_ui_page_set_title(page, title);
+}
+
+static void _app_ui_create_page(app_ui_page_t *page, const char *title,
+                                app_ui_page_kind_t kind, bool show_back)
+{
+    _app_ui_page_create_root(page);
+    if (page->root == NULL)
     {
         return;
     }
-    if (show_back)
+    const bool workspace = kind == APP_UI_PAGE_FOCUS || kind == APP_UI_PAGE_DIALOG;
+    if (workspace)
     {
-        lv_obj_t *back = app_ui_icon_button_create(page->header, APP_IMAGE_UI_BACK,
-            LV_SYMBOL_LEFT, APP_UI_PAGE_ACTION_SIZE, APP_UI_BUTTON_SECONDARY,
-            _app_ui_back_click, NULL);
-        page->back = back;
-        if (back != NULL)
+        _app_ui_create_heading(page, page->root, title, show_back, kind);
+        lv_obj_set_style_pad_hor(page->header, APP_UI_PAGE_MARGIN, 0);
+        if (title != NULL)
         {
-            lv_obj_set_style_pad_left(page->header_text, APP_UI_PAGE_ACTION_RESERVE, 0);
-            lv_obj_set_ignore_layout(back, true);
-            lv_obj_align(back, LV_ALIGN_TOP_LEFT, -4, -4);
+            lv_obj_set_style_pad_top(page->header, APP_UI_GAP_TIGHT, 0);
         }
     }
-    lv_label_set_text(page->title, title != NULL ? title : "");
+
+    page->content = lv_obj_create(page->root);
+    lv_obj_remove_style_all(page->content);
+    lv_obj_set_width(page->content, LV_PCT(100));
+    lv_obj_set_height(page->content, 0);
+    lv_obj_set_flex_grow(page->content, 1);
+    lv_obj_add_style(page->content, &s_page_content, 0);
+    lv_obj_set_flex_flow(page->content, LV_FLEX_FLOW_COLUMN);
+    app_ui_make_passive(page->content, !workspace);
+    lv_obj_set_scroll_dir(page->content, workspace ? LV_DIR_NONE : LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(page->content, LV_SCROLLBAR_MODE_AUTO);
+    if (!workspace)
+    {
+        _app_ui_create_heading(page, page->content, title, show_back, kind);
+    }
+    if (workspace || kind == APP_UI_PAGE_SELECTION)
+    {
+        lv_obj_set_style_pad_row(page->content, APP_UI_GAP_TIGHT, 0);
+    }
+    if (kind == APP_UI_PAGE_STATUS)
+    {
+        lv_obj_set_flex_align(page->content, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                              LV_FLEX_ALIGN_CENTER);
+    }
+}
+
+void app_ui_page_create(app_ui_page_t *page, const char *title, bool show_back)
+{
+    _app_ui_create_page(page, title, APP_UI_PAGE_OVERVIEW, show_back);
 }
 
 void app_ui_page_create_task(app_ui_page_t *page, const char *title, app_ui_page_kind_t kind)
 {
-    app_ui_page_create(page, title, true);
-    if (page->header == NULL)
-    {
-        return;
-    }
-    if (kind == APP_UI_PAGE_FOCUS || kind == APP_UI_PAGE_SELECTION)
-    {
-        lv_obj_set_style_min_height(page->header, 56, 0);
-        lv_obj_set_style_pad_top(page->header, APP_UI_GAP_TIGHT, 0);
-        lv_obj_set_style_text_font(page->title, app_ui_font(APP_THEME_FONT_HEAD), 0);
-        lv_obj_set_style_pad_row(page->content, APP_UI_GAP_TIGHT, 0);
-    }
-    if (kind == APP_UI_PAGE_FOCUS)
-    {
-        lv_obj_set_scroll_dir(page->content, LV_DIR_NONE);
-        lv_obj_set_scrollable(page->content, false);
-        lv_obj_set_style_pad_top(page->content, 0, 0);
-        lv_obj_set_style_pad_bottom(page->content, APP_UI_PAGE_MARGIN, 0);
-    }
-    else if (kind == APP_UI_PAGE_STATUS)
-    {
-        lv_obj_set_style_pad_top(page->content, 24, 0);
-        lv_obj_set_style_pad_row(page->content, APP_UI_PAGE_MARGIN, 0);
-        lv_obj_set_flex_align(page->content, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                              LV_FLEX_ALIGN_CENTER);
-    }
-    else if (kind == APP_UI_PAGE_OVERVIEW)
-    {
-        lv_obj_set_style_pad_row(page->content, APP_UI_PAGE_MARGIN, 0);
-    }
+    _app_ui_create_page(page, title, kind, true);
 }
 
 void app_ui_roller_style(lv_obj_t *roller)
@@ -603,7 +632,20 @@ void app_ui_roller_style(lv_obj_t *roller)
 
 void app_ui_page_create_home(app_ui_page_t *page)
 {
-    _app_ui_page_create_root(page, false);
+    _app_ui_page_create_root(page);
+    if (page->root != NULL)
+    {
+        page->content = page->root;
+        lv_obj_add_style(page->content, &s_page_headerless, 0);
+    }
+}
+
+void app_ui_page_set_background(app_ui_page_t *page, uint32_t background)
+{
+    if (page->root != NULL)
+    {
+        lv_obj_set_style_bg_color(page->root, lv_color_hex(background), 0);
+    }
 }
 
 void app_ui_page_set_title(app_ui_page_t *page, const char *title)
@@ -613,6 +655,7 @@ void app_ui_page_set_title(app_ui_page_t *page, const char *title)
         return;
     }
     lv_label_set_text(page->title, title != NULL ? title : "");
+    lv_obj_set_hidden(page->title, title == NULL || title[0] == '\0');
 }
 
 void app_ui_page_set_subtitle(app_ui_page_t *page, const char *subtitle)
@@ -627,6 +670,7 @@ void app_ui_page_set_subtitle(app_ui_page_t *page, const char *subtitle)
         page->subtitle = lv_label_create(page->header_text);
         lv_obj_set_width(page->subtitle, LV_PCT(100));
         lv_obj_add_style(page->subtitle, &s_subtitle_label, 0);
+        lv_obj_set_style_text_color(page->subtitle, lv_color_hex(app_ui_palette_for(page->root)->muted), 0);
         lv_obj_set_style_text_font(page->subtitle,
                                    app_ui_font(APP_THEME_FONT_SMALL), 0);
         lv_label_set_long_mode(page->subtitle, LV_LABEL_LONG_WRAP);
@@ -649,6 +693,11 @@ lv_obj_t *app_ui_add_section(lv_obj_t *parent, const char *text)
     lv_obj_t *label = lv_label_create(parent);
     lv_obj_set_width(label, LV_PCT(100));
     lv_obj_add_style(label, &s_section_label, 0);
+    const app_ui_palette_t *palette = app_ui_palette_for(parent);
+    if (palette != &s_system_palette)
+    {
+        lv_obj_set_style_text_color(label, lv_color_hex(palette->muted), 0);
+    }
     lv_obj_set_style_text_font(label, app_ui_font(APP_THEME_FONT_SMALL), 0);
     lv_label_set_text(label, text != NULL ? text : "");
     return label;
@@ -728,9 +777,15 @@ static lv_obj_t *_app_ui_row_well(lv_obj_t *parent, uint32_t image_id,
     lv_obj_remove_style_all(well);
     lv_obj_set_size(well, well_size, well_size);
     lv_obj_add_style(well, &s_row_well, 0);
+    const app_ui_palette_t *palette = app_ui_palette_for(parent);
+    const uint32_t color = danger ? APP_UI_COLOR_WARNING : palette->accent;
     if (danger)
     {
         lv_obj_add_style(well, &s_row_well_danger, 0);
+    }
+    else if (palette != &s_system_palette)
+    {
+        lv_obj_set_style_bg_color(well, lv_color_hex(palette->pressed), 0);
     }
     app_ui_make_passive(well, false);
 
@@ -755,9 +810,7 @@ static lv_obj_t *_app_ui_row_well(lv_obj_t *parent, uint32_t image_id,
             }
             else
             {
-                app_ui_icon_set_color(image,
-                                      danger ? APP_UI_COLOR_WARNING :
-                                      APP_UI_COLOR_RAIN);
+                app_ui_icon_set_color(image, color);
             }
             app_ui_make_passive(image, false);
             lv_obj_center(image);
@@ -771,8 +824,7 @@ static lv_obj_t *_app_ui_row_well(lv_obj_t *parent, uint32_t image_id,
                                   image_size);
     if (icon != NULL)
     {
-        app_ui_icon_set_color(icon, danger ? APP_UI_COLOR_WARNING :
-                              APP_UI_COLOR_RAIN);
+        app_ui_icon_set_color(icon, color);
         lv_obj_center(icon);
     }
     return well;
@@ -785,7 +837,8 @@ static void _app_ui_chevron(lv_obj_t *parent)
     if (chevron != NULL)
     {
         lv_obj_add_style(chevron, &s_chevron, 0);
-        app_ui_icon_set_color(chevron, APP_UI_COLOR_FAINT);
+        const app_ui_palette_t *palette = app_ui_palette_for(parent);
+        app_ui_icon_set_color(chevron, palette == &s_system_palette ? APP_UI_COLOR_FAINT : palette->muted);
     }
 }
 
@@ -804,7 +857,8 @@ static lv_obj_t *_app_ui_row_text(lv_obj_t *row, const char *title,
 {
     const bool danger = mode == ROW_TEXT_DANGER;
     const bool wrap = mode != ROW_TEXT_COMPACT;
-    const uint32_t title_color = danger ? APP_UI_COLOR_WARNING : COLOR_TEXT;
+    const app_ui_palette_t *palette = app_ui_palette_for(row);
+    const uint32_t title_color = danger ? APP_UI_COLOR_WARNING : palette->ink;
     lv_obj_t *text = lv_obj_create(row);
     lv_obj_remove_style_all(text);
     lv_obj_set_width(text, 0);
@@ -837,6 +891,10 @@ static lv_obj_t *_app_ui_row_text(lv_obj_t *row, const char *title,
         lv_label_set_long_mode(subtitle_label,
                                wrap ? LV_LABEL_LONG_WRAP : LV_LABEL_LONG_DOT);
         lv_obj_add_style(subtitle_label, &s_subtitle_label, 0);
+        if (palette != &s_system_palette)
+        {
+            lv_obj_set_style_text_color(subtitle_label, lv_color_hex(palette->muted), 0);
+        }
         lv_obj_set_style_text_font(subtitle_label, subtitle_font, 0);
         lv_label_set_text(subtitle_label, subtitle);
         app_ui_make_passive(subtitle_label, false);
@@ -858,6 +916,12 @@ static lv_obj_t *_app_ui_add_action(lv_obj_t *parent, uint32_t image_id,
     lv_obj_set_style_min_height(button, APP_UI_ROW_HEIGHT_TALL, 0);
     lv_obj_add_style(button, &s_card_row, 0);
     lv_obj_add_style(button, &s_surface_pressed, LV_STATE_PRESSED);
+    const app_ui_palette_t *palette = app_ui_palette_for(parent);
+    if (palette != &s_system_palette)
+    {
+        lv_obj_set_style_bg_color(button, lv_color_hex(palette->surface), 0);
+        lv_obj_set_style_bg_color(button, lv_color_hex(palette->pressed), LV_STATE_PRESSED);
+    }
     lv_obj_set_flex_flow(button, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(button, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -989,28 +1053,51 @@ lv_obj_t *app_ui_button_row_create(lv_obj_t *parent, int32_t height)
     return row;
 }
 
-lv_obj_t *app_ui_button_create(lv_obj_t *row, const char *text,
-                               lv_event_cb_t callback, void *user_data)
+lv_obj_t *app_ui_button_target_create(lv_obj_t *parent, int32_t width, int32_t height,
+                                      lv_event_cb_t callback, void *user_data)
 {
-    _app_ui_styles_init();
-    lv_obj_t *button = lv_button_create(row);
+    lv_obj_t *button = lv_button_create(parent);
+    if (button == NULL)
+    {
+        return NULL;
+    }
     app_ui_click_only(button);
     lv_obj_remove_style_all(button);
-    lv_obj_set_width(button, 0);
-    lv_obj_set_flex_grow(button, 1);
-    lv_obj_set_height(button, LV_PCT(100));
-    lv_obj_add_style(button, &s_button, 0);
-    lv_obj_add_style(button, &s_tile_pressed, LV_STATE_PRESSED);
-    lv_obj_set_style_radius(button, LV_RADIUS_CIRCLE, LV_STATE_PRESSED);
+    lv_obj_set_size(button, width, height);
     if (callback != NULL)
     {
         lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, user_data);
     }
+    return button;
+}
+
+lv_obj_t *app_ui_button_create(lv_obj_t *row, const char *text,
+                               lv_event_cb_t callback, void *user_data)
+{
+    _app_ui_styles_init();
+    lv_obj_t *button = app_ui_button_target_create(row, 0, LV_PCT(100), callback, user_data);
+    if (button == NULL)
+    {
+        return NULL;
+    }
+    lv_obj_set_flex_grow(button, 1);
+    lv_obj_add_style(button, &s_button, 0);
+    lv_obj_add_style(button, &s_tile_pressed, LV_STATE_PRESSED);
+    lv_obj_set_style_radius(button, LV_RADIUS_CIRCLE, LV_STATE_PRESSED);
+    app_ui_button_set_kind(button, APP_UI_BUTTON_SECONDARY);
     lv_obj_t *label = lv_label_create(button);
     lv_obj_set_style_text_font(label, app_ui_font(APP_THEME_FONT_BODY), 0);
     lv_label_set_text(label, text != NULL ? text : "");
     lv_obj_center(label);
     return button;
+}
+
+void app_ui_icon_button_set_color(lv_obj_t *button, uint32_t color)
+{
+    if (button != NULL)
+    {
+        app_ui_icon_set_color(lv_obj_get_child(button, 0), color);
+    }
 }
 
 void app_ui_icon_button_set(lv_obj_t *button, uint32_t image_id,
@@ -1031,8 +1118,10 @@ void app_ui_icon_button_set(lv_obj_t *button, uint32_t image_id,
     lv_obj_t *icon = app_ui_image(button, image_id, fallback_symbol, transport ? 44 : APP_UI_ROW_GLYPH);
     if (icon != NULL)
     {
-        const uint32_t color = kind == APP_UI_BUTTON_PRIMARY ? APP_UI_COLOR_ON_ACCENT :
-                               kind == APP_UI_BUTTON_DANGER ? APP_UI_COLOR_WARNING : COLOR_TEXT;
+        const app_ui_palette_t *palette = app_ui_palette_for(button);
+        const uint32_t color = kind == APP_UI_BUTTON_PRIMARY ?
+                               (palette == &s_system_palette ? APP_UI_COLOR_ON_ACCENT : palette->background) :
+                               kind == APP_UI_BUTTON_DANGER ? APP_UI_COLOR_WARNING : palette->ink;
         app_ui_icon_set_color(icon, color);
         lv_obj_center(icon);
     }
@@ -1044,22 +1133,15 @@ lv_obj_t *app_ui_icon_button_create(lv_obj_t *parent, uint32_t image_id,
                                     void *user_data)
 {
     _app_ui_styles_init();
-    lv_obj_t *button = lv_button_create(parent);
+    const int32_t diameter = size < APP_UI_CHIP_HEIGHT ? APP_UI_CHIP_HEIGHT : size;
+    lv_obj_t *button = app_ui_button_target_create(parent, diameter, diameter, callback, user_data);
     if (button == NULL)
     {
         return NULL;
     }
-    app_ui_click_only(button);
-    lv_obj_remove_style_all(button);
-    const int32_t diameter = size < APP_UI_CHIP_HEIGHT ? APP_UI_CHIP_HEIGHT : size;
-    lv_obj_set_size(button, diameter, diameter);
     lv_obj_add_style(button, &s_button, 0);
     lv_obj_add_style(button, &s_surface_pressed, LV_STATE_PRESSED);
     app_ui_icon_button_set(button, image_id, fallback_symbol, kind);
-    if (callback != NULL)
-    {
-        lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, user_data);
-    }
     return button;
 }
 
@@ -1084,6 +1166,19 @@ void app_ui_button_set_kind(lv_obj_t *button, app_ui_button_kind_t kind)
         lv_obj_add_style(button, &s_button_danger, 0);
         lv_obj_add_style(button, &s_button_danger_pressed, LV_STATE_PRESSED);
     }
+    const app_ui_palette_t *palette = app_ui_palette_for(button);
+    if (palette != &s_system_palette)
+    {
+        const bool primary = kind == APP_UI_BUTTON_PRIMARY;
+        const uint32_t fill = primary ? palette->accent : palette->surface;
+        const uint32_t ink = primary ? palette->background :
+                             kind == APP_UI_BUTTON_DANGER ? APP_UI_COLOR_WARNING : palette->ink;
+        lv_obj_set_style_bg_color(button, lv_color_hex(fill), 0);
+        lv_obj_set_style_text_color(button, lv_color_hex(ink), 0);
+        /* Icons keep their own ink during a press, so keep a bright fill under dark glyphs. */
+        lv_obj_set_style_bg_color(button, lv_color_hex(primary ? fill : palette->pressed), LV_STATE_PRESSED);
+        lv_obj_set_style_bg_opa(button, primary ? LV_OPA_80 : LV_OPA_COVER, LV_STATE_PRESSED);
+    }
 }
 
 void app_ui_button_set_text(lv_obj_t *button, const char *text)
@@ -1100,7 +1195,7 @@ lv_obj_t *app_ui_chip_row_create(lv_obj_t *parent)
     _app_ui_styles_init();
     lv_obj_t *row = app_ui_button_row_create(parent, APP_UI_CHIP_HEIGHT);
     lv_obj_set_style_radius(row, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(row, lv_color_hex(COLOR_SURFACE), 0);
+    lv_obj_set_style_bg_color(row, lv_color_hex(app_ui_palette_for(parent)->surface), 0);
     lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
     lv_obj_set_style_pad_all(row, 4, 0);
     lv_obj_set_style_pad_top(row, 0, 0);
@@ -1121,6 +1216,13 @@ lv_obj_t *app_ui_chip_create(lv_obj_t *row, const char *text,
     lv_obj_add_style(chip, &s_chip_button, 0);
     lv_obj_add_style(chip, &s_chip_pressed, LV_STATE_PRESSED);
     lv_obj_add_style(chip, &s_chip_selected, LV_STATE_CHECKED);
+    const app_ui_palette_t *palette = app_ui_palette_for(row);
+    if (palette != &s_system_palette)
+    {
+        lv_obj_set_style_bg_color(chip, lv_color_hex(palette->pressed), LV_STATE_CHECKED);
+        lv_obj_set_style_border_color(chip, lv_color_hex(palette->accent), LV_STATE_CHECKED);
+        lv_obj_set_style_bg_color(chip, lv_color_hex(palette->pressed), LV_STATE_PRESSED);
+    }
     lv_obj_set_style_radius(chip, LV_RADIUS_CIRCLE, LV_STATE_PRESSED);
     if (callback != NULL)
     {
@@ -1149,9 +1251,8 @@ void app_ui_chip_set_selected(lv_obj_t *chip, bool selected)
     {
         lv_obj_remove_state(chip, LV_STATE_CHECKED);
     }
-    lv_obj_set_style_text_color(label,
-                                lv_color_hex(selected ? COLOR_TEXT :
-                                        COLOR_MUTED), 0);
+    const app_ui_palette_t *palette = app_ui_palette_for(chip);
+    lv_obj_set_style_text_color(label, lv_color_hex(selected ? palette->ink : palette->muted), 0);
 }
 
 void app_ui_click_only(lv_obj_t *obj)
@@ -1179,58 +1280,30 @@ lv_obj_t *app_ui_add_icon_tile(lv_obj_t *parent, uint32_t image_id,
                                lv_event_cb_t callback, void *user_data)
 {
     _app_ui_styles_init();
-    lv_obj_t *tile = lv_button_create(parent);
+    lv_obj_t *tile = app_ui_button_target_create(parent, LV_SIZE_CONTENT, LV_SIZE_CONTENT,
+        callback, user_data);
     if (tile == NULL)
     {
         return NULL;
     }
-    app_ui_click_only(tile);
-    lv_obj_set_height(tile, LV_SIZE_CONTENT);
     lv_obj_add_style(tile, &s_icon_tile, 0);
     lv_obj_add_style(tile, &s_tile_pressed, LV_STATE_PRESSED);
     lv_obj_set_style_radius(tile, APP_UI_RADIUS_CARD, LV_STATE_PRESSED);
     lv_obj_set_flex_flow(tile, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    if (callback != NULL)
-    {
-        lv_obj_add_event_cb(tile, callback, LV_EVENT_CLICKED, user_data);
-    }
 
     lv_obj_t *chip = lv_obj_create(tile);
     if (chip != NULL)
     {
         lv_obj_remove_style_all(chip);
-        lv_obj_set_size(chip, APP_UI_TILE_WELL, APP_UI_TILE_WELL);
-        lv_obj_add_style(chip, &s_icon_chip, 0);
+        lv_obj_set_size(chip, APP_UI_APP_ICON_ARTWORK, APP_UI_TILE_WINDOW_HEIGHT);
         app_ui_make_passive(chip, false);
 
-        const lv_image_dsc_t *descriptor = NULL;
-        if (image_id != 0U &&
-                app_manager_get_image(image_id, &descriptor) == ESP_OK &&
-                descriptor != NULL)
+        lv_obj_t *image = app_ui_image(chip, image_id, fallback_symbol, APP_UI_APP_ICON_ARTWORK);
+        if (image != NULL)
         {
-            lv_obj_t *image = lv_image_create(chip);
-            if (image != NULL)
-            {
-                /* The record is drawn 1:1 and clipped to this window. */
-                lv_obj_set_size(image, 72, 72);
-                lv_image_set_src(image, descriptor);
-                app_ui_make_passive(image, false);
-                lv_obj_center(image);
-            }
-        }
-        else
-        {
-            lv_obj_t *symbol = lv_label_create(chip);
-            if (symbol != NULL)
-            {
-                lv_obj_set_style_text_font(symbol, LV_FONT_DEFAULT, 0);
-                lv_obj_set_style_text_color(symbol, lv_color_hex(COLOR_TEXT), 0);
-                lv_label_set_text(symbol, fallback_symbol != NULL ?
-                                  fallback_symbol : LV_SYMBOL_IMAGE);
-                lv_obj_center(symbol);
-            }
+            lv_obj_center(image);
         }
     }
 
@@ -1242,7 +1315,7 @@ lv_obj_t *app_ui_add_icon_tile(lv_obj_t *parent, uint32_t image_id,
         lv_obj_set_height(caption, lv_font_get_line_height(caption_font));
         lv_label_set_long_mode(caption, LV_LABEL_LONG_DOT);
         lv_obj_set_style_text_align(caption, LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_add_style(caption, &s_subtitle_label, 0);
+        lv_obj_set_style_text_color(caption, lv_color_hex(0xEAF1FF), 0);
         lv_obj_set_style_text_font(caption, caption_font, 0);
         lv_label_set_text(caption, label != NULL ? label : "");
     }
@@ -1273,7 +1346,7 @@ lv_obj_t *app_ui_add_empty_state(lv_obj_t *parent, const char *title,
         lv_obj_set_width(title_label, LV_PCT(100));
         lv_label_set_long_mode(title_label, LV_LABEL_LONG_WRAP);
         lv_obj_set_style_text_align(title_label, LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_add_style(title_label, &s_title_label, 0);
+        lv_obj_set_style_text_color(title_label, lv_color_hex(app_ui_palette_for(parent)->ink), 0);
         lv_obj_set_style_text_font(title_label, app_ui_font(APP_THEME_FONT_BODY),
                                    0);
         lv_label_set_text(title_label, title);
@@ -1284,7 +1357,7 @@ lv_obj_t *app_ui_add_empty_state(lv_obj_t *parent, const char *title,
         lv_obj_set_width(subtitle_label, LV_PCT(100));
         lv_label_set_long_mode(subtitle_label, LV_LABEL_LONG_WRAP);
         lv_obj_set_style_text_align(subtitle_label, LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_add_style(subtitle_label, &s_subtitle_label, 0);
+        lv_obj_set_style_text_color(subtitle_label, lv_color_hex(app_ui_palette_for(parent)->muted), 0);
         lv_obj_set_style_text_font(subtitle_label,
                                    app_ui_font(APP_THEME_FONT_SMALL), 0);
         lv_label_set_text(subtitle_label, subtitle);
@@ -1308,6 +1381,11 @@ lv_obj_t *app_ui_group_create(lv_obj_t *parent)
     lv_obj_set_width(group, LV_PCT(100));
     lv_obj_set_height(group, LV_SIZE_CONTENT);
     lv_obj_add_style(group, &s_group, 0);
+    const app_ui_palette_t *palette = app_ui_palette_for(parent);
+    if (palette != &s_system_palette)
+    {
+        lv_obj_set_style_bg_color(group, lv_color_hex(palette->surface), 0);
+    }
     lv_obj_set_flex_flow(group, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(group, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_START);
@@ -1338,6 +1416,12 @@ static lv_obj_t *_app_ui_group_row(lv_obj_t *group, int32_t height)
     }
     lv_obj_add_style(row, &s_tile_pressed, LV_STATE_PRESSED);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    const app_ui_palette_t *palette = app_ui_palette_for(group);
+    if (palette != &s_system_palette)
+    {
+        lv_obj_set_style_border_color(row, lv_color_hex(palette->pressed), 0);
+        lv_obj_set_style_bg_color(row, lv_color_hex(palette->pressed), LV_STATE_PRESSED);
+    }
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     return row;
@@ -1362,7 +1446,7 @@ lv_obj_t *app_ui_group_add_network(lv_obj_t *group, const char *ssid, const char
     lv_obj_set_width(name, LV_PCT(100));
     lv_label_set_long_mode(name, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_font(name, app_ui_font(APP_THEME_FONT_BODY), 0);
-    lv_obj_set_style_text_color(name, lv_color_hex(COLOR_TEXT), 0);
+    lv_obj_set_style_text_color(name, lv_color_hex(app_ui_palette_for(group)->ink), 0);
     lv_label_set_text(name, ssid != NULL ? ssid : "");
 
     lv_obj_t *detail = lv_label_create(row);
@@ -1503,6 +1587,12 @@ lv_obj_t *app_ui_group_add_entry(lv_obj_t *group, const char *title,
     lv_obj_set_height(summary, lv_font_get_line_height(font));
     lv_label_set_long_mode(summary, LV_LABEL_LONG_DOT);
     lv_obj_add_style(summary, &s_value_label, 0);
+    const app_ui_palette_t *palette = app_ui_palette_for(row);
+    if (palette != &s_system_palette)
+    {
+        lv_obj_set_style_text_color(title_label, lv_color_hex(palette->ink), 0);
+        lv_obj_set_style_text_color(summary, lv_color_hex(palette->muted), 0);
+    }
     lv_obj_set_style_text_font(summary, font, 0);
     lv_label_set_text(summary, "");
     app_ui_make_passive(summary, false);
@@ -1538,6 +1628,12 @@ static lv_obj_t *_app_ui_value_pair(lv_obj_t *row, const char *name,
     lv_obj_set_height(value_label, lv_font_get_line_height(font));
     lv_label_set_long_mode(value_label, LV_LABEL_LONG_DOT);
     lv_obj_add_style(value_label, &s_value_label, 0);
+    const app_ui_palette_t *palette = app_ui_palette_for(row);
+    if (palette != &s_system_palette)
+    {
+        lv_obj_set_style_text_color(name_label, lv_color_hex(palette->ink), 0);
+        lv_obj_set_style_text_color(value_label, lv_color_hex(palette->muted), 0);
+    }
     lv_obj_set_style_text_font(value_label, font, 0);
     lv_label_set_text(value_label, value != NULL ? value : "");
     app_ui_make_passive(value_label, false);
@@ -1616,6 +1712,14 @@ static lv_obj_t *_app_ui_switch(lv_obj_t *row, lv_event_cb_t callback,
     lv_obj_add_style(toggle, &s_switch_knob, LV_PART_KNOB);
     lv_obj_add_style(toggle, &s_switch_knob_checked,
                      LV_PART_KNOB | LV_STATE_CHECKED);
+    const app_ui_palette_t *palette = app_ui_palette_for(row);
+    if (palette != &s_system_palette)
+    {
+        lv_obj_set_style_bg_color(toggle, lv_color_hex(palette->pressed), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(toggle, lv_color_hex(palette->accent), LV_PART_INDICATOR | LV_STATE_CHECKED);
+        lv_obj_set_style_bg_color(toggle, lv_color_hex(palette->ink), LV_PART_KNOB);
+        lv_obj_set_style_bg_color(toggle, lv_color_hex(palette->background), LV_PART_KNOB | LV_STATE_CHECKED);
+    }
     if (callback != NULL)
     {
         lv_obj_add_event_cb(toggle, callback, LV_EVENT_VALUE_CHANGED,
@@ -1656,33 +1760,26 @@ lv_obj_t *app_ui_page_set_action(app_ui_page_t *page, uint32_t image_id,
         return NULL;
     }
     _app_ui_styles_init();
-    /* The button does not participate in the header flex flow; reserve its
-     * footprint in the text column so the title and subtitle stop before the
-     * control instead of scrolling underneath it. */
-    lv_obj_set_style_pad_right(page->header_text,
-                               APP_UI_PAGE_ACTION_RESERVE, 0);
-    lv_obj_t *button = lv_button_create(page->header);
+    lv_obj_t *button = app_ui_button_target_create(page->header, APP_UI_PAGE_ACTION_SIZE,
+        APP_UI_PAGE_ACTION_SIZE, callback, user_data);
     if (button == NULL)
     {
         return NULL;
     }
-    app_ui_click_only(button);
-    lv_obj_remove_style_all(button);
-    lv_obj_set_size(button, APP_UI_PAGE_ACTION_SIZE, APP_UI_PAGE_ACTION_SIZE);
-    lv_obj_set_ignore_layout(button, true);
-    lv_obj_align(button, LV_ALIGN_TOP_RIGHT, 0, -4);
     lv_obj_add_style(button, &s_page_action_button, 0);
-    lv_obj_add_style(button, &s_surface_pressed, LV_STATE_PRESSED);
-    if (callback != NULL)
+    const app_ui_palette_t *palette = app_ui_palette_for(page->root);
+    if (palette != &s_system_palette)
     {
-        lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, user_data);
+        lv_obj_set_style_bg_color(button, lv_color_hex(palette->surface), 0);
+        lv_obj_set_style_bg_color(button, lv_color_hex(palette->pressed), LV_STATE_PRESSED);
     }
+    lv_obj_add_style(button, &s_surface_pressed, LV_STATE_PRESSED);
     lv_obj_t *icon = app_ui_image(button, image_id,
                                   fallback_symbol != NULL ? fallback_symbol :
                                   LV_SYMBOL_RIGHT, APP_UI_ROW_GLYPH);
     if (icon != NULL)
     {
-        app_ui_icon_set_color(icon, APP_UI_COLOR_RAIN);
+        app_ui_icon_set_color(icon, palette->accent);
         lv_obj_center(icon);
     }
     return button;
@@ -1723,13 +1820,14 @@ void app_ui_pill_set(lv_obj_t *pill, const char *text, app_ui_status_t status)
     {
         return;
     }
-    uint32_t ink = COLOR_MUTED;
-    uint32_t fill = COLOR_SURFACE;
+    const app_ui_palette_t *palette = app_ui_palette_for(pill);
+    uint32_t ink = palette->muted;
+    uint32_t fill = palette->surface;
     switch (status)
     {
     case APP_UI_STATUS_ACCENT:
-        ink = APP_UI_COLOR_RAIN;
-        fill = APP_UI_COLOR_RAIN_TINT;
+        ink = palette->accent;
+        fill = palette == &s_system_palette ? APP_UI_COLOR_RAIN_TINT : palette->surface;
         break;
     case APP_UI_STATUS_SUCCESS:
         ink = APP_UI_COLOR_SUCCESS;
@@ -1753,14 +1851,12 @@ void app_ui_pill_set(lv_obj_t *pill, const char *text, app_ui_status_t status)
     app_ui_label_set_text_if(label, text != NULL ? text : "");
 }
 
-lv_obj_t *app_ui_sheet_open(lv_obj_t *parent, const char *title,
-                            const char *message)
+lv_obj_t *app_ui_modal_create(lv_obj_t *parent)
 {
     if (parent == NULL)
     {
         return NULL;
     }
-    _app_ui_styles_init();
     lv_obj_t *scrim = lv_obj_create(parent);
     if (scrim == NULL)
     {
@@ -1772,7 +1868,6 @@ lv_obj_t *app_ui_sheet_open(lv_obj_t *parent, const char *title,
     /* Float above the page's flex tree instead of joining its flow. */
     lv_obj_set_ignore_layout(scrim, true);
     lv_obj_set_floating(scrim, true);
-    lv_obj_add_style(scrim, &s_sheet_scrim, 0);
     /* User flag 1 marks a modal barrier for the app-manager pass-through
      * edge-back read gate, which runs before LVGL hit-testing. */
     lv_obj_set_user_flag(scrim, 1U, true);
@@ -1781,6 +1876,24 @@ lv_obj_t *app_ui_sheet_open(lv_obj_t *parent, const char *title,
     lv_obj_set_scrollable(scrim, false);
     lv_obj_set_click_focusable(scrim, false);
 
+    return scrim;
+}
+
+lv_obj_t *app_ui_sheet_panel(lv_obj_t *sheet)
+{
+    return sheet != NULL ? lv_obj_get_child(sheet, 0) : NULL;
+}
+
+lv_obj_t *app_ui_sheet_open(lv_obj_t *parent, const char *title,
+                            const char *message)
+{
+    _app_ui_styles_init();
+    lv_obj_t *scrim = app_ui_modal_create(parent);
+    if (scrim == NULL)
+    {
+        return NULL;
+    }
+    lv_obj_add_style(scrim, &s_sheet_scrim, 0);
     lv_obj_t *panel = lv_obj_create(scrim);
     if (panel == NULL)
     {
@@ -1790,10 +1903,11 @@ lv_obj_t *app_ui_sheet_open(lv_obj_t *parent, const char *title,
     lv_obj_remove_style_all(panel);
     lv_obj_set_width(panel, LV_PCT(100));
     lv_obj_set_height(panel, LV_SIZE_CONTENT);
-    /* Leave the pull band clear, even on the shorter supported viewport. */
     lv_obj_set_style_max_height(panel, LV_PCT(90), 0);
     lv_obj_align(panel, LV_ALIGN_BOTTOM_LEFT, 0, 0);
     lv_obj_add_style(panel, &s_sheet_panel, 0);
+    const app_ui_palette_t *palette = app_ui_palette_for(parent);
+    lv_obj_set_style_bg_color(panel, lv_color_hex(palette->sheet), 0);
     lv_obj_set_flex_flow(panel, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(panel, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_START);
@@ -1813,6 +1927,7 @@ lv_obj_t *app_ui_sheet_open(lv_obj_t *parent, const char *title,
     lv_label_set_long_mode(title_label, LV_LABEL_LONG_WRAP);
     lv_obj_add_style(title_label, &s_title_label, 0);
     lv_obj_set_style_text_font(title_label, app_ui_font(APP_THEME_FONT_HEAD), 0);
+    lv_obj_set_style_text_color(title_label, lv_color_hex(palette->ink), 0);
     lv_label_set_text(title_label, title != NULL ? title : "");
     if (message != NULL && message[0] != '\0' &&
             app_ui_sheet_add_message(scrim, message) == NULL)
@@ -1829,7 +1944,7 @@ lv_obj_t *app_ui_sheet_add_message(lv_obj_t *sheet, const char *message)
     {
         return NULL;
     }
-    lv_obj_t *panel = lv_obj_get_child(sheet, 0);
+    lv_obj_t *panel = app_ui_sheet_panel(sheet);
     lv_obj_t *label = panel != NULL ? lv_label_create(panel) : NULL;
     if (label != NULL)
     {
@@ -1838,6 +1953,7 @@ lv_obj_t *app_ui_sheet_add_message(lv_obj_t *sheet, const char *message)
         lv_obj_add_style(label, &s_subtitle_label, 0);
         lv_obj_set_style_text_font(label, app_ui_font(APP_THEME_FONT_SMALL), 0);
         lv_obj_set_style_text_line_space(label, 4, 0);
+        lv_obj_set_style_text_color(label, lv_color_hex(app_ui_palette_for(sheet)->muted), 0);
         lv_obj_set_style_pad_bottom(label, APP_UI_GAP_TIGHT, 0);
         lv_label_set_text(label, message);
     }
@@ -1852,7 +1968,7 @@ lv_obj_t *app_ui_options_open(lv_obj_t *parent, const char *title,
     {
         return NULL;
     }
-    lv_obj_t *panel = lv_obj_get_child(sheet, 0);
+    lv_obj_t *panel = app_ui_sheet_panel(sheet);
     lv_obj_t *heading = lv_obj_get_child(panel, 0);
     lv_obj_set_style_pad_all(panel, APP_UI_GAP, 0);
     lv_obj_set_style_pad_row(panel, APP_UI_GAP_TIGHT, 0);
@@ -1880,7 +1996,7 @@ lv_obj_t *app_ui_sheet_add_action(lv_obj_t *sheet, const char *text,
     {
         return NULL;
     }
-    lv_obj_t *panel = lv_obj_get_child(sheet, 0);
+    lv_obj_t *panel = app_ui_sheet_panel(sheet);
     if (panel == NULL)
     {
         return NULL;
@@ -1898,10 +2014,7 @@ lv_obj_t *app_ui_sheet_add_action(lv_obj_t *sheet, const char *text,
     lv_obj_add_style(button, &s_button, 0);
     lv_obj_add_style(button, &s_tile_pressed, LV_STATE_PRESSED);
     lv_obj_set_style_radius(button, LV_RADIUS_CIRCLE, LV_STATE_PRESSED);
-    if (danger)
-    {
-        app_ui_button_set_kind(button, APP_UI_BUTTON_DANGER);
-    }
+    app_ui_button_set_kind(button, danger ? APP_UI_BUTTON_DANGER : APP_UI_BUTTON_SECONDARY);
     if (callback != NULL)
     {
         lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, user_data);
@@ -1924,7 +2037,7 @@ lv_obj_t *app_ui_sheet_add_icon(lv_obj_t *sheet, uint32_t image_id,
     {
         return NULL;
     }
-    lv_obj_t *row = app_ui_button_row_create(lv_obj_get_child(sheet, 0), APP_UI_BUTTON_HEIGHT);
+    lv_obj_t *row = app_ui_button_row_create(app_ui_sheet_panel(sheet), APP_UI_BUTTON_HEIGHT);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     return app_ui_icon_button_create(row, image_id, fallback_symbol, APP_UI_BUTTON_HEIGHT,
                                      kind, callback, user_data);
@@ -1945,6 +2058,31 @@ void app_ui_sheet_dismiss(lv_obj_t *sheet)
      * cancelled by obj_delete_core() when any ancestor is deleted, so a
      * pending dismissal evaporates with the tree it pointed into. */
     lv_obj_delete_async(sheet);
+}
+
+lv_obj_t *app_ui_round_ticks_create(lv_obj_t *parent, uint32_t count, uint32_t major_every)
+{
+    if (count < 2U || major_every == 0U)
+    {
+        return NULL;
+    }
+    lv_obj_t *ticks = lv_scale_create(parent);
+    if (ticks == NULL)
+    {
+        return NULL;
+    }
+    lv_obj_remove_style_all(ticks);
+    app_ui_make_passive(ticks, false);
+    lv_obj_set_size(ticks, LV_PCT(100), LV_PCT(100));
+    lv_scale_set_mode(ticks, LV_SCALE_MODE_ROUND_INNER);
+    /* LVGL includes both endpoints. Leave one step before the first mark. */
+    lv_scale_set_angle_range(ticks, 360U - 360U / count);
+    lv_scale_set_rotation(ticks, 270);
+    lv_scale_set_total_tick_count(ticks, count);
+    lv_scale_set_major_tick_every(ticks, major_every);
+    lv_scale_set_label_show(ticks, false);
+    lv_obj_set_style_arc_opa(ticks, LV_OPA_TRANSP, LV_PART_MAIN);
+    return ticks;
 }
 
 lv_obj_t *app_ui_ring_create(lv_obj_t *parent, int32_t size, int32_t width,
@@ -1976,6 +2114,7 @@ lv_obj_t *app_ui_add_body_label(lv_obj_t *parent, const char *text)
     lv_obj_set_width(label, LV_PCT(100));
     lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
     lv_obj_add_style(label, &s_body_label, 0);
+    lv_obj_set_style_text_color(label, lv_color_hex(app_ui_palette_for(parent)->muted), 0);
     lv_obj_set_style_text_font(label, app_ui_font(APP_THEME_FONT_BODY), 0);
     lv_label_set_text(label, text != NULL ? text : "");
     return label;
@@ -1984,11 +2123,12 @@ lv_obj_t *app_ui_add_body_label(lv_obj_t *parent, const char *text)
 void app_ui_set_status_text(lv_obj_t *label, const char *text,
                             app_ui_status_t status)
 {
-    uint32_t color = COLOR_MUTED;
+    const app_ui_palette_t *palette = app_ui_palette_for(label);
+    uint32_t color = palette->muted;
     switch (status)
     {
     case APP_UI_STATUS_ACCENT:
-        color = APP_UI_COLOR_RAIN;
+        color = palette->accent;
         break;
     case APP_UI_STATUS_SUCCESS:
         color = APP_UI_COLOR_SUCCESS;

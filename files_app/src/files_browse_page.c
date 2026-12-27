@@ -3,6 +3,17 @@
 
 #include "files_app_internal.h"
 
+const app_ui_palette_t files_palette =
+{
+    .background = FILES_COLOR_BACKGROUND,
+    .surface = FILES_COLOR_SURFACE,
+    .sheet = 0x182839,
+    .pressed = FILES_COLOR_PRESSED,
+    .ink = FILES_COLOR_TEXT,
+    .muted = 0xB6C8D7,
+    .accent = FILES_COLOR_PATH,
+};
+
 typedef struct files_browse_payload
 {
     file_service_batch_t batch;
@@ -63,7 +74,8 @@ static void _files_browse_buttons(files_browse_state_t *state)
     const bool root = state->data->directory[0] == '\0';
     const bool previous = state->has_batch && state->data->page_index > 0U;
     const bool next = state->has_batch && state->data->batch.has_more && state->cursor.valid;
-    lv_obj_set_hidden(state->directory_actions, root);
+    lv_obj_set_hidden(state->directory_actions, root || !state->has_batch);
+    lv_obj_set_hidden(state->up_button, root);
     lv_obj_set_hidden(state->detail_button, !state->has_batch);
     lv_obj_set_hidden(state->prev_button, !previous);
     lv_obj_set_hidden(state->next_button, !next);
@@ -134,7 +146,8 @@ static void _files_browse_row_event(lv_event_t *event)
         /* A row stays alive until the timer rebuilds it after this callback. */
         strcpy(state->data->directory, target->relative_path);
         state->data->page_index = 0U;
-        lv_label_set_text(state->path_label, state->data->directory);
+        lv_label_set_text(state->path_label,
+                          state->data->directory[0] ? state->data->directory : "存储卡 /");
         _files_browse_submit(state, NULL);
     }
     else
@@ -147,23 +160,16 @@ static void _files_browse_row(files_browse_state_t *state,
                               const file_service_entry_t *entry, size_t index)
 {
     const bool directory = entry->kind == FILE_SERVICE_ENTRY_DIRECTORY;
-    lv_obj_t *row = lv_button_create(state->list);
-    app_ui_click_only(row);
+    lv_obj_t *row = app_ui_button_target_create(state->list, LV_PCT(100), LV_SIZE_CONTENT,
+        _files_browse_row_event, state);
     lv_obj_set_user_data(row, (void *)(uintptr_t)(index + 1U));
-    lv_obj_set_width(row, LV_PCT(100));
-    lv_obj_set_height(row, LV_SIZE_CONTENT);
-    lv_obj_set_style_min_height(row, APP_UI_ROW_HEIGHT, 0);
-    lv_obj_set_style_radius(row, APP_UI_RADIUS_CARD, 0);
-    lv_obj_set_style_bg_color(row, lv_color_hex(APP_UI_COLOR_SURFACE), 0);
-    lv_obj_set_style_bg_color(row, lv_color_hex(APP_UI_COLOR_SURFACE_HI), LV_STATE_PRESSED);
-    lv_obj_set_style_border_width(row, 0, 0);
-    lv_obj_set_style_shadow_width(row, 0, 0);
-    lv_obj_set_style_pad_all(row, 12, 0);
+    lv_obj_set_style_min_height(row, 56, 0);
+    files_ui_button_style(row);
+    lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
+    lv_obj_set_style_pad_all(row, 10, 0);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_START);
-    lv_obj_set_scrollable(row, false);
-    lv_obj_add_event_cb(row, _files_browse_row_event, LV_EVENT_CLICKED, state);
     lv_obj_t *content = lv_obj_create(row);
     if (content == NULL)
     {
@@ -179,14 +185,14 @@ static void _files_browse_row(files_browse_state_t *state,
     app_ui_make_passive(content, false);
     lv_obj_t *icon = app_ui_image(content, directory ? APP_IMAGE_UI_FOLDER :
                                   APP_IMAGE_UI_FILE, LV_SYMBOL_IMAGE, 24);
-    app_ui_icon_set_color(icon, directory ? APP_UI_COLOR_RAIN : APP_UI_COLOR_MUTED);
+    app_ui_icon_set_color(icon, directory ? 0xF9CC6B : 0x84CCFF);
     app_ui_make_passive(icon, false);
     lv_obj_t *name = lv_label_create(content);
     lv_obj_set_width(name, 0);
     lv_obj_set_height(name, LV_SIZE_CONTENT);
     lv_obj_set_flex_grow(name, 1);
     lv_label_set_long_mode(name, LV_LABEL_LONG_WRAP);
-    lv_obj_set_style_text_color(name, lv_color_hex(APP_UI_COLOR_TEXT), 0);
+    lv_obj_set_style_text_color(name, lv_color_hex(FILES_COLOR_TEXT), 0);
     lv_obj_set_style_text_font(name, app_ui_font(APP_THEME_FONT_BODY), 0);
     app_ui_make_passive(name, false);
     lv_label_set_text(name, entry->name);
@@ -195,7 +201,7 @@ static void _files_browse_row(files_browse_state_t *state,
         char text[24];
         files_format_size(entry->size_bytes, text, sizeof(text));
         lv_obj_t *size = lv_label_create(content);
-        lv_obj_set_style_text_color(size, lv_color_hex(APP_UI_COLOR_FAINT), 0);
+        lv_obj_set_style_text_color(size, lv_color_hex(0xABC0D2), 0);
         lv_obj_set_style_text_font(size, app_ui_font(APP_THEME_FONT_SMALL), 0);
         app_ui_make_passive(size, false);
         lv_label_set_text(size, text);
@@ -314,7 +320,14 @@ static void _files_browse_mount(const app_manager_page_context_t *context)
     {
         state->data = files_payload_alloc(sizeof(*state->data));
     }
-    app_ui_page_create_task(&state->page, "文件管理", APP_UI_PAGE_SELECTION);
+    app_ui_page_create_task(&state->page, "存储卡 /", APP_UI_PAGE_SELECTION);
+    app_ui_page_set_palette(&state->page, &files_palette);
+    state->path_label = state->page.title;
+    lv_obj_set_style_text_font(state->path_label,
+                               app_ui_font(APP_THEME_FONT_BODY), 0);
+    lv_obj_set_style_text_color(state->path_label,
+                                lv_color_hex(FILES_COLOR_PATH), 0);
+    lv_label_set_long_mode(state->path_label, LV_LABEL_LONG_WRAP);
     lv_obj_set_scroll_dir(state->page.content, LV_DIR_VER);
     lv_obj_set_scrollable(state->page.content, true);
     lv_obj_set_scrollbar_mode(state->page.content, LV_SCROLLBAR_MODE_OFF);
@@ -331,31 +344,43 @@ static void _files_browse_mount(const app_manager_page_context_t *context)
     state->has_batch = false;
     state->walk_remaining = state->data->page_index;
     state->data->page_index = 0U;
-    state->path_label = app_ui_add_body_label(state->page.content,
-        state->data->directory[0] ? state->data->directory : "存储卡 /");
+    lv_label_set_text(state->path_label,
+                      state->data->directory[0] ? state->data->directory : "存储卡 /");
     state->refresh_button = app_ui_page_set_action(&state->page, APP_IMAGE_UI_REFRESH,
         LV_SYMBOL_REFRESH, _files_browse_toolbar_event, state);
-    state->directory_actions = app_ui_button_row_create(state->page.content, APP_UI_CHIP_HEIGHT);
-    state->up_button = app_ui_icon_button_create(state->directory_actions, APP_IMAGE_UI_UP, LV_SYMBOL_UP,
-        APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY, _files_browse_toolbar_event, state);
-    state->detail_button = app_ui_button_create(state->directory_actions, "当前目录详情",
-        _files_browse_detail_event, state);
+    files_ui_button_style(state->refresh_button);
+    app_ui_icon_button_set_color(state->refresh_button, FILES_COLOR_PATH);
 
     lv_obj_t *pager = app_ui_button_row_create(state->page.content, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_column(pager, APP_UI_GAP_TIGHT, 0);
+    state->up_button = app_ui_icon_button_create(pager, APP_IMAGE_UI_UP, LV_SYMBOL_UP,
+        APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY, _files_browse_toolbar_event, state);
+    files_ui_button_style(state->up_button);
+    app_ui_icon_button_set_color(state->up_button, FILES_COLOR_PATH);
     state->prev_button = app_ui_icon_button_create(pager, APP_IMAGE_UI_CHEVRON_LEFT, LV_SYMBOL_LEFT,
         APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY, _files_browse_toolbar_event, state);
+    files_ui_button_style(state->prev_button);
+    app_ui_icon_button_set_color(state->prev_button, FILES_COLOR_PATH);
     state->status_label = app_ui_add_body_label(pager, "读取中");
     lv_obj_set_width(state->status_label, 0);
     lv_obj_set_flex_grow(state->status_label, 1);
     lv_obj_set_style_text_font(state->status_label, app_ui_font(APP_THEME_FONT_SMALL), 0);
     state->next_button = app_ui_icon_button_create(pager, APP_IMAGE_UI_CHEVRON_RIGHT, LV_SYMBOL_RIGHT,
         APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY, _files_browse_toolbar_event, state);
+    files_ui_button_style(state->next_button);
+    app_ui_icon_button_set_color(state->next_button, FILES_COLOR_PATH);
+
+    state->directory_actions = app_ui_button_row_create(state->page.content, APP_UI_CHIP_HEIGHT);
+    state->detail_button = app_ui_button_create(state->directory_actions, "当前目录详情",
+        _files_browse_detail_event, state);
+    files_ui_button_style(state->detail_button);
+
     state->list = lv_obj_create(state->page.content);
     lv_obj_remove_style_all(state->list);
     lv_obj_set_width(state->list, LV_PCT(100));
     lv_obj_set_height(state->list, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(state->list, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(state->list, APP_UI_GAP_TIGHT, 0);
+    lv_obj_set_style_pad_row(state->list, 2, 0);
     app_ui_make_passive(state->list, false);
     state->poll_timer = app_ui_timer_create_passive(_files_browse_timer, 120U, state);
     _files_browse_submit(state, NULL);

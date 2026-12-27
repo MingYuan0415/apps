@@ -1,16 +1,9 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!-- MicroTech app icon: dark-theme geometric glyph, transparent base. -->
-<!-- Shared icon rule: the 64-unit design box is exported at 72 px and drawn
-     1:1 in the launcher well (72) and task switcher (56); every art element
-     stays inside the centred x,y = 13..50 design box
-     (one pixel of clearance on all sides). -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <!-- Pipe stubs frame the gap the bird threads. -->
-  <rect x="14" y="13" width="7" height="13" rx="2" fill="#C9BEB4"/>
-  <rect x="14" y="38" width="7" height="12" rx="2" fill="#C9BEB4"/>
-  <!-- Bird body carries the light weight; the beak is the single accent. -->
-  <rect x="21" y="24" width="25" height="17" rx="8.5" fill="#F6EFE6"/>
-  <rect x="27" y="29" width="9" height="5.5" rx="2.75" fill="#C9BEB4"/>
-  <path d="M46 29.5l4 3-4 3z" fill="#FFBA88"/>
-  <circle cx="41" cy="30" r="1.8" fill="#120F0D"/>
+  <path d="M25 28 11 22l6 15-4 6 16-2z" fill="#FF8655"/>
+  <path d="M17 33c8-1 10-14 21-14 7 0 11 5 11 12 0 10-8 16-17 16-8 0-13-6-15-14z" fill="#FFCC49"/>
+  <path d="M25 43q18 1 19-13l5 1q0 11-12 15z" fill="#FFF0CD"/>
+  <path d="M32 33c-12 4-17-9-14-16 4 4 14 5 14 16z" fill="#FAFAFF"/>
+  <path d="m45 31 8 4-8 3z" fill="#FF715D"/>
+  <circle cx="40" cy="27" r="3" fill="#142746"/>
+  <circle cx="41" cy="26" r="1" fill="#FFFFFF"/>
 </svg>

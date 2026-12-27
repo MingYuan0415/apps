@@ -93,9 +93,9 @@ static void _countdown_render(clock_countdown_state_t *state)
     _countdown_set_text(state->value_label, state->last_value,
                         sizeof(state->last_value), text);
 
-    const uint32_t color = view == TIMER_SERVICE_PAUSED ? APP_UI_COLOR_MUTED :
+    const uint32_t color = view == TIMER_SERVICE_PAUSED ? CLOCK_COLOR_SOFT :
                            (view == TIMER_SERVICE_COMPLETED ?
-                            APP_UI_COLOR_SUN : APP_UI_COLOR_RAIN);
+                            APP_UI_COLOR_SUN : CLOCK_COLOR_COUNTDOWN);
     const bool active = view != TIMER_SERVICE_IDLE;
     if (state->last_span != remaining || state->last_color != color)
     {
@@ -296,7 +296,7 @@ static void _countdown_mount(const app_manager_page_context_t *context)
     state->minutes = clock_ui_minutes_get();
     state->last_span = UINT32_MAX;
     state->last_color = UINT32_MAX;
-    app_ui_page_create_task(&state->page, "倒计时", APP_UI_PAGE_FOCUS);
+    clock_ui_page_create(&state->page, "倒计时");
 
     lv_obj_t *stage = lv_obj_create(state->page.content);
     lv_obj_remove_style_all(stage);
@@ -309,17 +309,25 @@ static void _countdown_mount(const app_manager_page_context_t *context)
     lv_obj_set_style_pad_row(stage, APP_UI_GAP, 0);
     app_ui_make_passive(stage, false);
 
-    state->ring = app_ui_ring_create(stage, 232, 12, APP_UI_COLOR_TRACK);
+    state->ring = app_ui_ring_create(stage, 236, 8, CLOCK_COLOR_TRACK);
+    lv_obj_t *ticks = app_ui_round_ticks_create(state->ring, 60, 5);
+    lv_obj_set_style_pad_all(ticks, 14, 0);
+    lv_obj_set_style_length(ticks, 5, LV_PART_ITEMS);
+    lv_obj_set_style_line_width(ticks, 2, LV_PART_ITEMS);
+    lv_obj_set_style_line_color(ticks, lv_color_hex(CLOCK_COLOR_TRACK), LV_PART_ITEMS);
+    lv_obj_set_style_length(ticks, 10, LV_PART_INDICATOR);
+    lv_obj_set_style_line_width(ticks, 3, LV_PART_INDICATOR);
+    lv_obj_set_style_line_color(ticks, lv_color_hex(CLOCK_COLOR_COUNTDOWN), LV_PART_INDICATOR);
     state->value_label = clock_ui_label_create(state->ring, "05:00",
-        APP_THEME_FONT_HUGE, APP_UI_COLOR_TEXT);
+        APP_THEME_FONT_HUGE, CLOCK_COLOR_INK);
     state->last_value_font = APP_THEME_FONT_HUGE;
     lv_obj_align(state->value_label, LV_ALIGN_CENTER, 0, -11);
     state->phase_label = clock_ui_label_create(state->ring, "准备",
-        APP_THEME_FONT_SMALL, APP_UI_COLOR_MUTED);
+        APP_THEME_FONT_SMALL, CLOCK_COLOR_SOFT);
     lv_obj_align(state->phase_label, LV_ALIGN_CENTER, 0, 42);
 
     state->detail_label = clock_ui_label_create(stage, "",
-        APP_THEME_FONT_SMALL, APP_UI_COLOR_FAINT);
+        APP_THEME_FONT_SMALL, CLOCK_COLOR_SOFT);
 
     state->options = app_ui_page_set_action(&state->page, APP_IMAGE_UI_EDIT, LV_SYMBOL_EDIT,
                                             _countdown_options, state);

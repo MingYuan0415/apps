@@ -116,7 +116,7 @@ static void _stopwatch_render(clock_stopwatch_state_t *state)
         lv_obj_set_hidden(state->options, !running && !paused);
         lv_obj_set_hidden(state->btn_lap, !running);
         lv_obj_set_style_text_color(state->value_label, lv_color_hex(paused ?
-                APP_UI_COLOR_MUTED : APP_UI_COLOR_TEXT), 0);
+                CLOCK_COLOR_SOFT : CLOCK_COLOR_INK), 0);
         if (state->lap_count == 0U)
         {
             lv_label_set_text(state->lap_summary, running ? "轻触旗帜记录分段" :
@@ -231,19 +231,23 @@ static void _stopwatch_mount(const app_manager_page_context_t *context)
     clock_stopwatch_state_t *state = context->state;
     memset(state, 0, sizeof(*state));
     state->last_minute_progress = UINT32_MAX;
-    app_ui_page_create_task(&state->page, "秒表", APP_UI_PAGE_FOCUS);
+    clock_ui_page_create(&state->page, "秒表");
     state->options = app_ui_page_set_action(&state->page, APP_IMAGE_UI_MORE, LV_SYMBOL_LIST,
                                             _stopwatch_options, state);
+    lv_obj_set_style_bg_color(state->options,
+                              lv_color_hex(CLOCK_COLOR_PANEL), 0);
+    app_ui_icon_button_set_color(state->options, CLOCK_COLOR_INK);
 
     state->display_card = clock_ui_card_create(state->page.content);
     lv_obj_set_height(state->display_card, 0);
     lv_obj_set_flex_grow(state->display_card, 1);
     lv_obj_set_style_min_height(state->display_card, 200, 0);
+    lv_obj_set_style_bg_opa(state->display_card, LV_OPA_TRANSP, 0);
     lv_obj_set_style_pad_all(state->display_card, 12, 0);
     lv_obj_set_style_pad_row(state->display_card, 4, 0);
 
     state->hint_label = clock_ui_label_create(state->display_card,
-        "轻触开始计时", APP_THEME_FONT_SMALL, APP_UI_COLOR_MUTED);
+        "轻触开始计时", APP_THEME_FONT_SMALL, CLOCK_COLOR_SOFT);
 
     lv_obj_t *value_row = lv_obj_create(state->display_card);
     lv_obj_remove_style_all(value_row);
@@ -257,7 +261,7 @@ static void _stopwatch_mount(const app_manager_page_context_t *context)
 
     state->value_label = lv_label_create(value_row);
     lv_obj_set_style_text_color(state->value_label,
-                                lv_color_hex(APP_UI_COLOR_TEXT), 0);
+                                lv_color_hex(CLOCK_COLOR_INK), 0);
     lv_obj_set_style_text_font(state->value_label,
                                app_ui_font(APP_THEME_FONT_TITLE), 0);
     lv_label_set_text(state->value_label, "00:00");
@@ -265,7 +269,7 @@ static void _stopwatch_mount(const app_manager_page_context_t *context)
 
     state->ms_label = lv_label_create(value_row);
     lv_obj_set_style_text_color(state->ms_label,
-                                lv_color_hex(APP_UI_COLOR_RAIN), 0);
+                                lv_color_hex(CLOCK_COLOR_SOFT), 0);
     lv_obj_set_style_text_font(state->ms_label,
                                app_ui_font(APP_THEME_FONT_HEAD), 0);
     lv_obj_set_style_pad_bottom(state->ms_label, 8, 0);
@@ -288,16 +292,35 @@ static void _stopwatch_mount(const app_manager_page_context_t *context)
     lv_bar_set_mode(state->minute_bar, LV_BAR_MODE_RANGE);
     lv_obj_set_style_radius(state->minute_bar, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(state->minute_bar,
-                              lv_color_hex(APP_UI_COLOR_HAIRLINE), 0);
+                              lv_color_hex(CLOCK_COLOR_TRACK), 0);
     lv_obj_set_style_bg_opa(state->minute_bar, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(state->minute_bar, LV_RADIUS_CIRCLE,
                             LV_PART_INDICATOR);
     lv_obj_set_style_bg_color(state->minute_bar,
-                              lv_color_hex(APP_UI_COLOR_RAIN),
+                              lv_color_hex(CLOCK_COLOR_COUNTDOWN),
                               LV_PART_INDICATOR);
     lv_obj_set_style_bg_opa(state->minute_bar, LV_OPA_COVER,
                             LV_PART_INDICATOR);
     app_ui_make_passive(state->minute_bar, false);
+
+    lv_obj_t *ticks = lv_scale_create(rail);
+    lv_obj_remove_style_all(ticks);
+    app_ui_make_passive(ticks, false);
+    lv_obj_set_width(ticks, LV_PCT(100));
+    lv_obj_set_height(ticks, 12);
+    lv_scale_set_mode(ticks, LV_SCALE_MODE_HORIZONTAL_BOTTOM);
+    lv_scale_set_total_tick_count(ticks, 13);
+    lv_scale_set_major_tick_every(ticks, 3);
+    lv_scale_set_label_show(ticks, false);
+    lv_obj_set_style_length(ticks, 4, LV_PART_ITEMS);
+    lv_obj_set_style_line_width(ticks, 2, LV_PART_ITEMS);
+    lv_obj_set_style_line_color(ticks, lv_color_hex(CLOCK_COLOR_TRACK),
+                                LV_PART_ITEMS);
+    lv_obj_set_style_length(ticks, 9, LV_PART_INDICATOR);
+    lv_obj_set_style_line_width(ticks, 2, LV_PART_INDICATOR);
+    lv_obj_set_style_line_color(ticks,
+                                lv_color_hex(CLOCK_COLOR_COUNTDOWN),
+                                LV_PART_INDICATOR);
 
     lv_obj_t *scale = lv_obj_create(rail);
     lv_obj_remove_style_all(scale);
@@ -308,26 +331,30 @@ static void _stopwatch_mount(const app_manager_page_context_t *context)
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     app_ui_make_passive(scale, false);
     lv_obj_t *left_scale = clock_ui_label_create(scale, "0 秒",
-        APP_THEME_FONT_SMALL, APP_UI_COLOR_FAINT);
+        APP_THEME_FONT_SMALL, CLOCK_COLOR_SOFT);
     lv_obj_set_width(left_scale, LV_SIZE_CONTENT);
     lv_obj_t *right_scale = clock_ui_label_create(scale, "60 秒",
-        APP_THEME_FONT_SMALL, APP_UI_COLOR_FAINT);
+        APP_THEME_FONT_SMALL, CLOCK_COLOR_SOFT);
     lv_obj_set_width(right_scale, LV_SIZE_CONTENT);
 
     lv_obj_t *laps = clock_ui_card_create(state->page.content);
     lv_obj_set_height(laps, 72);
+    lv_obj_set_style_radius(laps, 10, 0);
     lv_obj_set_style_pad_all(laps, 10, 0);
     lv_obj_set_style_pad_row(laps, 0, 0);
     state->last_lap_label = clock_ui_label_create(laps, "还没有分段",
-        APP_THEME_FONT_HEAD, APP_UI_COLOR_TEXT);
+        APP_THEME_FONT_HEAD, CLOCK_COLOR_INK);
     state->lap_summary = clock_ui_label_create(laps, "开始后可记录每一圈",
-        APP_THEME_FONT_SMALL, APP_UI_COLOR_MUTED);
+        APP_THEME_FONT_SMALL, CLOCK_COLOR_SOFT);
 
     state->btn_primary = clock_ui_primary_create(state->page.content, _stopwatch_primary_event, state);
     /* Keep play and pause at the same point. The 64 px lap target leaves
      * a 24 px gap to the central 80 px button on both panels. */
     state->btn_lap = app_ui_icon_button_create(lv_obj_get_parent(state->btn_primary),
         APP_IMAGE_UI_LAP, LV_SYMBOL_PLUS, 64, APP_UI_BUTTON_SECONDARY, _stopwatch_lap_event, state);
+    lv_obj_set_style_bg_color(state->btn_lap,
+                              lv_color_hex(CLOCK_COLOR_PANEL), 0);
+    app_ui_icon_button_set_color(state->btn_lap, CLOCK_COLOR_COUNTDOWN);
     lv_obj_set_ignore_layout(state->btn_lap, true);
     lv_obj_align(state->btn_lap, LV_ALIGN_CENTER, 96, 0);
     state->refresh_timer = app_ui_timer_create_passive(_stopwatch_refresh, 250U, state);

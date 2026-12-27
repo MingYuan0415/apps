@@ -19,6 +19,7 @@ const app_manager_page_definition_t *menu_app_test_root_definition(void);
 
 struct lv_obj_t
 {
+    void *user_data;
     bool live;
     bool button;
     bool label;
@@ -189,9 +190,9 @@ static size_t _test_live_object_count(void)
     return count;
 }
 
-static const char *_test_row_title(size_t row_index)
+static const char *_test_tile_title(size_t tile_index)
 {
-    size_t rows = 0U;
+    size_t tiles = 0U;
     for (size_t index = 0U; index < TEST_OBJECT_CAPACITY; ++index)
     {
         if (!s_objects[index].live || !s_objects[index].button ||
@@ -199,11 +200,9 @@ static const char *_test_row_title(size_t row_index)
         {
             continue;
         }
-        if (rows++ == row_index)
+        if (tiles++ == tile_index)
         {
-            lv_obj_t *text_column = lv_obj_get_child(&s_objects[index], 1);
-            lv_obj_t *title = text_column != NULL ?
-                              lv_obj_get_child(text_column, 0) : NULL;
+            lv_obj_t *title = lv_obj_get_child(&s_objects[index], 1);
             return title != NULL && title->label ? title->text : NULL;
         }
     }
@@ -539,6 +538,26 @@ void lv_obj_set_style_image_recolor_opa(lv_obj_t *object, int opacity,
     (void)selector;
 }
 
+void lv_obj_set_user_data(lv_obj_t *object, void *user_data)
+{
+    object->user_data = user_data;
+}
+
+void *lv_obj_get_user_data(lv_obj_t *object)
+{
+    return object->user_data;
+}
+
+lv_obj_t *lv_obj_get_parent(const lv_obj_t *object)
+{
+    return object->parent;
+}
+
+void app_manager_this_page_bind_back(lv_obj_t *button)
+{
+    lv_obj_set_hidden(button, true);
+}
+
 lv_obj_t *app_manager_this_page_screen(void)
 {
     return &s_screen;
@@ -630,23 +649,19 @@ static void _test_dynamic_registry(void)
     assert(_test_find_live_label("应用") != NULL);
     assert(_test_find_button_for_label(LV_SYMBOL_LEFT) != NULL);
     assert(_test_find_live_label("共 6 个") != NULL);
-    assert(_test_find_live_label("天气") != NULL);
-    assert(_test_find_live_label("当前与预报") != NULL);
-    assert(_test_find_live_label("计算器") != NULL);
-    assert(_test_find_live_label("打开应用") != NULL);
-    assert(_test_find_live_label("时钟") != NULL);
-    assert(_test_find_live_label("系统设置") != NULL);
     assert(_test_find_live_label("主页") == NULL);
     assert(_test_find_live_label("全部功能") == NULL);
     assert(_test_find_live_label("隐藏应用") == NULL);
     assert(_test_find_live_label("不应显示") == NULL);
-    assert(strcmp(_test_row_title(0U), "天气") == 0);
-    assert(strcmp(_test_row_title(1U), "计算器") == 0);
-    assert(strcmp(_test_row_title(2U), "同序应用") == 0);
-    assert(strcmp(_test_row_title(3U), "时钟") == 0);
-    assert(strcmp(_test_row_title(4U), "系统设置") == 0);
-    assert(strcmp(_test_row_title(5U), "未排序应用") == 0);
-    assert(_test_row_title(6U) == NULL);
+    assert(_test_find_live_label("当前与预报") == NULL);
+    assert(_test_find_live_label("打开应用") == NULL);
+    assert(strcmp(_test_tile_title(0U), "天气") == 0);
+    assert(strcmp(_test_tile_title(1U), "计算器") == 0);
+    assert(strcmp(_test_tile_title(2U), "同序应用") == 0);
+    assert(strcmp(_test_tile_title(3U), "时钟") == 0);
+    assert(strcmp(_test_tile_title(4U), "系统设置") == 0);
+    assert(strcmp(_test_tile_title(5U), "未排序应用") == 0);
+    assert(_test_tile_title(6U) == NULL);
 
     lv_obj_t *weather = _test_find_button_for_label("天气");
     _test_click(weather);
@@ -676,7 +691,7 @@ static void _test_empty_registry(void)
     assert(_test_live_object_count() == 0U);
 }
 
-static void _test_growth_appends_rows(void)
+static void _test_growth_appends_tiles(void)
 {
     memset(s_objects, 0, sizeof(s_objects));
     _test_reset_faults();
@@ -709,19 +724,19 @@ static void _test_growth_appends_rows(void)
         _test_context(&after_state);
     definition->ops->mount(&after_context);
     assert(_test_find_live_label("共 7 个") != NULL);
-    assert(_test_find_live_label("新应用") != NULL);
-    assert(_test_find_live_label("未来新增") != NULL);
+    assert(_test_find_button_for_label("新应用") != NULL);
+    assert(_test_find_live_label("未来新增") == NULL);
     assert(_test_live_object_count() > before_objects);
     definition->ops->unmount(&after_context);
     assert(_test_live_object_count() == 0U);
 }
 
-static void _test_partial_row_failure(void)
+static void _test_partial_tile_failure(void)
 {
     memset(s_objects, 0, sizeof(s_objects));
     _test_reset_faults();
     _test_reset_registry();
-    /* The Back button and first row precede the Calculator row. */
+    /* The Back button and first tile precede the Calculator tile. */
     s_fail_button_create_at = 2U;
     s_fail_button_create_count = 1U;
 
@@ -733,21 +748,23 @@ static void _test_partial_row_failure(void)
     definition->ops->mount(&context);
 
     assert(_test_find_live_label("共 5 个") != NULL);
-    assert(_test_find_live_label("天气") != NULL);
     assert(_test_find_live_label("计算器") == NULL);
-    assert(_test_find_live_label("同序应用") != NULL);
-    assert(_test_find_live_label("时钟") != NULL);
-    assert(_test_find_live_label("系统设置") != NULL);
-    assert(_test_find_live_label("未排序应用") != NULL);
+    assert(strcmp(_test_tile_title(0U), "天气") == 0);
+    assert(strcmp(_test_tile_title(1U), "同序应用") == 0);
+    assert(strcmp(_test_tile_title(2U), "时钟") == 0);
+    assert(strcmp(_test_tile_title(3U), "系统设置") == 0);
+    assert(strcmp(_test_tile_title(4U), "未排序应用") == 0);
+    assert(_test_tile_title(5U) == NULL);
     definition->ops->unmount(&context);
     assert(_test_live_object_count() == 0U);
 }
 
-static void _test_all_row_failures(void)
+static void _test_all_tile_failures(void)
 {
     memset(s_objects, 0, sizeof(s_objects));
     _test_reset_faults();
     _test_reset_registry();
+    /* Fail the Back button and every tile button. */
     s_fail_button_create_at = 0U;
     s_fail_button_create_count = 16U;
 
@@ -814,10 +831,10 @@ int main(void)
     memset(&s_screen, 0, sizeof(s_screen));
     s_screen.live = true;
     _test_dynamic_registry();
-    _test_growth_appends_rows();
+    _test_growth_appends_tiles();
     _test_empty_registry();
-    _test_partial_row_failure();
-    _test_all_row_failures();
+    _test_partial_tile_failure();
+    _test_all_tile_failures();
     _test_normal_image_is_recolored();
     puts("menu app tests passed");
     return 0;

@@ -11,7 +11,10 @@ extern "C" {
 /** @brief Widgets owned by one mounted Home screen. */
 typedef struct home_face
 {
-    app_ui_page_t page;
+    lv_obj_t *root;
+    lv_obj_t *horizon;
+    lv_obj_t *ticks;
+    uint32_t scene_id;
     lv_obj_t *date;
     lv_obj_t *battery;
     lv_obj_t *charge;
@@ -35,8 +38,16 @@ typedef struct home_face
 /**
  * @brief Build the watch face with the compiled product's entry points.
  * @param face Receives the mounted widgets.
+ * @param screen Current page screen.
  */
-void home_face_create(home_face_t *face);
+void home_face_create(home_face_t *face, lv_obj_t *screen);
+
+/**
+ * @brief Match the dial and horizon to the local hour.
+ * @param face Mounted watch face.
+ * @param hour Local clock hour, or -1 when unavailable.
+ */
+void home_face_set_hour(home_face_t *face, int hour);
 
 /**
  * @brief Add the two-page Home indicator over the full-screen page root.

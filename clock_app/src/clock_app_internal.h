@@ -22,6 +22,13 @@
 #define CLOCK_ARGUMENT_MINUTES  1U
 #define CLOCK_UI_PULSE_MS       120U
 
+#define CLOCK_COLOR_BACKGROUND 0x090F1DU
+#define CLOCK_COLOR_PANEL      0x18253BU
+#define CLOCK_COLOR_INK        0xF3F7FFU
+#define CLOCK_COLOR_SOFT       0xB9C9E2U
+#define CLOCK_COLOR_TRACK      0x374963U
+#define CLOCK_COLOR_COUNTDOWN  0x6DDCFFU
+
 typedef struct clock_duration_arguments
 {
     uint32_t minutes;
@@ -30,6 +37,8 @@ typedef struct clock_duration_arguments
 _Static_assert(sizeof(clock_duration_arguments_t) <=
                APP_MANAGER_TYPED_BLOB_PAYLOAD_BYTES,
                "Clock duration arguments exceed the Typed Blob payload");
+
+extern const app_ui_palette_t clock_palette;
 
 extern const app_manager_page_definition_t clock_root_page_definition;
 extern const app_manager_page_definition_t clock_countdown_page_definition;
@@ -81,6 +90,9 @@ void clock_ui_ring_update(lv_obj_t *ring, bool active, uint32_t remaining_ms,
  * @param object receives a short opacity breath; NULL is ignored.
  */
 void clock_ui_pulse(lv_obj_t *object);
+
+/** @brief Build a single-screen workspace for a timer. */
+void clock_ui_page_create(app_ui_page_t *page, const char *title);
 
 /** @brief Create the centered primary button for one timer. */
 lv_obj_t *clock_ui_primary_create(lv_obj_t *parent, lv_event_cb_t click, void *state);

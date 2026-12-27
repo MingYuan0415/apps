@@ -95,11 +95,7 @@ static void _device_mount(const app_manager_page_context_t *context)
     settings_device_state_t *state = context->state;
     memset(state, 0, sizeof(*state));
     app_ui_page_create(&state->page, "设备状态", true);
-    lv_obj_set_scroll_dir(state->page.content, LV_DIR_NONE);
-    lv_obj_set_scrollable(state->page.content, false);
     lv_obj_set_style_pad_bottom(state->page.content, APP_UI_GAP, 0);
-    lv_obj_set_flex_align(state->page.content, LV_FLEX_ALIGN_SPACE_BETWEEN,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
     lv_obj_t *battery_box = settings_ui_add_readout(state->page.content,
         "电量",
@@ -113,9 +109,11 @@ static void _device_mount(const app_manager_page_context_t *context)
                                  &state->source_value);
     (void)app_ui_group_add_value(status_group, "联网方式", "读取中",
                                  &state->internet_value);
-    state->time_value = settings_ui_add_link(status_group, APP_IMAGE_UI_CLOCK, LV_SYMBOL_LOOP,
+
+    lv_obj_t *link_group = app_ui_group_create(state->page.content);
+    state->time_value = settings_ui_add_link(link_group, APP_IMAGE_UI_CLOCK, LV_SYMBOL_LOOP,
         "时间设置", SETTINGS_PAGE_TIME);
-    state->storage_value = settings_ui_add_link(status_group, APP_IMAGE_UI_FOLDER, LV_SYMBOL_SD_CARD,
+    state->storage_value = settings_ui_add_link(link_group, APP_IMAGE_UI_FOLDER, LV_SYMBOL_SD_CARD,
         "存储管理", SETTINGS_PAGE_STORAGE);
 
     lv_obj_t *actions = app_ui_button_row_create(state->page.content, APP_UI_ROW_HEIGHT);

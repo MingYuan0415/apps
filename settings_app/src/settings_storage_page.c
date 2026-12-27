@@ -115,7 +115,10 @@ static void _storage_render(settings_storage_state_t *state)
                                       APP_UI_STATUS_SUCCESS) :
                            APP_UI_STATUS_WARNING);
 
-    if (available && snapshot.space.valid && snapshot.space.total_bytes > 0U)
+    const bool capacity_known = available && snapshot.space.valid && snapshot.space.total_bytes > 0U;
+    lv_obj_set_hidden(state->capacity_meter, !capacity_known);
+    lv_obj_set_hidden(state->space_detail, !capacity_known);
+    if (capacity_known)
     {
         char text[64];
         const uint64_t total = snapshot.space.total_bytes;
@@ -141,8 +144,6 @@ static void _storage_render(settings_storage_state_t *state)
     {
         /* A failed query is unknown capacity, not zero bytes. */
         lv_label_set_text(state->space_value, "未知");
-        lv_label_set_text(state->space_detail, "容量不可用");
-        settings_ui_meter_set(state->capacity_meter, 0);
     }
 
     const char *operation = "空闲";
@@ -183,6 +184,8 @@ static void _storage_render(settings_storage_state_t *state)
                             !busy_with_user);
     _storage_button_enabled(state->recover_button, idle && !mounted);
     lv_obj_set_hidden(state->recover_button, mounted);
+    lv_obj_set_hidden(state->mount_button, mounted);
+    lv_obj_set_hidden(state->unmount_button, !mounted);
     lv_obj_set_hidden(state->format_button, !mounted);
 
     if (!available)
@@ -206,7 +209,7 @@ static void _storage_render(settings_storage_state_t *state)
     else if (snapshot.volume == FILE_SERVICE_VOLUME_UNAVAILABLE)
     {
         _storage_set_status(state, snapshot.faulted ?
-                            "存储故障，可重新挂载后重试" : "可重新挂载或格式化恢复",
+                            "请重新挂载后重试" : "可重新挂载或格式化恢复",
                             APP_UI_STATUS_WARNING);
     }
     else
@@ -405,9 +408,6 @@ static void _storage_mount(const app_manager_page_context_t *context)
     memset(state, 0, sizeof(*state));
     app_ui_page_create(&state->page, "存储管理", true);
     lv_obj_set_style_pad_row(state->page.content, APP_UI_GAP, 0);
-    lv_obj_set_scroll_dir(state->page.content, LV_DIR_VER);
-    lv_obj_set_scrollable(state->page.content, true);
-    lv_obj_set_scrollbar_mode(state->page.content, LV_SCROLLBAR_MODE_OFF);
 
     lv_obj_t *space_box = settings_ui_add_readout(state->page.content,
         "剩余空间",
@@ -425,13 +425,15 @@ static void _storage_mount(const app_manager_page_context_t *context)
                                  &state->state_value);
     state->operation_row = app_ui_group_add_value(group, "当前操作", "读取中",
         &state->operation_value);
+    state->status_label = app_ui_add_body_label(state->page.content,
+        "读取中");
 
     lv_obj_t *action_group = app_ui_group_create(state->page.content);
     if (app_manager_builtin_has_app(APP_MANAGER_ID_FILES))
     {
         (void)app_ui_group_add_nav_image(action_group, APP_IMAGE_UI_FOLDER,
                                          LV_SYMBOL_IMAGE, "文件管理",
-                                         "浏览存储卡内容",
+                                         NULL,
                                          _storage_open_files_event, NULL);
     }
     state->mount_button = app_ui_group_add_command(action_group,
@@ -455,9 +457,6 @@ static void _storage_mount(const app_manager_page_context_t *context)
         LV_SYMBOL_TRASH, "格式化存储卡",
         "清除全部用户内容",
         _storage_format_event, state);
-
-    state->status_label = app_ui_add_body_label(state->page.content,
-        "读取中");
 
     state->refresh_timer = app_ui_timer_create_passive(_storage_timer, 500U, state);
     _storage_render(state);

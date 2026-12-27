@@ -6,6 +6,17 @@
 #include <string.h>
 #include <time.h>
 
+const app_ui_palette_t clock_palette =
+{
+    .background = CLOCK_COLOR_BACKGROUND,
+    .surface = CLOCK_COLOR_PANEL,
+    .sheet = 0x132036,
+    .pressed = CLOCK_COLOR_TRACK,
+    .ink = CLOCK_COLOR_INK,
+    .muted = CLOCK_COLOR_SOFT,
+    .accent = CLOCK_COLOR_COUNTDOWN,
+};
+
 typedef enum
 {
     CLOCK_CARD_COUNTDOWN = 0,
@@ -26,7 +37,7 @@ typedef struct clock_root_state
     lv_obj_t *day_bar;
     lv_obj_t *card_summary[CLOCK_CARD_COUNT];
     lv_obj_t *card_ring[CLOCK_CARD_COUNT];
-    lv_obj_t *card_arrow[CLOCK_CARD_COUNT];
+    lv_obj_t *card_icon[CLOCK_CARD_COUNT];
     lv_timer_t *refresh_timer;
     char last_summary[CLOCK_CARD_COUNT][32];
     char last_time_text[8];
@@ -93,6 +104,12 @@ void clock_ui_pulse(lv_obj_t *object)
     (void)lv_anim_start(&animation);
 }
 
+void clock_ui_page_create(app_ui_page_t *page, const char *title)
+{
+    app_ui_page_create_task(page, title, APP_UI_PAGE_FOCUS);
+    app_ui_page_set_palette(page, &clock_palette);
+}
+
 lv_obj_t *clock_ui_primary_create(lv_obj_t *parent, lv_event_cb_t click, void *state)
 {
     lv_obj_t *row = app_ui_button_row_create(parent, 80);
@@ -127,7 +144,7 @@ lv_obj_t *clock_ui_choice(lv_obj_t *sheet, const char *text, size_t index,
             lv_obj_t *check = app_ui_image(choice, APP_IMAGE_UI_CHECK, LV_SYMBOL_OK, 28);
             if (check != NULL)
             {
-                app_ui_icon_set_color(check, APP_UI_COLOR_ON_ACCENT);
+                app_ui_icon_set_color(check, CLOCK_COLOR_BACKGROUND);
                 lv_obj_align(check, LV_ALIGN_RIGHT_MID, -12, 0);
             }
         }
@@ -146,7 +163,7 @@ lv_obj_t *clock_ui_card_create(lv_obj_t *parent)
     lv_obj_set_width(card, LV_PCT(100));
     lv_obj_set_height(card, LV_SIZE_CONTENT);
     lv_obj_set_style_radius(card, APP_UI_RADIUS_CARD, 0);
-    lv_obj_set_style_bg_color(card, lv_color_hex(APP_UI_COLOR_SURFACE), 0);
+    lv_obj_set_style_bg_color(card, lv_color_hex(app_ui_palette_for(parent)->surface), 0);
     lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(card, 0, 0);
     lv_obj_set_style_shadow_width(card, 0, 0);
@@ -278,7 +295,7 @@ static void _clock_root_set_summary(clock_root_state_t *state,
     {
         state->card_active[card] = active;
         lv_obj_set_hidden(state->card_ring[card], !active);
-        lv_obj_set_hidden(state->card_arrow[card], active);
+        lv_obj_set_hidden(state->card_icon[card], active);
     }
     const bool state_changed = state->last_timer_state[card] != timer_state;
     if (state->last_span[card] != span || state->last_color[card] != color ||
@@ -434,7 +451,7 @@ static void _clock_root_render(clock_root_state_t *state)
     case TIMER_SERVICE_IDLE:
         _clock_root_set_summary(state, CLOCK_CARD_COUNTDOWN,
                                 "1 / 5 / 10 / 25 分钟",
-                                APP_UI_COLOR_MUTED, 0U, false, 0U, 0U,
+                                CLOCK_COLOR_SOFT, 0U, false, 0U, 0U,
                                 TIMER_SERVICE_IDLE);
         break;
     case TIMER_SERVICE_COMPLETED:
@@ -451,7 +468,7 @@ static void _clock_root_render(clock_root_state_t *state)
         _clock_root_set_summary(state, CLOCK_CARD_COUNTDOWN, summary,
                                 snapshot.countdown_state ==
                                 TIMER_SERVICE_PAUSED ?
-                                APP_UI_COLOR_MUTED : APP_UI_COLOR_RAIN,
+                                CLOCK_COLOR_SOFT : CLOCK_COLOR_COUNTDOWN,
                                 snapshot.countdown_remaining_ms, true,
                                 snapshot.countdown_duration_ms,
                                 snapshot.countdown_remaining_ms,
@@ -461,7 +478,7 @@ static void _clock_root_render(clock_root_state_t *state)
     if (snapshot.stopwatch_state == TIMER_SERVICE_IDLE)
     {
         _clock_root_set_summary(state, CLOCK_CARD_STOPWATCH, "未开始",
-                                APP_UI_COLOR_MUTED, 0U, false, 0U, 0U,
+                                CLOCK_COLOR_SOFT, 0U, false, 0U, 0U,
                                 TIMER_SERVICE_IDLE);
     }
     else
@@ -472,8 +489,8 @@ static void _clock_root_render(clock_root_state_t *state)
             % 60000ULL);
         _clock_root_set_summary(state, CLOCK_CARD_STOPWATCH, mmss,
                                 snapshot.stopwatch_state ==
-                                TIMER_SERVICE_PAUSED ? APP_UI_COLOR_MUTED :
-                                APP_UI_COLOR_TEXT,
+                                TIMER_SERVICE_PAUSED ? CLOCK_COLOR_SOFT :
+                                CLOCK_COLOR_COUNTDOWN,
                                 seconds_part, true, 60000U,
                                 60000U - seconds_part,
                                 (uint8_t)snapshot.stopwatch_state);
@@ -481,7 +498,7 @@ static void _clock_root_render(clock_root_state_t *state)
     if (snapshot.focus_state == TIMER_SERVICE_IDLE)
     {
         _clock_root_set_summary(state, CLOCK_CARD_FOCUS,
-                                "25/5 · 45/10 · 50/10", APP_UI_COLOR_MUTED,
+                                "25/5 · 45/10 · 50/10", CLOCK_COLOR_SOFT,
                                 0U, false, 0U, 0U, TIMER_SERVICE_IDLE);
     }
     else
@@ -494,8 +511,8 @@ static void _clock_root_render(clock_root_state_t *state)
                        (snapshot.focus_phase == TIMER_SERVICE_FOCUS_WORK ?
                         "专注 %s" : "休息 %s"), mmss);
         _clock_root_set_summary(state, CLOCK_CARD_FOCUS, summary,
-                                paused ? APP_UI_COLOR_MUTED :
-                                APP_UI_COLOR_SUN,
+                                paused ? CLOCK_COLOR_SOFT :
+                                CLOCK_COLOR_COUNTDOWN,
                                 snapshot.focus_remaining_ms, true,
                                 snapshot.focus_phase ==
                                 TIMER_SERVICE_FOCUS_WORK ?
@@ -521,54 +538,26 @@ static void _clock_open_card(lv_event_t *event)
     app_ui_request_open_page(APP_MANAGER_ID_CLOCK, page_id);
 }
 
-static lv_obj_t *_clock_root_group_create(lv_obj_t *parent)
+static void _clock_root_add_card(clock_root_state_t *state, const char *name,
+                                 const char *page_id, clock_card_t card)
 {
-    lv_obj_t *group = lv_obj_create(parent);
-    lv_obj_remove_style_all(group);
-    lv_obj_set_width(group, LV_PCT(100));
-    lv_obj_set_height(group, 0);
-    lv_obj_set_flex_grow(group, 1);
-    lv_obj_set_style_min_height(group, APP_UI_ROW_HEIGHT * 3 + 8, 0);
-    lv_obj_set_style_radius(group, APP_UI_RADIUS_CARD, 0);
-    lv_obj_set_style_bg_color(group, lv_color_hex(APP_UI_COLOR_SURFACE), 0);
-    lv_obj_set_style_bg_opa(group, LV_OPA_COVER, 0);
-    lv_obj_set_style_pad_all(group, 4, 0);
-    lv_obj_set_style_pad_row(group, 0, 0);
-    lv_obj_set_flex_flow(group, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(group, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
-                          LV_FLEX_ALIGN_START);
-    app_ui_make_passive(group, false);
-    return group;
-}
-
-static void _clock_root_add_card(clock_root_state_t *state, lv_obj_t *group,
-                                 const char *name, const char *page_id,
-                                 clock_card_t card)
-{
-    lv_obj_t *row = lv_button_create(group);
-    app_ui_click_only(row);
-    lv_obj_set_width(row, LV_PCT(100));
-    lv_obj_set_height(row, 0);
-    lv_obj_set_flex_grow(row, 1);
-    lv_obj_set_style_min_height(row, APP_UI_ROW_HEIGHT, 0);
-    lv_obj_set_style_radius(row, 0, 0);
-    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_bg_color(row, lv_color_hex(APP_UI_COLOR_SURFACE_HI),
-                              LV_STATE_PRESSED);
-    lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_PRESSED);
-    lv_obj_set_style_border_width(row, card != CLOCK_CARD_COUNTDOWN ? 1 : 0,
-                                  0);
-    lv_obj_set_style_border_side(row, LV_BORDER_SIDE_TOP, 0);
-    lv_obj_set_style_border_color(row, lv_color_hex(APP_UI_COLOR_HAIRLINE),
-                                  0);
-    lv_obj_set_style_pad_left(row, 12, 0);
-    lv_obj_set_style_pad_right(row, 8, 0);
+    static const uint32_t icons[CLOCK_CARD_COUNT] =
+    {
+        [CLOCK_CARD_COUNTDOWN] = APP_IMAGE_UI_CLOCK,
+        [CLOCK_CARD_STOPWATCH] = APP_IMAGE_UI_LAP,
+        [CLOCK_CARD_FOCUS] = APP_IMAGE_UI_BRIGHTNESS,
+    };
+    lv_obj_t *row = app_ui_button_target_create(state->page.content, LV_PCT(100), 0,
+        _clock_open_card, (void *)page_id);
+    lv_obj_set_height(row, APP_UI_ROW_HEIGHT);
+    lv_obj_set_style_radius(row, 12, 0);
+    lv_obj_set_style_bg_color(row, lv_color_hex(CLOCK_COLOR_PANEL), 0);
+    lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(row, lv_color_hex(CLOCK_COLOR_TRACK), LV_STATE_PRESSED);
+    lv_obj_set_style_pad_hor(row, 16, 0);
     lv_obj_set_style_pad_column(row, 10, 0);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_add_event_cb(row, _clock_open_card, LV_EVENT_CLICKED,
-                        (void *)page_id);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
     lv_obj_t *text = lv_obj_create(row);
     lv_obj_remove_style_all(text);
@@ -584,7 +573,7 @@ static void _clock_root_add_card(clock_root_state_t *state, lv_obj_t *group,
     lv_obj_set_height(title,
                       lv_font_get_line_height(app_ui_font(APP_THEME_FONT_BODY)));
     lv_label_set_long_mode(title, LV_LABEL_LONG_WRAP);
-    lv_obj_set_style_text_color(title, lv_color_hex(APP_UI_COLOR_TEXT), 0);
+    lv_obj_set_style_text_color(title, lv_color_hex(CLOCK_COLOR_INK), 0);
     lv_obj_set_style_text_font(title, app_ui_font(APP_THEME_FONT_BODY), 0);
     lv_label_set_text(title, name);
     app_ui_make_passive(title, false);
@@ -594,36 +583,35 @@ static void _clock_root_add_card(clock_root_state_t *state, lv_obj_t *group,
     lv_obj_set_height(state->card_summary[card], LV_SIZE_CONTENT);
     lv_label_set_long_mode(state->card_summary[card], LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_color(state->card_summary[card],
-                                lv_color_hex(APP_UI_COLOR_MUTED), 0);
+                                lv_color_hex(CLOCK_COLOR_SOFT), 0);
     lv_obj_set_style_text_font(state->card_summary[card],
                                app_ui_font(APP_THEME_FONT_SMALL), 0);
     lv_label_set_text(state->card_summary[card], "");
     app_ui_make_passive(state->card_summary[card], false);
 
-    state->card_ring[card] = app_ui_ring_create(row, 40, 5,
-        APP_UI_COLOR_TRACK);
-
-    state->card_arrow[card] = lv_label_create(row);
-    lv_obj_set_style_text_font(state->card_arrow[card], LV_FONT_DEFAULT, 0);
-    lv_obj_set_style_text_color(state->card_arrow[card],
-                                lv_color_hex(APP_UI_COLOR_FAINT), 0);
-    lv_label_set_text(state->card_arrow[card], LV_SYMBOL_RIGHT);
-    app_ui_make_passive(state->card_arrow[card], false);
+    state->card_ring[card] = app_ui_ring_create(row, 40, 5, CLOCK_COLOR_TRACK);
+    state->card_icon[card] = app_ui_image(row, icons[card], LV_SYMBOL_RIGHT, 28);
+    app_ui_icon_set_color(state->card_icon[card], CLOCK_COLOR_SOFT);
 }
 
 static void _clock_root_mount(const app_manager_page_context_t *context)
 {
     clock_root_state_t *state = context->state;
     memset(state, 0, sizeof(*state));
-    app_ui_page_create(&state->page, "时钟", true);
+    clock_ui_page_create(&state->page, NULL);
     lv_obj_set_style_pad_bottom(state->page.content, 12, 0);
-    lv_obj_set_style_pad_row(state->page.content, 8, 0);
-    lv_obj_set_scroll_dir(state->page.content, LV_DIR_NONE);
-    lv_obj_set_scrollable(state->page.content, false);
-
-    lv_obj_t *hero = clock_ui_card_create(state->page.content);
-    lv_obj_set_style_pad_all(hero, 12, 0);
-    lv_obj_set_style_pad_row(hero, 4, 0);
+    lv_obj_t *hero = lv_obj_create(state->page.content);
+    lv_obj_remove_style_all(hero);
+    lv_obj_set_width(hero, LV_PCT(100));
+    lv_obj_set_height(hero, 0);
+    lv_obj_set_flex_grow(hero, 1);
+    lv_obj_set_style_pad_hor(hero, 6, 0);
+    lv_obj_set_style_pad_bottom(hero, 6, 0);
+    lv_obj_set_style_pad_row(hero, 8, 0);
+    lv_obj_set_flex_flow(hero, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(hero, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    app_ui_make_passive(hero, false);
 
     lv_obj_t *clock_row = lv_obj_create(hero);
     lv_obj_remove_style_all(clock_row);
@@ -637,7 +625,7 @@ static void _clock_root_mount(const app_manager_page_context_t *context)
 
     state->time_label = lv_label_create(clock_row);
     lv_obj_set_style_text_color(state->time_label,
-                                lv_color_hex(APP_UI_COLOR_TEXT), 0);
+                                lv_color_hex(CLOCK_COLOR_INK), 0);
     lv_obj_set_style_text_font(state->time_label,
                                app_ui_font(APP_THEME_FONT_TITLE), 0);
     lv_label_set_text(state->time_label, "--:--");
@@ -645,7 +633,7 @@ static void _clock_root_mount(const app_manager_page_context_t *context)
 
     state->seconds_label = lv_label_create(clock_row);
     lv_obj_set_style_text_color(state->seconds_label,
-                                lv_color_hex(APP_UI_COLOR_RAIN), 0);
+                                lv_color_hex(CLOCK_COLOR_COUNTDOWN), 0);
     lv_obj_set_style_text_font(state->seconds_label,
                                app_ui_font(APP_THEME_FONT_HEAD), 0);
     lv_obj_set_style_pad_bottom(state->seconds_label, 10, 0);
@@ -668,7 +656,7 @@ static void _clock_root_mount(const app_manager_page_context_t *context)
     lv_obj_set_flex_grow(state->date_label, 1);
     lv_label_set_long_mode(state->date_label, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_color(state->date_label,
-                                lv_color_hex(APP_UI_COLOR_MUTED), 0);
+                                lv_color_hex(CLOCK_COLOR_SOFT), 0);
     lv_obj_set_style_text_font(state->date_label,
                                app_ui_font(APP_THEME_FONT_SMALL), 0);
     lv_label_set_text(state->date_label, "");
@@ -690,7 +678,7 @@ static void _clock_root_mount(const app_manager_page_context_t *context)
     state->day_label = lv_label_create(day_row);
     lv_obj_set_width(state->day_label, LV_SIZE_CONTENT);
     lv_obj_set_style_text_color(state->day_label,
-                                lv_color_hex(APP_UI_COLOR_MUTED), 0);
+                                lv_color_hex(CLOCK_COLOR_SOFT), 0);
     lv_obj_set_style_text_font(state->day_label,
                                app_ui_font(APP_THEME_FONT_SMALL), 0);
     lv_label_set_text(state->day_label, "今日 --");
@@ -698,18 +686,17 @@ static void _clock_root_mount(const app_manager_page_context_t *context)
 
     state->day_bar = lv_bar_create(hero);
     lv_obj_set_width(state->day_bar, LV_PCT(100));
-    lv_obj_set_height(state->day_bar, 4);
+    lv_obj_set_height(state->day_bar, 6);
     lv_bar_set_range(state->day_bar, 0, 100);
     lv_bar_set_value(state->day_bar, 0, LV_ANIM_OFF);
-    lv_bar_set_mode(state->day_bar, LV_BAR_MODE_RANGE);
     lv_obj_set_style_radius(state->day_bar, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(state->day_bar,
-                              lv_color_hex(APP_UI_COLOR_HAIRLINE), 0);
+                              lv_color_hex(CLOCK_COLOR_TRACK), 0);
     lv_obj_set_style_bg_opa(state->day_bar, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(state->day_bar, LV_RADIUS_CIRCLE,
                             LV_PART_INDICATOR);
     lv_obj_set_style_bg_color(state->day_bar,
-                              lv_color_hex(APP_UI_COLOR_RAIN),
+                              lv_color_hex(CLOCK_COLOR_COUNTDOWN),
                               LV_PART_INDICATOR);
     lv_obj_set_style_bg_opa(state->day_bar, LV_OPA_COVER,
                             LV_PART_INDICATOR);
@@ -718,18 +705,17 @@ static void _clock_root_mount(const app_manager_page_context_t *context)
     state->day_remaining_label = lv_label_create(day_row);
     lv_obj_set_width(state->day_remaining_label, LV_SIZE_CONTENT);
     lv_obj_set_style_text_color(state->day_remaining_label,
-                                lv_color_hex(APP_UI_COLOR_FAINT), 0);
+                                lv_color_hex(CLOCK_COLOR_SOFT), 0);
     lv_obj_set_style_text_font(state->day_remaining_label,
                                app_ui_font(APP_THEME_FONT_SMALL), 0);
     lv_label_set_text(state->day_remaining_label, "等待校时");
     app_ui_make_passive(state->day_remaining_label, false);
 
-    lv_obj_t *group = _clock_root_group_create(state->page.content);
-    _clock_root_add_card(state, group, "倒计时", CLOCK_PAGE_COUNTDOWN,
+    _clock_root_add_card(state, "倒计时", CLOCK_PAGE_COUNTDOWN,
                          CLOCK_CARD_COUNTDOWN);
-    _clock_root_add_card(state, group, "秒表", CLOCK_PAGE_STOPWATCH,
+    _clock_root_add_card(state, "秒表", CLOCK_PAGE_STOPWATCH,
                          CLOCK_CARD_STOPWATCH);
-    _clock_root_add_card(state, group, "专注", CLOCK_PAGE_FOCUS,
+    _clock_root_add_card(state, "专注", CLOCK_PAGE_FOCUS,
                          CLOCK_CARD_FOCUS);
 
     state->refresh_timer = app_ui_timer_create_passive(_clock_root_refresh,
@@ -777,7 +763,7 @@ static void _clock_root_unmount(const app_manager_page_context_t *context)
     {
         state->card_summary[index] = NULL;
         state->card_ring[index] = NULL;
-        state->card_arrow[index] = NULL;
+        state->card_icon[index] = NULL;
     }
 }
 

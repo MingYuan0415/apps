@@ -8,32 +8,27 @@
 #include "time_service.h"
 #include "esp_heap_caps.h"
 
-static void _weather_ui_header(app_ui_page_t *page, bool overview)
+void weather_ui_sky_button(lv_obj_t *button)
 {
-    lv_obj_set_style_bg_opa(page->header, LV_OPA_TRANSP, 0);
+    if (button == NULL)
+    {
+        return;
+    }
+    lv_obj_set_style_bg_color(button, lv_color_hex(WEATHER_COLOR_TEXT), 0);
+    lv_obj_set_style_bg_opa(button, 32, 0);
+    lv_obj_set_style_bg_color(button, lv_color_hex(WEATHER_COLOR_SURFACE), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(button, LV_OPA_60, LV_STATE_PRESSED);
+    app_ui_icon_button_set_color(button, WEATHER_COLOR_TEXT);
+}
+
+static void _weather_ui_header(app_ui_page_t *page)
+{
     lv_obj_set_style_text_color(page->title, lv_color_hex(WEATHER_COLOR_TEXT), 0);
     if (page->subtitle != NULL)
     {
         lv_obj_set_style_text_color(page->subtitle, lv_color_hex(WEATHER_COLOR_MUTED), 0);
     }
-    if (overview)
-    {
-        lv_obj_set_style_text_align(page->title, LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_set_style_text_align(page->subtitle, LV_TEXT_ALIGN_CENTER, 0);
-    }
-    const uint32_t count = lv_obj_get_child_count(page->header);
-    for (uint32_t i = 0; i < count; ++i)
-    {
-        lv_obj_t *button = lv_obj_get_child(page->header, (int32_t)i);
-        if (lv_obj_is_clickable(button))
-        {
-            lv_obj_set_style_bg_color(button, lv_color_hex(WEATHER_COLOR_TEXT), 0);
-            lv_obj_set_style_bg_opa(button, 32, 0);
-            lv_obj_set_style_bg_color(button, lv_color_hex(WEATHER_COLOR_SURFACE), LV_STATE_PRESSED);
-            lv_obj_set_style_bg_opa(button, LV_OPA_60, LV_STATE_PRESSED);
-            app_ui_icon_set_color(lv_obj_get_child(button, 0), WEATHER_COLOR_TEXT);
-        }
-    }
+    weather_ui_sky_button(page->back);
 }
 
 static bool _weather_ui_alloc_sky(weather_sky_t *sky, int32_t width, int32_t height,
@@ -70,9 +65,8 @@ static void _weather_ui_sky_cover(lv_event_t *event)
 void weather_ui_sky_create(weather_sky_t *sky, app_ui_page_t *page, bool overview,
                            lv_timer_cb_t tick, void *state)
 {
-    _weather_ui_header(page, overview);
-    lv_obj_set_style_bg_color(page->root, lv_color_hex(WEATHER_COLOR_BACKGROUND), 0);
-    lv_obj_set_style_bg_opa(page->content, LV_OPA_TRANSP, 0);
+    _weather_ui_header(page);
+    app_ui_page_set_background(page, WEATHER_COLOR_BACKGROUND);
     sky->overview = overview;
     sky->clock = app_ui_timer_create_passive(tick, 1000U, state);
     lv_display_t *display = lv_obj_get_display(page->root);
@@ -209,10 +203,7 @@ void weather_ui_status(lv_obj_t *label, const char *text, app_ui_status_t status
 
 lv_obj_t *weather_ui_action(lv_obj_t *parent, int flow, lv_event_cb_t callback, void *data)
 {
-    lv_obj_t *button = lv_button_create(parent);
-    lv_obj_remove_style_all(button);
-    app_ui_click_only(button);
-    lv_obj_set_size(button, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_t *button = app_ui_button_target_create(parent, LV_PCT(100), LV_SIZE_CONTENT, callback, data);
     lv_obj_set_style_min_height(button, APP_UI_CHIP_HEIGHT, 0);
     lv_obj_set_style_pad_all(button, APP_UI_GAP_TIGHT, 0);
     lv_obj_set_style_pad_hor(button, APP_UI_GAP, 0);
@@ -224,7 +215,6 @@ lv_obj_t *weather_ui_action(lv_obj_t *parent, int flow, lv_event_cb_t callback, 
     lv_obj_set_style_bg_color(button, lv_color_hex(WEATHER_COLOR_SURFACE_HI), LV_STATE_PRESSED);
     lv_obj_set_flex_flow(button, flow);
     lv_obj_set_flex_align(button, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, data);
     return button;
 }
 
@@ -373,16 +363,17 @@ void weather_ui_format_time(const weather_service_time_t *source,
     }
 }
 
-void weather_ui_format_dataset_time(
-    const weather_service_dataset_meta_t *meta, char *output,
-    size_t output_size)
+void weather_ui_format_source(const weather_service_dataset_meta_t *meta,
+                              char *output, size_t output_size)
 {
-    const weather_service_time_t *time = &meta->updated_at;
-    if (time->epoch_seconds <= 0)
+    char updated[24] = "";
+    if (meta != NULL && meta->available)
     {
-        time = &meta->fetched_at;
+        const weather_service_time_t *time = meta->updated_at.epoch_seconds > 0 ?
+                                             &meta->updated_at : &meta->fetched_at;
+        weather_ui_format_time(time, "%m-%d %H:%M", updated, sizeof(updated));
     }
-    weather_ui_format_time(time, "%m-%d %H:%M", output, output_size);
+    snprintf(output, output_size, "和风天气%s%s", updated[0] ? " · " : "", updated);
 }
 
 const char *weather_ui_state_short_text(weather_service_state_t state)

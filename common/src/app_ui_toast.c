@@ -104,14 +104,15 @@ static lv_obj_t *_toast_create(lv_obj_t *parent)
     {
         return NULL;
     }
+    const app_ui_palette_t *palette = app_ui_palette_for(parent);
     lv_obj_remove_style_all(toast);
     lv_obj_set_width(toast, LV_PCT(APP_UI_TOAST_WIDTH_PCT));
     lv_obj_set_height(toast, LV_SIZE_CONTENT);
     lv_obj_set_style_radius(toast, APP_UI_RADIUS_CARD, 0);
-    lv_obj_set_style_bg_color(toast, lv_color_hex(APP_UI_COLOR_SHEET), 0);
+    lv_obj_set_style_bg_color(toast, lv_color_hex(palette->sheet), 0);
     lv_obj_set_style_bg_opa(toast, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(toast, 1, 0);
-    lv_obj_set_style_border_color(toast, lv_color_hex(APP_UI_COLOR_HAIRLINE),
+    lv_obj_set_style_border_color(toast, lv_color_hex(palette->pressed),
                                   0);
     lv_obj_set_style_border_opa(toast, LV_OPA_COVER, 0);
     lv_obj_set_style_pad_all(toast, 12, 0);
@@ -133,7 +134,7 @@ static lv_obj_t *_toast_create(lv_obj_t *parent)
     lv_obj_set_height(label, LV_SIZE_CONTENT);
     lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_text_color(label, lv_color_hex(APP_UI_COLOR_TEXT), 0);
+    lv_obj_set_style_text_color(label, lv_color_hex(palette->ink), 0);
     lv_obj_set_style_text_font(label, app_ui_font(APP_THEME_FONT_SMALL), 0);
     lv_obj_set_style_text_line_space(label, 2, 0);
     app_ui_make_passive(label, false);

@@ -10,6 +10,7 @@ typedef struct settings_sound_state
     app_ui_page_t page;
     lv_obj_t *entry;
     lv_obj_t *percent_label;
+    lv_obj_t *meter;
     lv_obj_t *status_label;
     lv_obj_t *mute_row;
     lv_obj_t *mute_value;
@@ -40,6 +41,8 @@ static void _sound_sync(settings_sound_state_t *state)
     const bool available = audio_service_get_volume(&percent) == ESP_OK && percent <= 100U;
     const bool can_mute = available && audio_service_get_mute(&muted) == ESP_OK;
     _sound_enable(state->entry, available);
+    lv_obj_set_hidden(state->meter, !available);
+    settings_ui_meter_set(state->meter, percent);
     _sound_enable(state->mute_row, can_mute);
     char text[8];
     (void)snprintf(text, sizeof(text), "%u%%", (unsigned)percent);
@@ -93,7 +96,7 @@ static void _sound_mount(const app_manager_page_context_t *context)
     memset(state, 0, sizeof(*state));
     app_ui_page_create_task(&state->page, "声音", APP_UI_PAGE_OVERVIEW);
     state->entry = settings_ui_add_level_entry(state->page.content, APP_MANAGER_LEVEL_VOLUME,
-        &state->percent_label);
+        &state->percent_label, &state->meter);
     lv_obj_t *group = app_ui_group_create(state->page.content);
     state->mute_row = app_ui_group_add_entry(group, "扬声器静音", &state->mute_value,
         _sound_mute, state);

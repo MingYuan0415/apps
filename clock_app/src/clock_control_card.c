@@ -7,11 +7,11 @@
 #include <stdio.h>
 #include <string.h>
 
-#define CLOCK_CARD_PAD          8
-#define CLOCK_CARD_RING         48
-#define CLOCK_CARD_RING_W       5
-#define CLOCK_CARD_ROW_HEIGHT   88
-#define CLOCK_CARD_ROW_COUNT    3U
+#define CLOCK_CARD_PAD            8
+#define CLOCK_CARD_RING           48
+#define CLOCK_CARD_RING_W         5
+#define CLOCK_CARD_ROW_MIN_HEIGHT 64
+#define CLOCK_CARD_ROW_COUNT      3U
 
 typedef enum clock_control_kind
 {
@@ -151,7 +151,6 @@ static void _clock_card_render_row(clock_control_row_t *row,
     const char *title = "计时";
     uint32_t remaining_ms = 0U;
     uint32_t total_ms = 0U;
-    uint32_t color = APP_UI_COLOR_RAIN;
     char time_text[24] = {0};
     char detail[48] = {0};
 
@@ -169,7 +168,6 @@ static void _clock_card_render_row(clock_control_row_t *row,
         title = "秒表";
         remaining_ms = (uint32_t)(snapshot->stopwatch_elapsed_ms % 60000ULL);
         total_ms = 60000U;
-        color = APP_UI_COLOR_SUCCESS;
         clock_ui_format_elapsed(snapshot->stopwatch_elapsed_ms, time_text,
                                 sizeof(time_text));
         (void)snprintf(detail, sizeof(detail), "%s",
@@ -181,7 +179,6 @@ static void _clock_card_render_row(clock_control_row_t *row,
         remaining_ms = snapshot->focus_remaining_ms;
         total_ms = snapshot->focus_phase == TIMER_SERVICE_FOCUS_WORK ?
                    snapshot->focus_work_ms : snapshot->focus_break_ms;
-        color = APP_UI_COLOR_SUN;
         clock_ui_format_mmss(remaining_ms, time_text, sizeof(time_text));
         (void)snprintf(detail, sizeof(detail), "%s · 第 %u 轮",
                        _clock_card_state_text(state),
@@ -192,16 +189,13 @@ static void _clock_card_render_row(clock_control_row_t *row,
     app_ui_label_set_text_if(row->title, title);
     app_ui_label_set_text_if(row->time, time_text);
     app_ui_label_set_text_if(row->detail, detail);
-    lv_obj_set_style_text_color(
-        row->detail,
-        lv_color_hex(state == TIMER_SERVICE_RUNNING ? color :
-                     state == TIMER_SERVICE_COMPLETED ?
-                     APP_UI_COLOR_SUN : APP_UI_COLOR_MUTED), 0);
+    const uint32_t color = state == TIMER_SERVICE_RUNNING ? APP_UI_COLOR_RAIN :
+                           state == TIMER_SERVICE_COMPLETED ? APP_UI_COLOR_SUN : APP_UI_COLOR_MUTED;
+    lv_obj_set_style_text_color(row->detail, lv_color_hex(color), 0);
     clock_ui_ring_update(row->ring,
                          state == TIMER_SERVICE_RUNNING ||
                          state == TIMER_SERVICE_PAUSED,
                          remaining_ms, total_ms, color);
-
 }
 
 static void _clock_card_render(clock_control_card_state_t *state)
@@ -212,9 +206,16 @@ static void _clock_card_render(clock_control_card_state_t *state)
         _clock_card_set_unavailable(state);
         return;
     }
+    bool has_visible = false;
     for (size_t index = 0U; index < CLOCK_CARD_ROW_COUNT; ++index)
     {
-        _clock_card_render_row(&state->rows[index], &snapshot);
+        clock_control_row_t *row = &state->rows[index];
+        _clock_card_render_row(row, &snapshot);
+        if (!lv_obj_is_hidden(row->root))
+        {
+            lv_obj_set_style_border_width(row->root, has_visible ? 1 : 0, 0);
+            has_visible = true;
+        }
     }
     _clock_card_hide_status(state);
 }
@@ -225,8 +226,7 @@ static void _clock_card_refresh(void *opaque)
 }
 
 static lv_obj_t *_clock_card_row_create(lv_obj_t *parent,
-                                        clock_control_row_t *row,
-                                        bool first)
+                                        clock_control_row_t *row)
 {
     row->root = lv_button_create(parent);
     if (row->root == NULL)
@@ -235,9 +235,9 @@ static lv_obj_t *_clock_card_row_create(lv_obj_t *parent,
     }
     lv_obj_remove_style_all(row->root);
     lv_obj_set_width(row->root, LV_PCT(100));
-    lv_obj_set_height(row->root, CLOCK_CARD_ROW_HEIGHT);
+    lv_obj_set_height(row->root, LV_SIZE_CONTENT);
+    lv_obj_set_style_min_height(row->root, CLOCK_CARD_ROW_MIN_HEIGHT, 0);
     lv_obj_set_style_bg_opa(row->root, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(row->root, first ? 0 : 1, 0);
     lv_obj_set_style_border_side(row->root, LV_BORDER_SIDE_TOP, 0);
     lv_obj_set_style_border_color(row->root,
                                   lv_color_hex(APP_UI_COLOR_HAIRLINE), 0);
@@ -276,9 +276,11 @@ static lv_obj_t *_clock_card_row_create(lv_obj_t *parent,
                           LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     app_ui_make_passive(text, false);
 
-    row->title = clock_ui_label_create(text, "计时", APP_THEME_FONT_SMALL,
+    lv_obj_t *first_line = app_ui_button_row_create(text, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_column(first_line, APP_UI_GAP_TIGHT, 0);
+    row->title = clock_ui_label_create(first_line, "计时", APP_THEME_FONT_SMALL,
                                        APP_UI_COLOR_TEXT);
-    row->time = clock_ui_label_create(text, "0:00", APP_THEME_FONT_BODY,
+    row->time = clock_ui_label_create(first_line, "0:00", APP_THEME_FONT_BODY,
                                       APP_UI_COLOR_TEXT);
     row->detail = clock_ui_label_create(text, "未开始",
                                         APP_THEME_FONT_SMALL,
@@ -287,8 +289,11 @@ static lv_obj_t *_clock_card_row_create(lv_obj_t *parent,
     {
         return NULL;
     }
+    lv_obj_set_width(row->title, LV_SIZE_CONTENT);
+    lv_obj_set_width(row->time, 0);
+    lv_obj_set_flex_grow(row->time, 1);
     lv_obj_set_style_text_align(row->title, LV_TEXT_ALIGN_LEFT, 0);
-    lv_obj_set_style_text_align(row->time, LV_TEXT_ALIGN_LEFT, 0);
+    lv_obj_set_style_text_align(row->time, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_set_style_text_align(row->detail, LV_TEXT_ALIGN_LEFT, 0);
 
     lv_obj_t *arrow = lv_label_create(row->root);
@@ -335,7 +340,7 @@ static esp_err_t _clock_card_mount(lv_obj_t *parent, void **out_state)
     {
         clock_control_row_t *row = &s_clock_card.rows[index];
         row->kind = s_clock_card_kinds[index];
-        if (_clock_card_row_create(s_clock_card.card, row, index == 0U) == NULL)
+        if (_clock_card_row_create(s_clock_card.card, row) == NULL)
         {
             return ESP_ERR_NO_MEM;
         }

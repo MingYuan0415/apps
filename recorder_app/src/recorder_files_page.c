@@ -111,10 +111,10 @@ static void _files_apply_row(recorder_files_state_t *state, size_t index)
     }
     lv_obj_set_user_data(mark, (void *)(uintptr_t)mode);
     lv_obj_set_style_bg_color(row, lv_color_hex(selected ?
-            APP_UI_COLOR_RAIN_TINT : APP_UI_COLOR_SURFACE), 0);
+            RECORDER_COLOR_SELECTED : RECORDER_COLOR_SURFACE), 0);
     lv_obj_set_style_border_width(mark, state->selection_mode ? 2 : 0, 0);
     lv_obj_set_style_border_color(mark, lv_color_hex(selected ?
-            APP_UI_COLOR_RAIN : APP_UI_COLOR_FAINT), 0);
+            RECORDER_COLOR_ACCENT : RECORDER_COLOR_METADATA), 0);
     lv_obj_clean(mark);
     if (!state->selection_mode || selected)
     {
@@ -122,7 +122,8 @@ static void _files_apply_row(recorder_files_state_t *state, size_t index)
                                       selected ? LV_SYMBOL_OK : LV_SYMBOL_RIGHT, 28);
         if (icon != NULL)
         {
-            app_ui_icon_set_color(icon, selected ? APP_UI_COLOR_RAIN : APP_UI_COLOR_FAINT);
+            app_ui_icon_set_color(icon, selected ? RECORDER_COLOR_ACCENT :
+                                  RECORDER_COLOR_METADATA);
             lv_obj_center(icon);
         }
     }
@@ -175,9 +176,9 @@ static void _files_add_row(recorder_files_state_t *state,
     lv_obj_set_user_data(row, (void *)(uintptr_t)(file_index + 1U));
     lv_obj_set_width(row, LV_PCT(100));
     lv_obj_set_height(row, APP_UI_ROW_HEIGHT_TALL);
-    lv_obj_set_style_radius(row, APP_UI_RADIUS_CARD, 0);
-    lv_obj_set_style_bg_color(row, lv_color_hex(APP_UI_COLOR_SURFACE), 0);
-    lv_obj_set_style_bg_color(row, lv_color_hex(APP_UI_COLOR_SURFACE_HI),
+    lv_obj_set_style_radius(row, 8, 0);
+    lv_obj_set_style_bg_color(row, lv_color_hex(RECORDER_COLOR_SURFACE), 0);
+    lv_obj_set_style_bg_color(row, lv_color_hex(RECORDER_COLOR_PRESSED),
                               LV_STATE_PRESSED);
     lv_obj_set_style_border_width(row, 0, 0);
     lv_obj_set_style_shadow_width(row, 0, 0);
@@ -202,7 +203,7 @@ static void _files_add_row(recorder_files_state_t *state,
     lv_obj_t *name = lv_label_create(text);
     lv_obj_set_width(name, LV_PCT(100));
     lv_label_set_long_mode(name, LV_LABEL_LONG_SCROLL);
-    lv_obj_set_style_text_color(name, lv_color_hex(APP_UI_COLOR_TEXT), 0);
+    lv_obj_set_style_text_color(name, lv_color_hex(RECORDER_COLOR_TEXT), 0);
     lv_obj_set_style_text_font(name, app_ui_font(APP_THEME_FONT_BODY), 0);
     lv_label_set_text(name, title);
     app_ui_make_passive(name, false);
@@ -214,7 +215,7 @@ static void _files_add_row(recorder_files_state_t *state,
     lv_obj_set_style_pad_column(metadata, 12, 0);
     app_ui_make_passive(metadata, false);
     lv_obj_t *duration = lv_label_create(metadata);
-    lv_obj_set_style_text_color(duration, lv_color_hex(APP_UI_COLOR_MUTED), 0);
+    lv_obj_set_style_text_color(duration, lv_color_hex(RECORDER_COLOR_ACCENT), 0);
     lv_obj_set_style_text_font(duration, app_ui_font(APP_THEME_FONT_SMALL), 0);
     lv_label_set_text(duration, subtitle);
     app_ui_make_passive(duration, false);
@@ -245,7 +246,7 @@ static void _files_add_row(recorder_files_state_t *state,
     lv_obj_set_width(identity, 0);
     lv_obj_set_flex_grow(identity, 1);
     lv_obj_set_style_text_font(identity, app_ui_font(APP_THEME_FONT_SMALL), 0);
-    lv_obj_set_style_text_color(identity, lv_color_hex(APP_UI_COLOR_MUTED), 0);
+    lv_obj_set_style_text_color(identity, lv_color_hex(RECORDER_COLOR_METADATA), 0);
     lv_obj_set_style_text_align(identity, LV_TEXT_ALIGN_RIGHT, 0);
     lv_label_set_long_mode(identity, LV_LABEL_LONG_SCROLL);
     char tag[48];
@@ -828,21 +829,15 @@ static void _files_mount(const app_manager_page_context_t *context)
     state->files = recorder_payload_alloc(RECORDER_SERVICE_MAX_FILES *
                                           sizeof(*state->files));
     app_ui_page_create_task(&state->page, "播放库", APP_UI_PAGE_SELECTION);
+    app_ui_page_set_palette(&state->page, &recorder_palette);
     lv_obj_set_style_pad_bottom(state->page.content, APP_UI_PAGE_MARGIN, 0);
-    lv_obj_set_scroll_dir(state->page.content, LV_DIR_NONE);
-    lv_obj_set_scrollable(state->page.content, false);
-
     state->list = lv_obj_create(state->page.content);
     lv_obj_remove_style_all(state->list);
     lv_obj_set_width(state->list, LV_PCT(100));
-    lv_obj_set_height(state->list, 0);
-    lv_obj_set_flex_grow(state->list, 1);
+    lv_obj_set_height(state->list, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(state->list, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(state->list, APP_UI_GAP_TIGHT, 0);
-    app_ui_make_passive(state->list, true);
-    lv_obj_set_scroll_dir(state->list, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(state->list, LV_SCROLLBAR_MODE_AUTO);
-
+    lv_obj_set_style_pad_row(state->list, 2, 0);
+    app_ui_make_passive(state->list, false);
     state->notice_label = app_ui_add_body_label(state->page.content, "");
     lv_obj_set_width(state->notice_label, LV_PCT(100));
     lv_obj_set_style_text_align(state->notice_label, LV_TEXT_ALIGN_CENTER, 0);

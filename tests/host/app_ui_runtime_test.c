@@ -995,6 +995,11 @@ esp_err_t app_manager_get_image(uint32_t semantic_id,
     return ESP_ERR_NOT_FOUND;
 }
 
+void app_manager_this_page_bind_back(lv_obj_t *button)
+{
+    lv_obj_set_hidden(button, true);
+}
+
 lv_obj_t *app_manager_this_page_screen(void)
 {
     return &s_screen;
@@ -1058,7 +1063,11 @@ static void _test_pull_refresh(void)
     app_ui_page_t page;
     app_ui_page_create(&page, "返回测试", true);
     assert(lv_obj_get_child_count(page.header) == 2U);
-    _fake_fire(lv_obj_get_child(page.header, 1), LV_EVENT_CLICKED);
+    assert(lv_obj_get_parent(page.header) == page.content);
+    assert(lv_obj_get_child(page.header, 0) == page.back);
+    assert((page.back->flags & LV_OBJ_FLAG_HIDDEN) != 0U);
+    lv_obj_set_hidden(page.back, false);
+    _fake_fire(page.back, LV_EVENT_CLICKED);
     assert(s_back_requests == 1U);
     app_ui_page_destroy(&page);
     app_ui_page_create(&page, "测试", false);
@@ -1066,7 +1075,7 @@ static void _test_pull_refresh(void)
     memset(&pull, 0xA5, sizeof(pull));
     app_ui_pull_refresh_attach(&pull, &page, NULL, NULL);
     assert(pull.root == page.root && pull.content == page.content);
-    assert(pull.header == page.header);
+    assert(pull.header == NULL);
     assert(pull.hint != NULL && pull.hint_label != NULL);
     assert(!pull.attached && !lv_obj_is_clickable(page.root));
     app_ui_pull_refresh_resume(&pull);
@@ -1365,11 +1374,83 @@ static void _test_ime(void)
     app_ui_page_destroy(&page);
 }
 
+static void _test_root_controls(void)
+{
+    _fake_reset();
+    lv_obj_t *root = app_ui_root_create(&s_screen, 0x000000U);
+    assert(root != NULL && lv_obj_get_parent(root) == &s_screen);
+
+    lv_obj_t *back = app_ui_back_create(root, 0xFFFFFFU);
+    assert(back != NULL && lv_obj_is_clickable(back));
+    const unsigned before = s_back_requests;
+    _fake_fire(back, LV_EVENT_CLICKED);
+    assert(s_back_requests == before + 1U);
+
+    lv_obj_t *modal = app_ui_modal_create(root);
+    assert(modal != NULL && lv_obj_is_clickable(modal));
+    assert(lv_obj_get_user_flag(modal, 1U));
+
+    lv_obj_t *sheet = app_ui_sheet_open(root, "Title", NULL);
+    assert(sheet != NULL);
+    lv_obj_t *panel = app_ui_sheet_panel(sheet);
+    assert(panel != NULL && lv_obj_get_parent(panel) == sheet);
+    lv_obj_delete(root);
+}
+
+static void _test_page_palette(void)
+{
+    static const app_ui_palette_t local_palette =
+    {
+        .background = 0x101112U,
+        .surface = 0x202122U,
+        .sheet = 0x303132U,
+        .pressed = 0x404142U,
+        .ink = 0x505152U,
+        .muted = 0x606162U,
+        .accent = 0x707172U,
+    };
+    _fake_reset();
+
+    lv_obj_t *sibling = app_ui_root_create(&s_screen, 0x000000U);
+    assert(sibling != NULL);
+    const app_ui_palette_t *system_palette = app_ui_palette_for(sibling);
+    assert(system_palette != NULL && system_palette != &local_palette);
+
+    app_ui_page_t page;
+    app_ui_page_create(&page, "Palette", false);
+    assert(page.root != NULL);
+    app_ui_page_set_palette(&page, &local_palette);
+    assert(app_ui_palette_for(page.root) == &local_palette);
+
+    int unrelated_id = 0;
+    lv_obj_t *row = lv_obj_create(page.content);
+    assert(row != NULL);
+    lv_obj_set_user_data(row, &unrelated_id);
+    lv_obj_t *descendant = lv_obj_create(row);
+    assert(descendant != NULL);
+    assert(app_ui_palette_for(descendant) == &local_palette);
+
+    lv_obj_t *sheet = app_ui_sheet_open(page.root, "Palette sheet", NULL);
+    assert(sheet != NULL);
+    lv_obj_t *panel = app_ui_sheet_panel(sheet);
+    assert(panel != NULL);
+    assert(app_ui_palette_for(panel) == &local_palette);
+
+    assert(app_ui_palette_for(sibling) == system_palette);
+
+    app_ui_page_destroy(&page);
+    assert(app_ui_palette_for(sibling) == system_palette);
+
+    lv_obj_delete(sibling);
+}
+
 int main(void)
 {
     _test_pull_refresh();
     _test_toast();
     _test_ime();
+    _test_root_controls();
+    _test_page_palette();
     puts("app UI runtime tests passed");
     return 0;
 }

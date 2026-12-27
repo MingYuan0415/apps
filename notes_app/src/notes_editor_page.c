@@ -113,8 +113,7 @@ static void _notes_editor_update_mode(notes_editor_state_t *state)
     {
         state->keyboard_open = editing;
         app_ui_icon_button_set(state->keyboard_action, editing ? APP_IMAGE_UI_CHECK : APP_IMAGE_UI_EDIT,
-                               editing ? LV_SYMBOL_OK : LV_SYMBOL_EDIT, APP_UI_BUTTON_SECONDARY);
-        app_ui_icon_set_color(lv_obj_get_child(state->keyboard_action, 0), APP_UI_COLOR_RAIN);
+                               editing ? LV_SYMBOL_OK : LV_SYMBOL_EDIT, APP_UI_BUTTON_PRIMARY);
     }
     lv_obj_set_style_border_width(state->textarea, editing ? 2 : 0, LV_PART_CURSOR);
     lv_obj_set_style_pad_bottom(state->page.content, editing ? APP_UI_GAP_TIGHT : 24, 0);
@@ -1074,12 +1073,13 @@ static void _notes_editor_mount(const app_manager_page_context_t *context)
     state->delete_confirmed = false;
     state->text_generation = 0U;
     state->job_generation = 0U;
-    app_ui_page_create(&state->page, "备忘录", true);
+    app_ui_page_create_task(&state->page, "备忘录", APP_UI_PAGE_FOCUS);
     if (state->page.root == NULL || state->page.content == NULL)
     {
         LOG_E("notes editor page allocation failed");
         return;
     }
+    app_ui_page_set_palette(&state->page, &notes_palette);
     lv_obj_set_scroll_dir(state->page.content, LV_DIR_NONE);
     lv_obj_set_scrollable(state->page.content, false);
     lv_obj_set_clickable(state->page.content, false);
@@ -1117,12 +1117,20 @@ static void _notes_editor_mount(const app_manager_page_context_t *context)
         state->mounted = true;
         return;
     }
+    lv_obj_set_style_bg_color(state->page.content, lv_color_hex(NOTES_COLOR_PAPER), 0);
+    lv_obj_set_style_bg_opa(state->page.content, LV_OPA_COVER, 0);
     lv_obj_set_click_focusable(state->textarea, false);
+    lv_obj_set_style_text_color(state->textarea, lv_color_hex(NOTES_COLOR_INK), 0);
+    lv_obj_set_style_text_color(state->textarea, lv_color_hex(NOTES_COLOR_SECONDARY),
+                                LV_PART_TEXTAREA_PLACEHOLDER);
+    lv_obj_set_style_border_side(state->textarea, LV_BORDER_SIDE_LEFT, LV_PART_CURSOR);
+    lv_obj_set_style_border_color(state->textarea, lv_color_hex(0xB54924), LV_PART_CURSOR);
+    lv_obj_set_style_bg_color(state->textarea, lv_color_hex(NOTES_COLOR_GOLD), LV_PART_SELECTED);
     lv_obj_set_style_bg_opa(state->textarea, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(state->textarea, 0, 0);
     lv_obj_set_style_pad_all(state->textarea, 4, 0);
     lv_obj_set_style_pad_left(state->textarea, 12, LV_PART_TEXTAREA_PLACEHOLDER);
-    lv_obj_set_style_text_line_space(state->textarea, 4, 0);
+    lv_obj_set_style_text_line_space(state->textarea, 8, 0);
     lv_obj_set_width(state->textarea, LV_PCT(100));
     lv_obj_set_height(state->textarea, 0);
     lv_obj_set_flex_grow(state->textarea, 1);
@@ -1132,6 +1140,8 @@ static void _notes_editor_mount(const app_manager_page_context_t *context)
                         LV_EVENT_ALL, state);
     state->keyboard_action = app_ui_page_set_action(&state->page, APP_IMAGE_UI_EDIT, LV_SYMBOL_EDIT,
         _notes_editor_keyboard_event, state);
+    app_ui_button_set_kind(state->keyboard_action, APP_UI_BUTTON_PRIMARY);
+    app_ui_icon_button_set_color(state->keyboard_action, NOTES_COLOR_BACKGROUND);
 
     state->save_timer = app_ui_timer_create_passive(
                             _notes_editor_save_timer_callback,

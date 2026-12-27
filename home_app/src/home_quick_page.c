@@ -78,7 +78,8 @@ static void _home_quick_build(home_quick_state_t *state)
     }
     app_ui_icon_button_set(state->edit, count == 0U ? APP_IMAGE_UI_PLUS : APP_IMAGE_UI_EDIT,
                            count == 0U ? LV_SYMBOL_PLUS : LV_SYMBOL_EDIT, APP_UI_BUTTON_SECONDARY);
-    app_ui_icon_set_color(lv_obj_get_child(state->edit, 0), APP_UI_COLOR_RAIN);
+    lv_obj_set_style_bg_color(state->edit, lv_color_hex(APP_UI_COLOR_SURFACE), 0);
+    app_ui_icon_button_set_color(state->edit, APP_UI_COLOR_RAIN);
     state->generation = home_shortcuts_generation();
 }
 

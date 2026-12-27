@@ -4,6 +4,8 @@
 
 #include <string.h>
 
+#define MUSIC_LOGIN_SETTLE_MS 33U
+#define MUSIC_LOGIN_POLL_MS 500U
 #define MUSIC_LOGIN_METHOD_ROW_HEIGHT 72
 #define MUSIC_LOGIN_METHOD_ROW_PAD 8
 #define MUSIC_LOGIN_METHOD_TEXT_MIN_HEIGHT \
@@ -21,6 +23,7 @@ typedef struct music_login_method_state
     event_bus_sub_handle_t subscription;
     uint32_t routed_ms;
     bool routed;
+    bool history_checked;
 } music_login_method_state_t;
 
 _Static_assert(sizeof(music_login_method_state_t) <=
@@ -28,15 +31,6 @@ _Static_assert(sizeof(music_login_method_state_t) <=
                "Music login method state exceeds the page arena");
 
 static void _method_update(music_login_method_state_t *state);
-
-static void _method_close_clicked(lv_event_t *event)
-{
-    (void)event;
-    if (!music_ui_session_cleanup_busy())
-    {
-        app_ui_request_back();
-    }
-}
 
 static void _method_channel_clicked(lv_event_t *event)
 {
@@ -62,34 +56,7 @@ static void _method_retry_clicked(lv_event_t *event)
     }
 }
 
-static lv_obj_t *_method_well(lv_obj_t *parent, const char *text)
-{
-    lv_obj_t *well = lv_obj_create(parent);
-    if (well == NULL)
-    {
-        return NULL;
-    }
-    lv_obj_remove_style_all(well);
-    lv_obj_set_size(well, MUSIC_UI_WELL_SIZE, MUSIC_UI_WELL_SIZE);
-    lv_obj_set_style_radius(well, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(well, lv_color_hex(APP_UI_COLOR_RAIN_TINT), 0);
-    lv_obj_set_style_bg_opa(well, LV_OPA_COVER, 0);
-    app_ui_make_passive(well, false);
-    lv_obj_t *label = lv_label_create(well);
-    if (label != NULL)
-    {
-        lv_obj_set_width(label, LV_PCT(100));
-        lv_obj_set_style_text_font(label, app_ui_font(APP_THEME_FONT_SMALL), 0);
-        lv_obj_set_style_text_color(label, lv_color_hex(APP_UI_COLOR_RAIN), 0);
-        lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
-        lv_label_set_text(label, text != NULL ? text : "");
-        app_ui_make_passive(label, false);
-        lv_obj_center(label);
-    }
-    return well;
-}
-
-static lv_obj_t *_method_channel_row(lv_obj_t *parent, const char *well_text,
+static lv_obj_t *_method_channel_row(lv_obj_t *parent,
                                      const char *title, const char *subtitle,
                                      music_login_type_t type)
 {
@@ -103,9 +70,9 @@ static lv_obj_t *_method_channel_row(lv_obj_t *parent, const char *well_text,
     lv_obj_set_height(row, LV_SIZE_CONTENT);
     lv_obj_set_style_min_height(row, MUSIC_LOGIN_METHOD_ROW_HEIGHT, 0);
     music_ui_flat_button_reset(row, APP_UI_RADIUS_CARD);
-    lv_obj_set_style_bg_color(row, lv_color_hex(APP_UI_COLOR_SURFACE), 0);
+    lv_obj_set_style_bg_color(row, lv_color_hex(MUSIC_COLOR_PANEL), 0);
     lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(row, lv_color_hex(APP_UI_COLOR_SURFACE_HI),
+    lv_obj_set_style_bg_color(row, lv_color_hex(MUSIC_COLOR_PRESSED),
                               LV_STATE_PRESSED);
     lv_obj_set_style_pad_all(row, MUSIC_LOGIN_METHOD_ROW_PAD, 0);
     lv_obj_set_style_pad_column(row, 12, 0);
@@ -113,7 +80,7 @@ static lv_obj_t *_method_channel_row(lv_obj_t *parent, const char *well_text,
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_user_data(row, (void *)(uintptr_t)type);
-    (void)_method_well(row, well_text);
+    lv_obj_set_style_pad_hor(row, APP_UI_CARD_PAD, 0);
     lv_obj_t *text = lv_obj_create(row);
     if (text == NULL)
     {
@@ -130,14 +97,14 @@ static lv_obj_t *_method_channel_row(lv_obj_t *parent, const char *well_text,
     lv_obj_set_style_pad_row(text, 2, 0);
     app_ui_make_passive(text, false);
     (void)music_ui_row_label(text, title, APP_THEME_FONT_BODY,
-                             APP_UI_COLOR_TEXT, LV_PCT(100));
+                             MUSIC_COLOR_INK, LV_PCT(100));
     (void)music_ui_row_label(text, subtitle, APP_THEME_FONT_SMALL,
-                             APP_UI_COLOR_MUTED, LV_PCT(100));
+                             MUSIC_COLOR_MUTED, LV_PCT(100));
     lv_obj_t *chevron = music_ui_image(row, APP_IMAGE_UI_CHEVRON_RIGHT,
                                        LV_SYMBOL_RIGHT, 20);
     if (chevron != NULL)
     {
-        app_ui_icon_set_color(chevron, APP_UI_COLOR_FAINT);
+        app_ui_icon_set_color(chevron, MUSIC_COLOR_MINT);
     }
     lv_obj_add_event_cb(row, _method_channel_clicked, LV_EVENT_CLICKED, NULL);
     return row;
@@ -205,6 +172,20 @@ static void _method_update(music_login_method_state_t *state)
         return;
     }
 
+    /* A direct entry can reach this page with a previous account's player
+     * still in the background. The page stack becomes queryable after resume. */
+    if (!state->history_checked &&
+            (status.state == MUSIC_SERVICE_STATE_LOGGED_OUT ||
+             music_ui_login_required(&status) || music_ui_storage_failure(&status)) &&
+            app_page_is_actived(APP_MANAGER_ID_MUSIC, MUSIC_PAGE_LOGIN_METHOD))
+    {
+        state->history_checked = true;
+        if (!music_ui_session_cleanup_busy())
+        {
+            (void)music_ui_reset_to_login();
+        }
+    }
+
     const bool service_error =
         status.state == MUSIC_SERVICE_STATE_ERROR;
     const bool waiting = !status.network_ready || !status.time_ready;
@@ -266,11 +247,13 @@ static void _method_update(music_login_method_state_t *state)
 
 static void _method_timer_cb(lv_timer_t *timer)
 {
-    music_login_method_state_t *state = lv_timer_get_user_data(timer);
-    if (state != NULL)
+    /* Check the committed stack before the first Back or sign-in tap. */
+    if (app_manager_is_transitioning())
     {
-        _method_update(state);
+        return;
     }
+    _method_update(lv_timer_get_user_data(timer));
+    lv_timer_set_period(timer, music_ui_session_cleanup_busy() ? MUSIC_LOGIN_SETTLE_MS : MUSIC_LOGIN_POLL_MS);
 }
 
 static void _method_event_cb(event_bus_msg_id_t msg_id, uint32_t sub_type,
@@ -293,77 +276,27 @@ static void _method_mount(const app_manager_page_context_t *context)
     music_login_method_state_t *state = context->state;
     memset(state, 0, sizeof(*state));
     state->subscription = EVENT_BUS_SUB_HANDLE_INVALID;
-    app_ui_page_create_home(&state->page);
-    lv_obj_set_style_pad_top(state->page.content, APP_UI_GAP_TIGHT, 0);
-    lv_obj_set_style_pad_bottom(state->page.content, 8, 0);
-    lv_obj_set_style_pad_hor(state->page.content, MUSIC_UI_PAGE_MARGIN, 0);
-    lv_obj_set_style_pad_row(state->page.content, 8, 0);
-    app_ui_make_passive(state->page.content, true);
-    lv_obj_set_scroll_dir(state->page.content, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(state->page.content, LV_SCROLLBAR_MODE_AUTO);
-
-    lv_obj_t *top = lv_obj_create(state->page.content);
-    lv_obj_remove_style_all(top);
-    lv_obj_set_width(top, LV_PCT(100));
-    lv_obj_set_height(top, MUSIC_UI_CONTROL_SIZE);
-    lv_obj_set_flex_flow(top, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(top, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    app_ui_make_passive(top, false);
-    (void)app_ui_icon_button_create(top, APP_IMAGE_UI_BACK, LV_SYMBOL_LEFT,
-                                    MUSIC_UI_CONTROL_SIZE, APP_UI_BUTTON_SECONDARY,
-                                    _method_close_clicked, state);
-
-    lv_obj_t *hero = lv_obj_create(state->page.content);
-    lv_obj_remove_style_all(hero);
-    lv_obj_set_width(hero, LV_PCT(100));
-    lv_obj_set_height(hero, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(hero, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(hero, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_row(hero, 8, 0);
-    app_ui_make_passive(hero, false);
-    lv_obj_t *icon = music_ui_image(hero, APP_IMAGE_MUSIC_ICON,
-                                    LV_SYMBOL_AUDIO, 64);
-    if (icon != NULL)
-    {
-        app_ui_icon_set_color(icon, APP_UI_COLOR_RAIN);
-    }
-    lv_obj_t *title = app_ui_add_section(hero, "QQ 音乐");
-    lv_obj_set_width(title, LV_PCT(100));
-    lv_obj_set_style_pad_top(title, 0, 0);
-    lv_obj_set_style_text_font(title, app_ui_font(APP_THEME_FONT_BIGL), 0);
-    lv_obj_set_style_text_color(title, lv_color_hex(APP_UI_COLOR_TEXT), 0);
-    lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, 0);
-    state->subtitle_label = app_ui_add_body_label(hero,
-        "登录后同步歌单与收藏");
-    lv_obj_set_width(state->subtitle_label, LV_PCT(100));
-    lv_obj_set_style_text_font(state->subtitle_label,
-                               app_ui_font(APP_THEME_FONT_SMALL), 0);
-    lv_obj_set_style_text_color(state->subtitle_label,
-                                lv_color_hex(APP_UI_COLOR_MUTED), 0);
-    lv_obj_set_style_text_align(state->subtitle_label,
-                                LV_TEXT_ALIGN_CENTER, 0);
-    state->retry_button = music_ui_retry_button(hero, _method_retry_clicked, state);
+    app_ui_page_create(&state->page, "QQ 音乐", true);
+    app_ui_page_set_palette(&state->page, &music_palette);
+    lv_obj_set_style_pad_ver(state->page.header, APP_UI_CARD_PAD, 0);
+    app_ui_page_set_subtitle(&state->page, "登录后同步歌单与收藏");
+    state->subtitle_label = state->page.subtitle;
+    state->status_label = app_ui_add_body_label(state->page.content, "");
+    lv_obj_set_style_text_font(state->status_label, app_ui_font(APP_THEME_FONT_SMALL), 0);
+    lv_obj_set_hidden(state->status_label, true);
+    state->retry_button = music_ui_retry_button(state->page.header, _method_retry_clicked, state);
     if (state->retry_button != NULL)
     {
         lv_obj_set_hidden(state->retry_button, true);
     }
-
-    state->qq_row = _method_channel_row(state->page.content, "QQ",
+    state->qq_row = _method_channel_row(state->page.content,
                                         "QQ 扫码登录",
                                         "使用手机 QQ 扫一扫",
                                         MUSIC_LOGIN_TYPE_QQ);
-    state->wechat_row = _method_channel_row(state->page.content, "微信",
+    state->wechat_row = _method_channel_row(state->page.content,
                                             "微信扫码登录",
                                             "使用微信扫一扫",
                                             MUSIC_LOGIN_TYPE_WECHAT);
-    state->status_label = app_ui_add_body_label(state->page.content, "");
-    lv_obj_set_width(state->status_label, LV_PCT(100));
-    lv_obj_set_style_text_font(state->status_label,
-                               app_ui_font(APP_THEME_FONT_SMALL), 0);
-    lv_obj_set_style_text_align(state->status_label, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_hidden(state->status_label, true);
 }
 
 static void _method_resume(const app_manager_page_context_t *context)
@@ -373,7 +306,8 @@ static void _method_resume(const app_manager_page_context_t *context)
     (void)event_bus_subscribe(MUSIC_SERVICE_MSG, EVENT_BUS_SUB_TYPE_ANY,
                               _method_event_cb, state,
                               EVENT_BUS_DISPATCH_UI, &state->subscription);
-    state->timer = lv_timer_create(_method_timer_cb, 500U, state);
+    state->timer = lv_timer_create(_method_timer_cb, MUSIC_LOGIN_SETTLE_MS, state);
+    state->history_checked = false;
     _method_update(state);
 }
 

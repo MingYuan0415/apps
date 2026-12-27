@@ -32,6 +32,17 @@
     #define CAMERA_THUMB_SIZE 48
 #endif
 
+static const app_ui_palette_t s_camera_palette =
+{
+    .background = 0x000000,
+    .surface = 0x121820,
+    .sheet = 0x202630,
+    .pressed = 0x373F49,
+    .ink = 0xFFFFFF,
+    .muted = 0xC5CCD4,
+    .accent = 0xFFD60A,
+};
+
 typedef enum camera_notice
 {
     CAMERA_NOTICE_NONE = 0,
@@ -518,12 +529,6 @@ static void _camera_retry_cb(lv_event_t *event)
     (void)_camera_restart(state);
 }
 
-static void _camera_back_cb(lv_event_t *event)
-{
-    (void)event;
-    app_ui_request_back();
-}
-
 #if defined(MT_PRODUCT_HAS_ALBUM_APP)
 static void _camera_album_cb(lv_event_t *event)
 {
@@ -601,13 +606,23 @@ static void _camera_shutter_cb(lv_event_t *event)
     _camera_sync_ui(state);
 }
 
+static void _camera_overlay(lv_obj_t *object)
+{
+    lv_obj_set_style_bg_color(object, lv_color_hex(s_camera_palette.surface), 0);
+    lv_obj_set_style_bg_opa(object, LV_OPA_80, 0);
+    lv_obj_set_style_text_color(object, lv_color_hex(s_camera_palette.ink), 0);
+    lv_obj_set_style_radius(object, 12, 0);
+}
+
 static void _camera_mount_controls(camera_page_state_t *state)
 {
 #if defined(MT_PRODUCT_HAS_ALBUM_APP)
     lv_obj_t *album = app_ui_button_row_create(state->root, APP_UI_CHIP_HEIGHT);
     lv_obj_set_width(album, 84);
-    lv_obj_align(album, LV_ALIGN_TOP_RIGHT, -16, 12);
-    app_ui_button_create(album, "相册", _camera_album_cb, NULL);
+    lv_obj_align(album, LV_ALIGN_BOTTOM_RIGHT, -16, -32);
+    lv_obj_t *open = app_ui_button_create(album, "相册", _camera_album_cb, NULL);
+    _camera_overlay(open);
+    lv_obj_set_style_radius(open, 12, LV_STATE_PRESSED);
 
     lv_obj_t *recent = lv_button_create(state->root);
     state->recent = recent;
@@ -617,13 +632,13 @@ static void _camera_mount_controls(camera_page_state_t *state)
     lv_obj_align(recent, LV_ALIGN_BOTTOM_LEFT, 24, -32);
     lv_obj_set_style_radius(recent, APP_UI_RADIUS_CONTROL, 0);
     lv_obj_set_style_clip_corner(recent, true, 0);
-    lv_obj_set_style_bg_color(recent, lv_color_hex(APP_THEME_COLOR_SHEET), 0);
+    lv_obj_set_style_bg_color(recent, lv_color_hex(s_camera_palette.sheet), 0);
     lv_obj_set_style_bg_opa(recent, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(recent, 2, 0);
-    lv_obj_set_style_border_color(recent, lv_color_hex(APP_THEME_COLOR_INK), 0);
-    lv_obj_set_style_bg_color(recent, lv_color_hex(APP_THEME_COLOR_AMBER),
+    lv_obj_set_style_border_color(recent, lv_color_hex(s_camera_palette.ink), 0);
+    lv_obj_set_style_bg_color(recent, lv_color_hex(s_camera_palette.accent),
                               LV_STATE_PRESSED);
-    lv_obj_set_style_border_color(recent, lv_color_hex(APP_THEME_COLOR_AMBER),
+    lv_obj_set_style_border_color(recent, lv_color_hex(s_camera_palette.accent),
                                   LV_STATE_PRESSED);
     lv_obj_set_style_opa(recent, LV_OPA_40, LV_STATE_PRESSED);
     lv_obj_add_event_cb(recent, _camera_recent_cb, LV_EVENT_CLICKED, state);
@@ -647,12 +662,12 @@ static void _camera_mount_controls(camera_page_state_t *state)
     lv_obj_set_size(shutter, CAMERA_SHUTTER_SIZE, CAMERA_SHUTTER_SIZE);
     lv_obj_align(shutter, LV_ALIGN_BOTTOM_MID, 0, -22);
     lv_obj_set_style_radius(shutter, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(shutter, lv_color_hex(APP_THEME_COLOR_SHEET), 0);
-    lv_obj_set_style_bg_color(shutter, lv_color_hex(APP_THEME_COLOR_AMBER), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_color(shutter, lv_color_hex(s_camera_palette.surface), 0);
+    lv_obj_set_style_bg_color(shutter, lv_color_hex(s_camera_palette.accent), LV_STATE_PRESSED);
     lv_obj_set_style_bg_opa(shutter, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(shutter, 4, 0);
-    lv_obj_set_style_border_color(shutter, lv_color_hex(APP_THEME_COLOR_INK), 0);
-    lv_obj_set_style_border_color(shutter, lv_color_hex(APP_THEME_COLOR_AMBER), LV_STATE_PRESSED);
+    lv_obj_set_style_border_width(shutter, 3, 0);
+    lv_obj_set_style_border_color(shutter, lv_color_hex(s_camera_palette.ink), 0);
+    lv_obj_set_style_border_color(shutter, lv_color_hex(s_camera_palette.accent), LV_STATE_PRESSED);
     lv_obj_set_style_border_width(shutter, 7, LV_STATE_PRESSED);
     lv_obj_set_style_opa(shutter, LV_OPA_40, LV_STATE_DISABLED);
     lv_obj_add_event_cb(shutter, _camera_shutter_cb, LV_EVENT_CLICKED, state);
@@ -660,7 +675,7 @@ static void _camera_mount_controls(camera_page_state_t *state)
     lv_obj_remove_style_all(disc);
     lv_obj_set_size(disc, 56, 56);
     lv_obj_set_style_radius(disc, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(disc, lv_color_hex(APP_THEME_COLOR_INK), 0);
+    lv_obj_set_style_bg_color(disc, lv_color_hex(s_camera_palette.ink), 0);
     lv_obj_set_style_bg_opa(disc, LV_OPA_COVER, 0);
     app_ui_make_passive(disc, false);
     lv_obj_center(disc);
@@ -668,10 +683,7 @@ static void _camera_mount_controls(camera_page_state_t *state)
     lv_obj_t *label = lv_label_create(state->root);
     state->notice_label = label;
     lv_obj_set_style_text_font(label, app_ui_font(APP_THEME_FONT_SMALL), 0);
-    lv_obj_set_style_text_color(label, lv_color_hex(APP_THEME_COLOR_INK), 0);
-    lv_obj_set_style_bg_color(label, lv_color_hex(APP_THEME_COLOR_SHEET), 0);
-    lv_obj_set_style_bg_opa(label, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(label, LV_RADIUS_CIRCLE, 0);
+    _camera_overlay(label);
     lv_obj_set_style_pad_hor(label, 14, 0);
     lv_obj_set_style_pad_ver(label, 6, 0);
     lv_obj_align(label, LV_ALIGN_BOTTOM_MID, 0, -104);
@@ -694,15 +706,8 @@ static void _camera_mount(const app_manager_page_context_t *context)
     state->thumb_bound = false;
 #endif
 
-    state->root = lv_obj_create(context->screen);
-    lv_obj_remove_style_all(state->root);
-    lv_obj_set_pos(state->root, 0, 0);
-    lv_obj_set_size(state->root, CAMERA_PREVIEW_WIDTH, CAMERA_PREVIEW_HEIGHT);
-    lv_obj_set_style_pad_all(state->root, 0, 0);
-    lv_obj_set_style_bg_color(state->root, lv_color_hex(APP_THEME_COLOR_VOID), 0);
-    lv_obj_set_style_bg_opa(state->root, LV_OPA_COVER, 0);
-    app_ui_make_passive(state->root, false);
-
+    state->root = app_ui_root_create(context->screen, s_camera_palette.background);
+    app_ui_palette_bind(state->root, &s_camera_palette);
     state->preview_image = lv_image_create(state->root);
     lv_obj_set_pos(state->preview_image, 0, 0);
     lv_obj_set_size(state->preview_image, CAMERA_PREVIEW_WIDTH,
@@ -716,14 +721,14 @@ static void _camera_mount(const app_manager_page_context_t *context)
     lv_obj_set_style_text_font(state->status_label,
                                app_ui_font(APP_THEME_FONT_BODY), 0);
     lv_obj_set_style_text_color(state->status_label,
-                                lv_color_hex(APP_THEME_COLOR_INK), 0);
+                                lv_color_hex(s_camera_palette.ink), 0);
     lv_obj_align(state->status_label, LV_ALIGN_CENTER, 0, 0);
 
     state->hint_label = lv_label_create(state->root);
     lv_obj_set_style_text_font(state->hint_label,
                                app_ui_font(APP_THEME_FONT_SMALL), 0);
     lv_obj_set_style_text_color(state->hint_label,
-                                lv_color_hex(APP_UI_COLOR_MUTED), 0);
+                                lv_color_hex(s_camera_palette.muted), 0);
     lv_label_set_text(state->hint_label, CAMERA_MISSING_HINT);
     lv_obj_align(state->hint_label, LV_ALIGN_CENTER, 0, 32);
     lv_obj_set_hidden(state->hint_label, true);
@@ -739,11 +744,10 @@ static void _camera_mount(const app_manager_page_context_t *context)
     }
     lv_obj_set_hidden(state->retry_row, true);
 
-    lv_obj_t *back = app_ui_icon_button_create(state->root, APP_IMAGE_UI_BACK,
-        LV_SYMBOL_LEFT, APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY,
-        _camera_back_cb, NULL);
+    lv_obj_t *back = app_ui_back_create(state->root, s_camera_palette.ink);
     if (back != NULL)
     {
+        _camera_overlay(back);
         lv_obj_set_pos(back, 16, 12);
     }
 

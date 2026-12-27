@@ -123,8 +123,8 @@ static lv_obj_t *_queue_equalizer(lv_obj_t *parent, bool active)
         lv_obj_set_size(bar, 4, heights[index]);
         lv_obj_set_style_radius(bar, LV_RADIUS_CIRCLE, 0);
         lv_obj_set_style_bg_color(bar, lv_color_hex(active ?
-                APP_UI_COLOR_RAIN :
-                APP_UI_COLOR_FAINT), 0);
+                MUSIC_COLOR_MINT :
+                MUSIC_COLOR_FAINT), 0);
         lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
         app_ui_make_passive(bar, false);
     }
@@ -279,8 +279,7 @@ static void _queue_update_summary(music_queue_state_t *state)
             player.queue_count == state->total &&
             player.queue_index < player.queue_count)
     {
-        (void)snprintf(summary, sizeof(summary), "共 %u 首 · 第 %u / %u 首",
-                       (unsigned)state->total,
+        (void)snprintf(summary, sizeof(summary), "第 %u / %u 首",
                        (unsigned)(player.queue_index + 1U),
                        (unsigned)player.queue_count);
     }
@@ -380,9 +379,9 @@ static void _queue_build_page(music_queue_state_t *state)
             lv_obj_set_style_outline_width(row, 0, 0);
             lv_obj_set_style_outline_opa(row, LV_OPA_TRANSP, 0);
             lv_obj_set_style_bg_color(row, lv_color_hex(
-                                          playing ? APP_UI_COLOR_RAIN_TINT :
-                                          current ? APP_UI_COLOR_SURFACE_HI :
-                                          APP_UI_COLOR_SURFACE), 0);
+                                          playing ? MUSIC_COLOR_TINT :
+                                          current ? MUSIC_COLOR_PRESSED :
+                                          MUSIC_COLOR_PANEL), 0);
             lv_obj_set_style_bg_opa(row, current ? LV_OPA_COVER :
                                     LV_OPA_TRANSP, 0);
             lv_obj_set_style_pad_all(row, 8, 0);
@@ -403,7 +402,7 @@ static void _queue_build_page(music_queue_state_t *state)
             lv_obj_set_height(main, LV_SIZE_CONTENT);
             lv_obj_set_style_min_height(main, MUSIC_QUEUE_MAIN_HEIGHT, 0);
             music_ui_flat_button_reset(main, APP_UI_RADIUS_CONTROL);
-            lv_obj_set_style_bg_color(main, lv_color_hex(APP_UI_COLOR_SURFACE),
+            lv_obj_set_style_bg_color(main, lv_color_hex(MUSIC_COLOR_PANEL),
                                       LV_STATE_PRESSED);
             lv_obj_set_style_bg_opa(main, LV_OPA_COVER, LV_STATE_PRESSED);
             lv_obj_set_style_pad_column(main, 12, 0);
@@ -424,7 +423,7 @@ static void _queue_build_page(music_queue_state_t *state)
                                (unsigned)(global_index + 1U));
                 lv_obj_t *number = _queue_label(main, ordinal,
                                                 APP_THEME_FONT_SMALL,
-                                                APP_UI_COLOR_FAINT);
+                                                MUSIC_COLOR_FAINT);
                 lv_obj_set_width(number, 30);
                 lv_obj_set_style_text_align(number, LV_TEXT_ALIGN_CENTER, 0);
             }
@@ -440,15 +439,15 @@ static void _queue_build_page(music_queue_state_t *state)
             lv_obj_set_style_pad_row(text, 1, 0);
             app_ui_make_passive(text, false);
             _queue_label(text, song->title, APP_THEME_FONT_BODY,
-                         current ? APP_UI_COLOR_RAIN : APP_UI_COLOR_TEXT);
+                         current ? MUSIC_COLOR_MINT : MUSIC_COLOR_INK);
             _queue_label(text, song->artist[0] == '\0' ? "未知歌手" :
                          song->artist, APP_THEME_FONT_SMALL,
-                         APP_UI_COLOR_MUTED);
+                         MUSIC_COLOR_MUTED);
 
             lv_obj_t *remove = music_ui_plain_icon_button(
                                    row, APP_IMAGE_UI_TRASH, LV_SYMBOL_TRASH,
                                    MUSIC_UI_CONTROL_SIZE, 28,
-                                   APP_UI_COLOR_FAINT, _queue_delete_clicked,
+                                   MUSIC_COLOR_FAINT, _queue_delete_clicked,
                                    state);
             if (remove != NULL)
             {
@@ -688,19 +687,15 @@ static void _queue_mount(const app_manager_page_context_t *context)
     state->request_page = UINT16_MAX;
     state->dirty = true;
     app_ui_page_create(&state->page, "播放列表", true);
+    app_ui_page_set_palette(&state->page, &music_palette);
     music_ui_pager_create(&state->pager, state->page.root,
                           _queue_prev_clicked, _queue_next_clicked, state);
     lv_obj_set_flex_align(state->page.content, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_top(state->page.content, 12, 0);
     lv_obj_set_style_pad_row(state->page.content, 8, 0);
-    state->summary_label = app_ui_add_body_label(state->page.content,
-        "队列为空");
-    lv_obj_set_width(state->summary_label, LV_PCT(100));
-    lv_obj_set_style_text_font(state->summary_label,
-                               app_ui_font(APP_THEME_FONT_SMALL), 0);
-    lv_obj_set_style_text_color(state->summary_label,
-                                lv_color_hex(APP_UI_COLOR_FAINT), 0);
+    app_ui_page_set_subtitle(&state->page, "共 0 首");
+    state->summary_label = state->page.subtitle;
     state->status_label = app_ui_add_body_label(state->page.content, "");
     lv_obj_set_width(state->status_label, LV_PCT(100));
     lv_obj_set_style_text_font(state->status_label,

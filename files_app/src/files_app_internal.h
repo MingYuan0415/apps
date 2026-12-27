@@ -19,8 +19,28 @@
 #define FILES_PAGE_DETAIL "detail"
 #define FILES_PATH_BYTES FILE_SERVICE_PATH_BYTES
 
+#define FILES_COLOR_BACKGROUND 0x060F19
+#define FILES_COLOR_SURFACE    0x101D2A
+#define FILES_COLOR_PRESSED    0x203753
+#define FILES_COLOR_TEXT       0xF2F7FC
+#define FILES_COLOR_PATH       0x91DAFF
+
+/** @brief Apply the shared surface and pressed fill to a Files control. */
+static inline void files_ui_button_style(lv_obj_t *button)
+{
+    if (button == NULL)
+    {
+        return;
+    }
+    lv_obj_set_style_bg_color(button, lv_color_hex(FILES_COLOR_SURFACE), 0);
+    lv_obj_set_style_bg_color(button, lv_color_hex(FILES_COLOR_PRESSED),
+                              LV_STATE_PRESSED);
+}
+
 /** @brief Allocate page payload outside the arena and UI task stack. */
 void *files_payload_alloc(size_t size);
+extern const app_ui_palette_t files_palette;
+
 extern const app_manager_page_definition_t files_browse_page_definition;
 extern const app_manager_page_definition_t files_detail_page_definition;
 

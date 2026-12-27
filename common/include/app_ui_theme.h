@@ -2,11 +2,10 @@
 #define __APP_UI_THEME_H__
 
 /**
- * @brief Shared dark visual language for all pages.
+ * @brief Defaults for the standard navigation, lists and controls.
  *
- * Raw values live solely in app_theme_colors.h (Warm Dark palette);
- * these semantic aliases are the names page and widget code use. Never add a
- * colour literal in page or widget code.
+ * System roles follow app_theme_colors.h. App-owned views and artwork
+ * choose their own colors, shapes and spacing for the content they present.
  */
 
 #include "app_theme_colors.h"

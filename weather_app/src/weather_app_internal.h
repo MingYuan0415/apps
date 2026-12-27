@@ -32,6 +32,9 @@ typedef struct weather_sky
     bool overview;
 } weather_sky_t;
 
+/** @brief Tint a navigation control for contrast against the sky. */
+void weather_ui_sky_button(lv_obj_t *button);
+
 /**
  * @brief Style the existing page and place its sky behind the header and content.
  * @param sky receives the page-owned sky.
@@ -118,7 +121,7 @@ lv_obj_t *weather_ui_small_icon(lv_obj_t *parent, uint16_t code);
 void weather_ui_format_time(const weather_service_time_t *source,
                             const char *format, char *output,
                             size_t output_size);
-void weather_ui_format_dataset_time(
+void weather_ui_format_source(
     const weather_service_dataset_meta_t *meta, char *output,
     size_t output_size);
 const char *weather_ui_state_short_text(weather_service_state_t state);

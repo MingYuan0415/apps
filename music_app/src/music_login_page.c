@@ -16,13 +16,10 @@ typedef struct music_login_state
     lv_obj_t *qr_placeholder;
     lv_obj_t *login_title;
     lv_obj_t *success_view;
-    lv_obj_t *success_icon;
     lv_obj_t *success_title;
     lv_obj_t *success_subtitle;
     lv_obj_t *qr_overlay;
     lv_obj_t *retry_button;
-    lv_obj_t *bottom_area;
-    lv_obj_t *bottom_scrim;
     lv_obj_t *status_label;
     music_image_t *qr_image;
     lv_image_dsc_t qr_descriptor;
@@ -89,10 +86,6 @@ static void _login_set_overlay(music_login_state_t *state, bool visible)
     {
         lv_obj_set_hidden(state->qr_overlay, !visible);
     }
-    if (state->bottom_scrim != NULL)
-    {
-        lv_obj_set_hidden(state->bottom_scrim, !visible);
-    }
     state->expired = visible;
 }
 
@@ -101,14 +94,6 @@ static void _login_set_status(music_login_state_t *state, const char *text,
 {
     app_ui_set_status_text(state->status_label, text, status_color);
     lv_obj_set_hidden(state->status_label, text == NULL || text[0] == '\0');
-}
-
-static void _login_set_bottom_visible(music_login_state_t *state, bool visible)
-{
-    if (state->bottom_area != NULL)
-    {
-        lv_obj_set_hidden(state->bottom_area, !visible);
-    }
 }
 
 static void _login_set_retry(music_login_state_t *state, bool visible)
@@ -193,7 +178,6 @@ static void _login_show_success(music_login_state_t *state,
     lv_obj_set_hidden(state->qr_frame, true);
     lv_obj_set_hidden(state->login_title, true);
     lv_obj_set_hidden(state->status_label, true);
-    _login_set_bottom_visible(state, false);
     app_ui_label_set_text_if(state->success_title,
                              just_logged_in ? "登录成功" : "已登录");
     app_ui_label_set_text_if(state->success_subtitle,
@@ -209,15 +193,16 @@ static void _login_update(music_login_state_t *state)
     if (music_service_get_status(&status) != ESP_OK)
     {
         _login_set_status(state, "音乐服务暂不可用", APP_UI_STATUS_WARNING);
-        _login_set_bottom_visible(state, false);
         _login_set_retry(state, true);
         _login_release_qr(state);
         _login_set_overlay(state, false);
         return;
     }
-    if (!state->auto_started && _login_shows_qr(status.state))
+    if (!state->auto_started && (_login_shows_qr(status.state) ||
+                                 status.state == MUSIC_SERVICE_STATE_QR_EXPIRED))
     {
         state->login_type = status.login_type;
+        app_ui_label_set_text_if(state->login_title, _login_channel_title(state->login_type));
         state->auto_started = true;
     }
     const bool ready = status.state == MUSIC_SERVICE_STATE_READY &&
@@ -243,7 +228,6 @@ static void _login_update(music_login_state_t *state)
     }
 
     _login_set_success_visible(state, false);
-    _login_set_bottom_visible(state, false);
     const bool shows_qr = _login_shows_qr(status.state);
     if (status.state == MUSIC_SERVICE_STATE_QR_EXPIRED)
     {
@@ -313,7 +297,6 @@ static void _login_update(music_login_state_t *state)
         lv_obj_set_hidden(state->login_title, false);
         app_ui_label_set_text_if(state->login_title,
                                  _login_channel_title(state->login_type));
-        _login_set_bottom_visible(state, false);
         _login_set_overlay(state, false);
         _login_release_qr(state);
         _login_set_retry(state,
@@ -426,7 +409,6 @@ static void _login_start(music_login_state_t *state,
     lv_obj_set_hidden(state->qr_frame, false);
     lv_obj_set_hidden(state->login_title, false);
     _login_set_success_visible(state, false);
-    _login_set_bottom_visible(state, false);
     _login_set_retry(state, false);
     _login_set_status(state, "正在获取二维码…", APP_UI_STATUS_NEUTRAL);
     const esp_err_t result = music_service_login_begin(type);
@@ -464,12 +446,6 @@ static void _login_refresh_clicked(lv_event_t *event)
     }
     state->request_pending = false;
     _login_start(state, state->login_type);
-}
-
-static void _login_close_clicked(lv_event_t *event)
-{
-    (void)event;
-    app_ui_request_back();
 }
 
 static void _login_copy_arguments(music_login_state_t *state,
@@ -519,6 +495,7 @@ static void _login_mount(const app_manager_page_context_t *context)
     state->login_type = MUSIC_LOGIN_TYPE_QQ;
     _login_copy_arguments(state, context->arguments);
     app_ui_page_create_home(&state->page);
+    app_ui_page_set_palette(&state->page, &music_palette);
     lv_obj_set_style_pad_top(state->page.content, APP_UI_GAP_TIGHT, 0);
     lv_obj_set_style_pad_bottom(state->page.content, 8, 0);
     lv_obj_set_style_pad_left(state->page.content, APP_UI_PAGE_MARGIN, 0);
@@ -526,46 +503,9 @@ static void _login_mount(const app_manager_page_context_t *context)
     lv_obj_set_style_pad_row(state->page.content, 8, 0);
     lv_obj_set_scroll_dir(state->page.content, LV_DIR_NONE);
 
-    lv_obj_t *top = lv_obj_create(state->page.content);
-    lv_obj_remove_style_all(top);
-    lv_obj_set_width(top, LV_PCT(100));
-    lv_obj_set_height(top, MUSIC_UI_CONTROL_SIZE);
-    lv_obj_set_flex_flow(top, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(top, APP_UI_GAP, 0);
-    lv_obj_set_flex_align(top, LV_FLEX_ALIGN_START,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    app_ui_make_passive(top, false);
-    (void)app_ui_icon_button_create(top, APP_IMAGE_UI_BACK, LV_SYMBOL_LEFT,
-                                    MUSIC_UI_CONTROL_SIZE, APP_UI_BUTTON_SECONDARY,
-                                    _login_close_clicked, state);
-    lv_obj_t *brand = lv_obj_create(top);
-    if (brand != NULL)
-    {
-        lv_obj_remove_style_all(brand);
-        lv_obj_set_width(brand, LV_SIZE_CONTENT);
-        lv_obj_set_height(brand, LV_PCT(100));
-        lv_obj_set_flex_flow(brand, LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(brand, LV_FLEX_ALIGN_START,
-                              LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_style_pad_column(brand, 8, 0);
-        app_ui_make_passive(brand, false);
-        lv_obj_t *brand_icon = music_ui_image(brand, APP_IMAGE_MUSIC_ICON,
-                                              LV_SYMBOL_AUDIO, 28);
-        if (brand_icon != NULL)
-        {
-            app_ui_icon_set_color(brand_icon, APP_UI_COLOR_RAIN);
-        }
-        lv_obj_t *brand_title = lv_label_create(brand);
-        if (brand_title != NULL)
-        {
-            lv_obj_set_style_text_font(brand_title,
-                                       app_ui_font(APP_THEME_FONT_HEAD), 0);
-            lv_obj_set_style_text_color(brand_title,
-                                        lv_color_hex(APP_UI_COLOR_RAIN), 0);
-            lv_label_set_text(brand_title, "QQ 音乐");
-            app_ui_make_passive(brand_title, false);
-        }
-    }
+    lv_obj_t *back = app_ui_back_create(state->page.content, MUSIC_COLOR_INK);
+    lv_obj_set_ignore_layout(back, true);
+    lv_obj_align(back, LV_ALIGN_TOP_LEFT, 0, 0);
 
     lv_obj_t *center = lv_obj_create(state->page.content);
     lv_obj_remove_style_all(center);
@@ -583,8 +523,7 @@ static void _login_mount(const app_manager_page_context_t *context)
     lv_obj_set_size(state->qr_frame, MUSIC_LOGIN_QR_SIZE,
                     MUSIC_LOGIN_QR_SIZE);
     lv_obj_set_style_radius(state->qr_frame, APP_UI_RADIUS_CARD, 0);
-    lv_obj_set_style_bg_color(state->qr_frame,
-                              lv_color_hex(APP_UI_COLOR_TEXT), 0);
+    lv_obj_set_style_bg_color(state->qr_frame, lv_color_hex(0xFFFFFF), 0);
     lv_obj_set_style_bg_opa(state->qr_frame, LV_OPA_COVER, 0);
     lv_obj_set_style_clip_corner(state->qr_frame, true, 0);
     lv_obj_set_flex_flow(state->qr_frame, LV_FLEX_FLOW_ROW);
@@ -596,7 +535,6 @@ static void _login_mount(const app_manager_page_context_t *context)
                                            LV_SYMBOL_AUDIO, 64);
     if (state->qr_placeholder != NULL)
     {
-        app_ui_icon_set_color(state->qr_placeholder, APP_UI_COLOR_BACKGROUND);
         lv_obj_center(state->qr_placeholder);
     }
     state->qr_object = lv_image_create(state->qr_frame);
@@ -612,7 +550,7 @@ static void _login_mount(const app_manager_page_context_t *context)
     lv_obj_align(state->qr_overlay, LV_ALIGN_CENTER, 0, 0);
     music_ui_flat_button_reset(state->qr_overlay, APP_UI_RADIUS_CARD);
     lv_obj_set_style_bg_color(state->qr_overlay,
-                              lv_color_hex(APP_UI_COLOR_BACKGROUND), 0);
+                              lv_color_hex(MUSIC_COLOR_BACKGROUND), 0);
     lv_obj_set_style_bg_opa(state->qr_overlay, LV_OPA_60, 0);
     lv_obj_set_flex_flow(state->qr_overlay, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(state->qr_overlay, LV_FLEX_ALIGN_CENTER,
@@ -626,24 +564,24 @@ static void _login_mount(const app_manager_page_context_t *context)
                                        LV_SYMBOL_REFRESH, 40);
     if (refresh != NULL)
     {
-        app_ui_icon_set_color(refresh, APP_UI_COLOR_RAIN);
+        app_ui_icon_set_color(refresh, MUSIC_COLOR_MINT);
     }
     (void)_login_label(state->qr_overlay, "点击刷新",
-                       APP_THEME_FONT_BODY, APP_UI_COLOR_TEXT,
+                       APP_THEME_FONT_BODY, MUSIC_COLOR_INK,
                        LV_TEXT_ALIGN_CENTER, false);
     lv_obj_set_hidden(state->qr_overlay, true);
 
     state->login_title = _login_label(center, _login_channel_title(
                                           state->login_type),
                                       APP_THEME_FONT_HEAD,
-                                      APP_UI_COLOR_TEXT,
+                                      MUSIC_COLOR_INK,
                                       LV_TEXT_ALIGN_CENTER, false);
     lv_obj_set_height(state->login_title,
                       lv_font_get_line_height(app_ui_font(
                                   APP_THEME_FONT_HEAD)));
     state->status_label = _login_label(center, "正在获取二维码…",
                                        APP_THEME_FONT_SMALL,
-                                       APP_UI_COLOR_MUTED,
+                                       MUSIC_COLOR_MUTED,
                                        LV_TEXT_ALIGN_CENTER, false);
     state->retry_button = music_ui_retry_button(center, _login_refresh_clicked, state);
     if (state->retry_button != NULL)
@@ -660,27 +598,15 @@ static void _login_mount(const app_manager_page_context_t *context)
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(state->success_view, 14, 0);
     app_ui_make_passive(state->success_view, false);
-    lv_obj_t *logo = lv_obj_create(state->success_view);
-    lv_obj_remove_style_all(logo);
-    lv_obj_set_size(logo, 112, 112);
-    lv_obj_set_style_radius(logo, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(logo, lv_color_hex(APP_UI_COLOR_TEXT), 0);
-    lv_obj_set_style_bg_opa(logo, LV_OPA_COVER, 0);
-    app_ui_make_passive(logo, false);
-    state->success_icon = music_ui_image(logo, APP_IMAGE_MUSIC_ICON,
-                                         LV_SYMBOL_AUDIO, 64);
-    if (state->success_icon != NULL)
-    {
-        app_ui_icon_set_color(state->success_icon, APP_UI_COLOR_RAIN);
-        lv_obj_center(state->success_icon);
-    }
+    lv_obj_t *check = music_ui_image(state->success_view, APP_IMAGE_UI_CHECK, LV_SYMBOL_OK, 60);
+    app_ui_icon_set_color(check, MUSIC_COLOR_MINT);
     state->success_title = _login_label(state->success_view, "登录成功",
                                         APP_THEME_FONT_BIGL,
-                                        APP_UI_COLOR_TEXT,
+                                        MUSIC_COLOR_INK,
                                         LV_TEXT_ALIGN_CENTER, false);
     state->success_subtitle = music_ui_scroll_label(
                                   state->success_view, "开启你的音乐之旅吧",
-                                  APP_THEME_FONT_BODY, APP_UI_COLOR_MUTED,
+                                  APP_THEME_FONT_BODY, MUSIC_COLOR_MUTED,
                                   LV_PCT(100));
     lv_obj_set_style_text_align(state->success_subtitle,
                                 LV_TEXT_ALIGN_CENTER, 0);

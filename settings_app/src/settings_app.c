@@ -25,37 +25,33 @@ static void _settings_level_open(lv_event_t *event)
 }
 
 lv_obj_t *settings_ui_add_level_entry(lv_obj_t *parent, app_manager_level_t level,
-                                      lv_obj_t **value_out)
+                                      lv_obj_t **value_out, lv_obj_t **meter_out)
 {
     const bool sound = level == APP_MANAGER_LEVEL_VOLUME;
-    lv_obj_t *box = lv_button_create(parent);
-    lv_obj_remove_style_all(box);
-    app_ui_click_only(box);
-    lv_obj_set_size(box, LV_PCT(100), 144);
+    lv_obj_t *box = app_ui_button_target_create(parent, LV_PCT(100), 108,
+        _settings_level_open, (void *)(uintptr_t)level);
     lv_obj_set_style_bg_color(box, lv_color_hex(APP_UI_COLOR_SURFACE), 0);
-    lv_obj_set_style_bg_color(box, lv_color_hex(APP_UI_COLOR_SURFACE_HI), LV_STATE_PRESSED);
     lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(box, APP_UI_RADIUS_SHEET, 0);
+    lv_obj_set_style_radius(box, APP_UI_RADIUS_CARD, 0);
     lv_obj_set_style_pad_all(box, APP_UI_CARD_PAD, 0);
-    lv_obj_set_scrollable(box, false);
-    lv_obj_add_event_cb(box, _settings_level_open, LV_EVENT_CLICKED, (void *)(uintptr_t)level);
-    lv_obj_t *icon = app_ui_image(box, sound ? APP_IMAGE_UI_VOLUME : APP_IMAGE_UI_BRIGHTNESS,
-                                  sound ? LV_SYMBOL_VOLUME_MAX : LV_SYMBOL_IMAGE, 26);
-    app_ui_icon_set_color(icon, sound ? APP_UI_COLOR_RAIN : APP_UI_COLOR_SUN);
-    lv_obj_align(icon, LV_ALIGN_TOP_LEFT, 0, 2);
-    lv_obj_t *name = lv_label_create(box);
+    lv_obj_t *row = app_ui_button_row_create(box, APP_UI_CHIP_HEIGHT);
+    lv_obj_set_style_pad_column(row, APP_UI_GAP_TIGHT, 0);
+    lv_obj_t *icon = app_ui_image(row, sound ? APP_IMAGE_UI_VOLUME : APP_IMAGE_UI_BRIGHTNESS,
+                                  sound ? LV_SYMBOL_VOLUME_MAX : LV_SYMBOL_IMAGE, 24);
+    app_ui_icon_set_color(icon, APP_UI_COLOR_RAIN);
+    lv_obj_t *name = lv_label_create(row);
     lv_obj_set_style_text_font(name, app_ui_font(APP_THEME_FONT_BODY), 0);
-    lv_obj_set_style_text_color(name, lv_color_hex(APP_UI_COLOR_MUTED), 0);
+    lv_obj_set_style_text_color(name, lv_color_hex(APP_UI_COLOR_TEXT), 0);
+    lv_obj_set_flex_grow(name, 1);
     lv_label_set_text(name, sound ? "音量" : "亮度");
-    lv_obj_align(name, LV_ALIGN_TOP_LEFT, 36, 0);
-    *value_out = lv_label_create(box);
+    *value_out = lv_label_create(row);
     lv_obj_set_style_text_color(*value_out, lv_color_hex(APP_UI_COLOR_TEXT), 0);
-    lv_obj_set_style_text_font(*value_out, app_ui_font(APP_THEME_FONT_TITLE), 0);
+    lv_obj_set_style_text_font(*value_out, app_ui_font(APP_THEME_FONT_BIGL), 0);
     lv_label_set_text(*value_out, "--");
-    lv_obj_align(*value_out, LV_ALIGN_BOTTOM_LEFT, 0, 4);
-    lv_obj_t *arrow = app_ui_image(box, APP_IMAGE_UI_CHEVRON_RIGHT, LV_SYMBOL_RIGHT, 28);
-    app_ui_icon_set_color(arrow, APP_UI_COLOR_FAINT);
-    lv_obj_align(arrow, LV_ALIGN_RIGHT_MID, 0, 0);
+    app_ui_icon_set_color(app_ui_image(row, APP_IMAGE_UI_CHEVRON_RIGHT, LV_SYMBOL_RIGHT, 20),
+                          APP_UI_COLOR_FAINT);
+    *meter_out = settings_ui_add_meter(box, APP_UI_COLOR_RAIN);
+    lv_obj_align(*meter_out, LV_ALIGN_BOTTOM_LEFT, 0, 0);
     return box;
 }
 
@@ -99,44 +95,6 @@ static void _settings_open_setup_event(lv_event_t *event)
     {
         app_ui_request_open_page(APP_MANAGER_ID_SETUP, "root");
     }
-}
-
-static void _settings_level_create(lv_obj_t *parent, lv_obj_t **value,
-                                   const char *title, const char *page_id,
-                                   uint32_t icon, const char *symbol, uint32_t color)
-{
-    lv_obj_t *button = lv_button_create(parent);
-    lv_obj_remove_style_all(button);
-    app_ui_click_only(button);
-    lv_obj_set_size(button, 0, LV_PCT(100));
-    lv_obj_set_flex_grow(button, 1);
-    lv_obj_set_flex_flow(button, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(button, LV_FLEX_ALIGN_SPACE_BETWEEN,
-                          LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-    lv_obj_set_style_pad_hor(button, APP_UI_GAP_TIGHT, 0);
-    lv_obj_set_style_pad_ver(button, APP_UI_GAP, 0);
-    lv_obj_set_style_radius(button, APP_UI_RADIUS_CARD, 0);
-    lv_obj_set_style_bg_color(button, lv_color_hex(APP_UI_COLOR_SURFACE), 0);
-    lv_obj_set_style_bg_color(button, lv_color_hex(APP_UI_COLOR_SURFACE_HI), LV_STATE_PRESSED);
-    lv_obj_set_style_bg_opa(button, LV_OPA_COVER, 0);
-    lv_obj_add_event_cb(button, settings_ui_open_page_event, LV_EVENT_CLICKED, (void *)page_id);
-
-    lv_obj_t *top = app_ui_button_row_create(button, 28);
-    lv_obj_set_style_pad_column(top, 0, 0);
-    lv_obj_t *caption = lv_label_create(top);
-    lv_obj_set_style_text_font(caption, app_ui_font(APP_THEME_FONT_SMALL), 0);
-    lv_obj_set_style_text_color(caption, lv_color_hex(APP_UI_COLOR_MUTED), 0);
-    lv_label_set_text(caption, title);
-    app_ui_icon_set_color(app_ui_image(top, APP_IMAGE_UI_CHEVRON_RIGHT,
-                                       LV_SYMBOL_RIGHT, 24), APP_UI_COLOR_FAINT);
-
-    lv_obj_t *row = app_ui_button_row_create(button, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_column(row, APP_UI_GAP_TIGHT, 0);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    app_ui_icon_set_color(app_ui_image(row, icon, symbol, 24), color);
-    *value = lv_label_create(row);
-    lv_obj_set_style_text_font(*value, app_ui_font(APP_THEME_FONT_HEAD), 0);
-    lv_obj_set_style_text_color(*value, lv_color_hex(APP_UI_COLOR_TEXT), 0);
 }
 
 static void _settings_root_status(lv_obj_t *label, const char *text, app_ui_status_t status)
@@ -260,38 +218,29 @@ static void _settings_root_mount(const app_manager_page_context_t *context)
     settings_keys_reset_selection();
     app_ui_page_create(&state->page, "系统设置", true);
     lv_obj_t *root = state->page.content;
-    lv_obj_set_scroll_dir(root, LV_DIR_NONE);
-    lv_obj_set_scrollable(root, false);
-    lv_obj_set_style_pad_top(root, 0, 0);
-    lv_obj_set_style_pad_bottom(root, APP_UI_GAP_TIGHT, 0);
-    lv_obj_set_style_pad_row(root, APP_UI_GAP_TIGHT, 0);
+    lv_obj_t *controls = app_ui_group_create(root);
+    state->display = settings_ui_add_link(controls, APP_IMAGE_UI_BRIGHTNESS, LV_SYMBOL_EYE_OPEN,
+                                          "显示与电源", SETTINGS_PAGE_DISPLAY);
+    state->sound = settings_ui_add_link(controls, APP_IMAGE_UI_VOLUME, LV_SYMBOL_VOLUME_MAX,
+                                        "声音", SETTINGS_PAGE_SOUND);
+    (void)settings_ui_add_link(controls, 0, LV_SYMBOL_KEYBOARD, "按键设置", SETTINGS_PAGE_KEYS);
 
-    lv_obj_t *levels = app_ui_button_row_create(root, 0);
-    lv_obj_set_flex_grow(levels, 1);
-    lv_obj_set_style_pad_column(levels, APP_UI_GAP_TIGHT, 0);
-    _settings_level_create(levels, &state->display, "显示与电源", SETTINGS_PAGE_DISPLAY,
-                           APP_IMAGE_UI_BRIGHTNESS, LV_SYMBOL_EYE_OPEN, APP_UI_COLOR_SUN);
-    _settings_level_create(levels, &state->sound, "声音", SETTINGS_PAGE_SOUND,
-                           APP_IMAGE_UI_VOLUME, LV_SYMBOL_VOLUME_MAX, APP_UI_COLOR_RAIN);
-
-    lv_obj_t *group = app_ui_group_create(root);
-    state->wifi = settings_ui_add_link(group, APP_IMAGE_UI_WIFI, LV_SYMBOL_WIFI,
+    lv_obj_t *network = app_ui_group_create(root);
+    state->wifi = settings_ui_add_link(network, APP_IMAGE_UI_WIFI, LV_SYMBOL_WIFI,
                                        "Wi-Fi", SETTINGS_PAGE_WIFI);
-    state->bluetooth = settings_ui_add_link(group, APP_IMAGE_UI_BLUETOOTH, LV_SYMBOL_BLUETOOTH,
+    state->bluetooth = settings_ui_add_link(network, APP_IMAGE_UI_BLUETOOTH, LV_SYMBOL_BLUETOOTH,
                                             "蓝牙", SETTINGS_PAGE_BLUETOOTH);
-    (void)settings_ui_add_link(group, 0, LV_SYMBOL_KEYBOARD,
-                               "按键设置", SETTINGS_PAGE_KEYS);
-    state->device = settings_ui_add_link(group, APP_IMAGE_UI_POWER, LV_SYMBOL_POWER,
-                                         "设备状态", SETTINGS_PAGE_DEVICE);
-
-    lv_obj_t *footer = app_ui_button_row_create(root, APP_UI_CHIP_HEIGHT);
-    lv_obj_set_style_pad_column(footer, APP_UI_GAP_TIGHT, 0);
     if (app_manager_builtin_has_app(APP_MANAGER_ID_SETUP))
     {
-        (void)app_ui_button_create(footer, "连接向导", _settings_open_setup_event, NULL);
+        (void)app_ui_group_add_nav_image(network, APP_IMAGE_UI_PLUS, LV_SYMBOL_PLUS,
+                                         "连接向导", NULL, _settings_open_setup_event, NULL);
     }
-    (void)app_ui_button_create(footer, "关于与维护", settings_ui_open_page_event,
-                               (void *)SETTINGS_PAGE_ABOUT);
+
+    lv_obj_t *device = app_ui_group_create(root);
+    state->device = settings_ui_add_link(device, APP_IMAGE_UI_POWER, LV_SYMBOL_POWER,
+                                         "设备状态", SETTINGS_PAGE_DEVICE);
+    (void)settings_ui_add_link(device, APP_IMAGE_UI_MORE, LV_SYMBOL_SETTINGS,
+                               "关于与维护", SETTINGS_PAGE_ABOUT);
     state->refresh_timer = app_ui_timer_create_passive(_settings_root_timer, 1000U, state);
     _settings_root_render(state);
 }
@@ -377,13 +326,9 @@ static void _settings_info_mount(const app_manager_page_context_t *context)
     settings_info_state_t *state = context->state;
     memset(state, 0, sizeof(*state));
     app_ui_page_create(&state->page, "时间设置", true);
-    lv_obj_set_scroll_dir(state->page.content, LV_DIR_NONE);
-    lv_obj_set_scrollable(state->page.content, false);
-
-    lv_obj_set_flex_align(state->page.content, LV_FLEX_ALIGN_SPACE_EVENLY,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_t *clock = settings_ui_add_readout(state->page.content, "当前时间",
         &state->time_value);
+    lv_obj_set_style_pad_ver(clock, APP_UI_CARD_PAD, 0);
     lv_obj_set_flex_align(clock, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_text_align(state->time_value, LV_TEXT_ALIGN_CENTER, 0);
@@ -460,7 +405,7 @@ static void _settings_about_mount(const app_manager_page_context_t *context)
 {
     settings_about_state_t *state = context->state;
     memset(state, 0, sizeof(*state));
-    app_ui_page_create(&state->page, "关于与维护", true);
+    app_ui_page_create_task(&state->page, "关于与维护", APP_UI_PAGE_STATUS);
     lv_obj_set_style_pad_row(state->page.content, APP_UI_GAP_TIGHT, 0);
 
     const esp_app_desc_t *description = esp_app_get_description();
@@ -474,11 +419,11 @@ static void _settings_about_mount(const app_manager_page_context_t *context)
     lv_obj_set_style_bg_color(name_button, lv_color_hex(APP_UI_COLOR_SURFACE_HI), LV_STATE_PRESSED);
     lv_obj_set_style_border_width(name_button, 0, 0);
     lv_obj_set_style_shadow_width(name_button, 0, 0);
-    lv_obj_set_style_pad_left(name_button, 0, 0);
+    lv_obj_set_style_pad_all(name_button, 0, 0);
     lv_obj_add_event_cb(name_button, _settings_about_tap_event,
                         LV_EVENT_CLICKED, state);
     lv_obj_t *name = lv_label_create(name_button);
-    lv_obj_set_style_text_color(name, lv_color_hex(APP_UI_COLOR_TEXT), 0);
+    lv_obj_set_style_text_color(name, lv_color_hex(APP_UI_COLOR_RAIN), 0);
     lv_obj_set_style_text_font(name, app_ui_font(APP_THEME_FONT_BIGL), 0);
     lv_label_set_text(name, "MicroTech");
     lv_obj_align(name, LV_ALIGN_LEFT_MID, 0, 0);

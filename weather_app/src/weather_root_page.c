@@ -20,6 +20,7 @@ typedef struct weather_preview
     lv_obj_t *image;
     lv_obj_t *fallback;
     lv_obj_t *temperature;
+    lv_obj_t *rain_chance;
     uint32_t icon;
 } weather_preview_t;
 
@@ -52,6 +53,7 @@ typedef struct weather_root_state
     lv_obj_t *humidity;
     lv_obj_t *rain;
     lv_obj_t *wind;
+    lv_obj_t *source;
     lv_obj_t *full_location;
     lv_obj_t *empty;
     lv_obj_t *wifi;
@@ -267,7 +269,7 @@ static void _weather_root_create_outlook(weather_root_state_t *state, lv_obj_t *
     state->hourly = _weather_root_action(parent, LV_FLEX_FLOW_COLUMN, _weather_root_forecast,
                                          (void *)APP_WEATHER_OPEN_HOURLY);
     lv_obj_set_style_pad_ver(state->hourly, APP_UI_GAP_TIGHT, 0);
-    lv_obj_set_style_pad_row(state->hourly, 6, 0);
+    lv_obj_set_style_pad_row(state->hourly, 4, 0);
     lv_obj_t *heading = _weather_root_row(state->hourly);
     lv_obj_set_style_pad_column(heading, APP_UI_GAP_TIGHT, 0);
     state->hour_note = _weather_root_link(heading, "逐小时");
@@ -279,7 +281,7 @@ static void _weather_root_create_outlook(weather_root_state_t *state, lv_obj_t *
         preview->column = column;
         lv_obj_set_width(column, 0);
         lv_obj_set_flex_grow(column, 1);
-        lv_obj_set_style_pad_row(column, 2, 0);
+        lv_obj_set_style_pad_row(column, 1, 0);
         lv_obj_set_flex_align(column, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         preview->time = weather_ui_caption(column, "", WEATHER_COLOR_MUTED);
         preview->image = lv_image_create(column);
@@ -289,6 +291,12 @@ static void _weather_root_create_outlook(weather_root_state_t *state, lv_obj_t *
         lv_obj_set_size(preview->fallback, 32, 32);
         lv_obj_set_style_text_align(preview->fallback, LV_TEXT_ALIGN_CENTER, 0);
         preview->temperature = weather_ui_caption(column, "", WEATHER_COLOR_TEXT);
+        preview->rain_chance = lv_bar_create(column);
+        lv_obj_set_size(preview->rain_chance, LV_PCT(72), 4);
+        lv_obj_set_style_bg_color(preview->rain_chance, lv_color_hex(WEATHER_COLOR_TRACK), 0);
+        lv_obj_set_style_bg_color(preview->rain_chance, lv_color_hex(WEATHER_COLOR_RAIN), LV_PART_INDICATOR);
+        lv_bar_set_range(preview->rain_chance, 0, 100);
+        app_ui_make_passive(preview->rain_chance, false);
         lv_obj_set_hidden(column, true);
     }
     state->daily = _weather_root_action(parent, LV_FLEX_FLOW_ROW, _weather_root_forecast,
@@ -304,6 +312,9 @@ static void _weather_root_create_outlook(weather_root_state_t *state, lv_obj_t *
     state->humidity = _weather_root_metric(state->metrics, "湿度");
     state->rain = _weather_root_metric(state->metrics, "降水");
     state->wind = _weather_root_metric(state->metrics, "风速");
+    state->source = weather_ui_caption(state->metrics, "", WEATHER_COLOR_MUTED);
+    lv_obj_set_width(state->source, LV_PCT(100));
+    lv_obj_set_style_text_align(state->source, LV_TEXT_ALIGN_CENTER, 0);
     state->notice = weather_ui_container(parent, APP_UI_CHIP_HEIGHT, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(state->notice, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -479,6 +490,8 @@ static void _weather_root_current(weather_root_state_t *state, const weather_ser
     app_ui_label_set_text_if(state->rain, value);
     snprintf(value, sizeof(value), "%.0f km/h", current->wind_speed_tenths_kmh / 10.0);
     app_ui_label_set_text_if(state->wind, value);
+    weather_ui_format_source(&current->meta, value, sizeof(value));
+    app_ui_label_set_text_if(state->source, value);
 }
 
 static void _weather_root_warnings(weather_root_state_t *state, const weather_service_alerts_t *alerts)
@@ -554,6 +567,7 @@ static void _weather_root_hours(weather_root_state_t *state, const weather_servi
         }
         snprintf(text, sizeof(text), "%.0f°", hour->temperature_tenths_c / 10.0);
         app_ui_label_set_text_if(preview->temperature, text);
+        lv_bar_set_value(preview->rain_chance, hour->precipitation_chance_percent, LV_ANIM_OFF);
         if (hour->precipitation_chance_percent > peak)
         {
             peak = hour->precipitation_chance_percent;
@@ -573,7 +587,8 @@ static void _weather_root_hours(weather_root_state_t *state, const weather_servi
     }
     char text[40];
     snprintf(text, sizeof(text), "最高降水率 %u%%", peak);
-    weather_ui_status(state->hour_note, text, APP_UI_STATUS_NEUTRAL);
+    app_ui_label_set_text_if(state->hour_note, text);
+    lv_obj_set_style_text_color(state->hour_note, lv_color_hex(WEATHER_COLOR_RAIN), 0);
 }
 
 static void _weather_root_previews(weather_root_state_t *state, uint32_t changes)
@@ -638,8 +653,8 @@ static void _weather_root_title(weather_root_state_t *state)
         title_font = app_ui_font(APP_THEME_FONT_BODY);
         lv_text_get_size(&size, place, title_font, 0, 0, width, LV_TEXT_FLAG_NONE);
     }
-    /* Bound the pinned heading. Keep the full place in the scrolling forecast
-     * when a city and district together would bury the observation. */
+    /* Keep the observation near the top. A long place name remains available
+     * in full after the measurements. */
     const int32_t line_height = lv_font_get_line_height(title_font);
     const int32_t max_height = 2 * line_height;
     const bool compact = location != NULL && width > 0 && size.y > max_height;
@@ -680,6 +695,16 @@ static void _weather_root_title(weather_root_state_t *state)
     app_ui_label_set_text_if(state->page.title, place);
 }
 
+static void _weather_root_title_resized(lv_event_t *event)
+{
+    const lv_area_t *previous = lv_event_get_param(event);
+    weather_root_state_t *state = lv_event_get_user_data(event);
+    if (previous != NULL && lv_area_get_width(previous) != lv_obj_get_width(state->page.title))
+    {
+        _weather_root_title(state);
+    }
+}
+
 static void _weather_root_render(weather_root_state_t *state)
 {
     const uint32_t changes = weather_ui_sync_snapshot(&state->snapshot, &state->previous_location);
@@ -692,7 +717,7 @@ static void _weather_root_render(weather_root_state_t *state)
     }
     const weather_service_daily_t *daily = snapshot != NULL && snapshot->daily.meta.available &&
                                            snapshot->daily.count ? &snapshot->daily : NULL;
-    /* The header and summary have fixed column widths. Resolve both once. */
+    /* Resolve the initial width before measuring the location and temperature. */
     if (lv_obj_get_width(state->page.title) <= 0)
     {
         lv_obj_update_layout(state->page.root);
@@ -775,10 +800,11 @@ static void _weather_root_mount(const app_manager_page_context_t *context)
     app_ui_page_create(&state->page, "天气", true);
     app_ui_page_set_subtitle(&state->page, "");
     lv_obj_t *parent = state->page.content;
-    app_ui_page_set_action(&state->page, APP_IMAGE_UI_REFRESH, LV_SYMBOL_REFRESH,
-                           _weather_root_refresh_event, state);
+    lv_obj_t *refresh = app_ui_page_set_action(&state->page, APP_IMAGE_UI_REFRESH, LV_SYMBOL_REFRESH,
+        _weather_root_refresh_event, state);
+    weather_ui_sky_button(refresh);
     lv_obj_set_style_pad_row(parent, APP_UI_GAP_TIGHT, 0);
-    lv_obj_set_style_pad_top(parent, 0, 0);
+    lv_obj_set_style_pad_top(parent, APP_UI_GAP_TIGHT, 0);
     lv_obj_set_style_pad_bottom(parent, APP_UI_GAP, 0);
     _weather_root_create_summary(state, parent);
     state->empty = weather_ui_caption(state->summary, "", WEATHER_COLOR_TEXT);
@@ -812,6 +838,7 @@ static void _weather_root_mount(const app_manager_page_context_t *context)
     weather_ui_sky_create(&state->sky, &state->page, true, _weather_root_preview_tick, state);
     lv_obj_add_event_cb(parent, _weather_root_scroll, LV_EVENT_SCROLL, state);
     lv_obj_add_event_cb(state->page.header, _weather_root_layout, LV_EVENT_SIZE_CHANGED, state);
+    lv_obj_add_event_cb(state->page.title, _weather_root_title_resized, LV_EVENT_SIZE_CHANGED, state);
     lv_obj_add_event_cb(state->page.root, _weather_root_layout, LV_EVENT_SIZE_CHANGED, state);
     lv_obj_add_event_cb(state->summary, _weather_root_layout, LV_EVENT_SIZE_CHANGED, state);
 }

@@ -6,10 +6,19 @@
 #include <stdint.h>
 
 #include "app_manager.h"
+#include "app_ui.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+#define NOTES_COLOR_BACKGROUND 0x181922U
+#define NOTES_COLOR_SURFACE    0x2C2D3AU
+#define NOTES_COLOR_GOLD       0xFFD15DU
+#define NOTES_COLOR_INK        0x29243AU
+#define NOTES_COLOR_PAPER      0xFFF5E1U
+#define NOTES_COLOR_SECONDARY  0x66564BU
+#define NOTES_COLOR_PRESSED    0xF2DAA7U
 
 /** @brief UTF-8 payload retained from each preview line. */
 #define NOTES_PREVIEW_LINE_BYTES 36U
@@ -56,6 +65,8 @@ bool notes_editor_arg_read(const app_manager_typed_blob_t *arguments,
  * @return Immediate navigation admission result.
  */
 esp_err_t notes_open_editor(uint32_t note_id, uint32_t draft_flags);
+
+extern const app_ui_palette_t notes_palette;
 
 extern const app_manager_page_definition_t notes_list_page_definition;
 extern const app_manager_page_definition_t notes_editor_page_definition;

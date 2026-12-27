@@ -18,8 +18,7 @@ static void _pull_translate(app_ui_pull_refresh_t *refresh, int32_t value)
     refresh->offset = value;
     if (refresh->hint != NULL)
     {
-        /* Center the label between the fixed header and the moving content.
-         * The background stays anchored, including under transparent pages. */
+        /* Center the hint in the space revealed by moving the scroll owner. */
         const int32_t top = refresh->header != NULL ?
                             lv_obj_get_y(refresh->header) + lv_obj_get_height(refresh->header) : 0;
         lv_obj_set_style_translate_y(refresh->hint, top + (value - APP_UI_PULL_HEIGHT) / 2, 0);
@@ -254,10 +253,6 @@ void app_ui_pull_refresh_attach(app_ui_pull_refresh_t *refresh,
         refresh->hint = hint;
         refresh->hint_label = label;
     }
-
-    /* The header sits above the content; a clickable root lets a drag that
-     * starts in the header area (below the control-center band) pull too.
-     * Handler installation belongs to RESUME, not MOUNT. */
 }
 
 void app_ui_pull_refresh_set_refreshing(app_ui_pull_refresh_t *refresh,

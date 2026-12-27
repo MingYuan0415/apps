@@ -244,20 +244,20 @@ static void _files_detail_delete_event(lv_event_t *event)
  * @brief Add one full-width labelled block that wraps instead of truncating.
  *
  * A wrapped value grows the row, so it sits outside the fixed-height
- * name/value list. Required information — the full name and the full path —
- * must never be hidden behind an ellipsis.
+ * name/value list. Required information such as the full path must never be
+ * hidden behind an ellipsis.
  */
 static lv_obj_t *_files_detail_add_wrapped_row(lv_obj_t *parent,
         const char *caption, lv_obj_t **value_out,
-        app_theme_font_id_t font)
+        app_theme_font_id_t font, uint32_t value_color)
 {
     lv_obj_t *card = lv_obj_create(parent);
     lv_obj_remove_style_all(card);
     lv_obj_set_width(card, LV_PCT(100));
     lv_obj_set_height(card, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(card, lv_color_hex(APP_UI_COLOR_SURFACE), 0);
+    lv_obj_set_style_bg_color(card, lv_color_hex(FILES_COLOR_SURFACE), 0);
     lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(card, APP_UI_RADIUS_CARD, 0);
+    lv_obj_set_style_radius(card, 8, 0);
     lv_obj_set_style_pad_all(card, APP_UI_CARD_PAD, 0);
     lv_obj_set_style_pad_row(card, APP_UI_GAP_TIGHT, 0);
     lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
@@ -276,7 +276,7 @@ static lv_obj_t *_files_detail_add_wrapped_row(lv_obj_t *parent,
     lv_obj_t *value = lv_label_create(card);
     lv_obj_set_width(value, LV_PCT(100));
     lv_label_set_long_mode(value, LV_LABEL_LONG_WRAP);
-    lv_obj_set_style_text_color(value, lv_color_hex(APP_UI_COLOR_TEXT), 0);
+    lv_obj_set_style_text_color(value, lv_color_hex(value_color), 0);
     lv_obj_set_style_text_font(value, app_ui_font(font), 0);
     lv_label_set_text(value, "读取中");
     app_ui_make_passive(value, false);
@@ -291,6 +291,7 @@ static void _files_detail_mount(const app_manager_page_context_t *context)
     state->deleting = false;
     state->can_delete = false;
     app_ui_page_create_task(&state->page, "文件详情", APP_UI_PAGE_SELECTION);
+    app_ui_page_set_palette(&state->page, &files_palette);
     lv_obj_set_style_pad_row(state->page.content, APP_UI_GAP, 0);
     lv_obj_set_scroll_dir(state->page.content, LV_DIR_VER);
     lv_obj_set_scrollable(state->page.content, true);
@@ -310,28 +311,34 @@ static void _files_detail_mount(const app_manager_page_context_t *context)
         return;
     }
 
+    state->name_value = state->page.title;
+    lv_label_set_long_mode(state->name_value, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_color(state->name_value,
+                                lv_color_hex(FILES_COLOR_TEXT), 0);
+    lv_label_set_text(state->name_value, "读取中");
     state->delete_button = app_ui_page_set_action(&state->page, APP_IMAGE_UI_TRASH, LV_SYMBOL_TRASH,
         _files_detail_delete_event, state);
+    files_ui_button_style(state->delete_button);
+    app_ui_icon_button_set_color(state->delete_button, APP_UI_COLOR_WARNING);
     lv_obj_set_style_opa(state->delete_button, LV_OPA_40, LV_STATE_DISABLED);
     lv_obj_add_state(state->delete_button, LV_STATE_DISABLED);
     state->status_label = app_ui_add_body_label(state->page.content,
         "读取中");
 
     lv_obj_t *group = app_ui_group_create(state->page.content);
+    lv_obj_set_style_bg_color(group, lv_color_hex(FILES_COLOR_SURFACE), 0);
+    lv_obj_set_style_radius(group, 8, 0);
     (void)app_ui_group_add_value(group, "类型", "读取中",
                                  &state->kind_value);
     (void)app_ui_group_add_value(group, "大小", "读取中",
                                  &state->size_value);
 
-    (void)_files_detail_add_wrapped_row(state->page.content, "名称",
-                                        &state->name_value,
-                                        APP_THEME_FONT_BODY);
     (void)_files_detail_add_wrapped_row(state->page.content, "位置",
                                         &state->path_value,
-                                        APP_THEME_FONT_SMALL);
+                                        APP_THEME_FONT_SMALL, FILES_COLOR_PATH);
     (void)_files_detail_add_wrapped_row(state->page.content, "修改时间",
                                         &state->time_value,
-                                        APP_THEME_FONT_SMALL);
+                                        APP_THEME_FONT_SMALL, FILES_COLOR_TEXT);
 
     state->poll_timer = app_ui_timer_create_passive(_files_detail_timer, 120U, state);
     _files_detail_submit(state);

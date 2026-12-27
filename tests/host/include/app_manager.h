@@ -55,6 +55,8 @@ esp_err_t app_manager_navigate_async(const app_manager_nav_request_t *request,
                                      void *context);
 /** @brief Return the fake screen owned by the current page callback. */
 lv_obj_t *app_manager_this_page_screen(void);
+/** @brief Bind a fallback navigation button to the fake page. */
+void app_manager_this_page_bind_back(lv_obj_t *button);
 /** @brief Queue immediate screen-off in device page fixtures. */
 esp_err_t app_manager_pm_request_screen_off(void);
 /** @brief Return the fake copied navigation arguments for the current page. */

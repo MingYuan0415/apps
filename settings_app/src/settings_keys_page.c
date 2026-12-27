@@ -270,10 +270,7 @@ static void _keys_mount(const app_manager_page_context_t *context)
     s_editing_gesture = APP_MANAGER_KEY_GESTURE_SINGLE;
 
     app_ui_page_create(&state->page, "按键设置", true);
-    lv_obj_set_scroll_dir(state->page.content, LV_DIR_NONE);
-    lv_obj_set_scrollable(state->page.content, false);
     lv_obj_set_style_pad_row(state->page.content, APP_UI_GAP_TIGHT, 0);
-    app_ui_add_section(state->page.content, "选择按键");
 
     lv_obj_t *key_row = settings_ui_add_segmented_row(state->page.content);
     for (size_t index = 0U; index < SETTINGS_KEYS_COUNT; ++index)
@@ -396,7 +393,7 @@ static void _picker_mount(const app_manager_page_context_t *context)
         s_gesture_text[s_editing_gesture] : s_gesture_text[0];
     char caption[32];
     (void)snprintf(caption, sizeof(caption), "%s · %s", key_name, gesture_name);
-    (void)app_ui_add_section(state->page.content, caption);
+    app_ui_page_set_subtitle(&state->page, caption);
 
     bool has_unsupported = false;
     for (size_t index = 0U; index < APP_MANAGER_KEY_ACTION_COUNT; ++index)

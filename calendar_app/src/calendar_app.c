@@ -12,20 +12,22 @@
 #include <stdio.h>
 #include <string.h>
 
-#define CALENDAR_COLOR_TEXT      APP_UI_COLOR_TEXT
-#define CALENDAR_COLOR_MUTED     APP_UI_COLOR_MUTED
-#define CALENDAR_COLOR_ACCENT    APP_UI_COLOR_RAIN
-#define CALENDAR_COLOR_WARNING   APP_UI_COLOR_WARNING
+#define CALENDAR_COLOR_PAPER        0xFFF3DD
+#define CALENDAR_COLOR_MASTHEAD     0xAE3027
+#define CALENDAR_COLOR_INK          0x20243A
+#define CALENDAR_COLOR_RUST         0x9C3B26
+#define CALENDAR_COLOR_TODAY_BG     0xF7C9BD
+#define CALENDAR_COLOR_ARROW_INK    0x842413
+#define CALENDAR_COLOR_WARNING      APP_UI_COLOR_WARNING
 
+#define CALENDAR_MASTHEAD_HEIGHT   64
+#define CALENDAR_NAV_TOUCH         52
+#define CALENDAR_BODY_PAD          8
 #define CALENDAR_WEEKDAY_HEIGHT    22
 #define CALENDAR_GRID_ROW_GAP      2
 #define CALENDAR_GRID_COLUMN_GAP   4
 #define CALENDAR_REFRESH_MS        1000U
 #define CALENDAR_DETAIL_BYTES      96
-
-/* Selection is expressed as accent tint plus outline, never a solid block. */
-#define CALENDAR_TODAY_OPA         LV_OPA_20
-#define CALENDAR_RING_OPA          LV_OPA_40
 
 static lv_style_t s_weekday_row;
 static lv_style_t s_month_label;
@@ -36,6 +38,7 @@ static lv_style_t s_detail_label;
 static lv_style_t s_cell_base;
 static lv_style_t s_cell_today;
 static lv_style_t s_cell_selected;
+static lv_style_t s_nav_pressed;
 static bool s_styles_ready;
 
 static void _calendar_styles_init(void)
@@ -49,11 +52,11 @@ static void _calendar_styles_init(void)
 
     lv_style_init(&s_month_label);
     lv_style_set_text_align(&s_month_label, LV_TEXT_ALIGN_CENTER);
-    lv_style_set_text_color(&s_month_label, lv_color_hex(CALENDAR_COLOR_TEXT));
+    lv_style_set_text_color(&s_month_label, lv_color_hex(CALENDAR_COLOR_INK));
 
     lv_style_init(&s_weekday_label);
     lv_style_set_text_align(&s_weekday_label, LV_TEXT_ALIGN_CENTER);
-    lv_style_set_text_color(&s_weekday_label, lv_color_hex(CALENDAR_COLOR_MUTED));
+    lv_style_set_text_color(&s_weekday_label, lv_color_hex(CALENDAR_COLOR_INK));
 
     lv_style_init(&s_grid);
     lv_style_set_pad_row(&s_grid, CALENDAR_GRID_ROW_GAP);
@@ -63,7 +66,7 @@ static void _calendar_styles_init(void)
 
     lv_style_init(&s_detail_label);
     lv_style_set_text_align(&s_detail_label, LV_TEXT_ALIGN_CENTER);
-    lv_style_set_text_color(&s_detail_label, lv_color_hex(CALENDAR_COLOR_TEXT));
+    lv_style_set_text_color(&s_detail_label, lv_color_hex(CALENDAR_COLOR_PAPER));
 
     lv_style_init(&s_cell_base);
     lv_style_set_radius(&s_cell_base, APP_UI_RADIUS_CONTROL);
@@ -73,21 +76,25 @@ static void _calendar_styles_init(void)
     lv_style_set_bg_opa(&s_cell_base, LV_OPA_TRANSP);
 
     lv_style_init(&s_cell_today);
-    lv_style_set_bg_color(&s_cell_today, lv_color_hex(CALENDAR_COLOR_ACCENT));
-    lv_style_set_bg_opa(&s_cell_today, CALENDAR_TODAY_OPA);
+    lv_style_set_bg_color(&s_cell_today, lv_color_hex(CALENDAR_COLOR_TODAY_BG));
+    lv_style_set_bg_opa(&s_cell_today, LV_OPA_COVER);
+    lv_style_set_border_width(&s_cell_today, 2);
+    lv_style_set_border_color(&s_cell_today, lv_color_hex(CALENDAR_COLOR_MASTHEAD));
+    lv_style_set_border_opa(&s_cell_today, LV_OPA_COVER);
 
     lv_style_init(&s_cell_selected);
-    lv_style_set_border_width(&s_cell_selected, 1);
-    lv_style_set_border_color(&s_cell_selected,
-                              lv_color_hex(CALENDAR_COLOR_ACCENT));
-    lv_style_set_border_opa(&s_cell_selected, CALENDAR_RING_OPA);
+    lv_style_set_bg_color(&s_cell_selected, lv_color_hex(CALENDAR_COLOR_INK));
+    lv_style_set_bg_opa(&s_cell_selected, LV_OPA_COVER);
+    lv_style_init(&s_nav_pressed);
+    lv_style_set_bg_color(&s_nav_pressed, lv_color_hex(CALENDAR_COLOR_INK));
+    lv_style_set_bg_opa(&s_nav_pressed, LV_OPA_20);
 
     s_styles_ready = true;
 }
 
 typedef struct calendar_page_state
 {
-    app_ui_page_t page;
+    lv_obj_t *root;
     lv_obj_t *month_label;
     lv_obj_t *date_label;
     lv_obj_t *detail_label;
@@ -125,8 +132,9 @@ static const char *_calendar_weekday_text(int weekday)
     return weekday >= 0 && weekday < 7 ? s_weekday_short[weekday] : "";
 }
 
-/* One cell of the month grid: accent tint marks today, an accent outline marks
- * the selected day, and both show together when they are the same date. */
+/* One cell of the month grid: today is light red with a bold cinnabar edge,
+ * the selected day is solid dark ink with light text, and an overlap keeps
+ * both cues visible. */
 static void _calendar_style_cell(calendar_page_state_t *state, size_t index)
 {
     lv_obj_t *cell = state->cells[index];
@@ -144,7 +152,8 @@ static void _calendar_style_cell(calendar_page_state_t *state, size_t index)
                           state->month == state->today_month &&
                           day == state->today_day;
     const bool is_selected = day == state->selected_day;
-
+    const size_t weekday = index % CALENDAR_MATH_COLUMNS;
+    const bool weekend = weekday == CALENDAR_MATH_SUNDAY || weekday == CALENDAR_MATH_SATURDAY;
     lv_obj_remove_style(cell, &s_cell_today, 0);
     lv_obj_remove_style(cell, &s_cell_selected, 0);
     if (is_today)
@@ -155,6 +164,9 @@ static void _calendar_style_cell(calendar_page_state_t *state, size_t index)
     {
         lv_obj_add_style(cell, &s_cell_selected, 0);
     }
+
+    const uint32_t ink = weekend ? CALENDAR_COLOR_RUST : CALENDAR_COLOR_INK;
+    lv_obj_set_style_text_color(cell, lv_color_hex(is_selected ? CALENDAR_COLOR_PAPER : ink), 0);
 }
 
 static void _calendar_apply_cell_styles(calendar_page_state_t *state)
@@ -199,7 +211,7 @@ static void _calendar_update_labels(calendar_page_state_t *state)
                    state->month, state->selected_day, _calendar_weekday_text(weekday));
     app_ui_label_set_text_if(state->date_label, text);
     (void)snprintf(text, sizeof(text), "第%d周 · 第%d天", week, ordinal);
-    _calendar_set_detail(state, text, CALENDAR_COLOR_MUTED);
+    _calendar_set_detail(state, text, CALENDAR_COLOR_PAPER);
 }
 
 static void _calendar_rebuild_grid(calendar_page_state_t *state)
@@ -270,8 +282,6 @@ static void _calendar_rebuild_grid(calendar_page_state_t *state)
             (void)snprintf(text, sizeof(text), "%d", day);
             lv_obj_set_style_text_font(label, app_ui_font(APP_THEME_FONT_BODY),
                                        0);
-            lv_obj_set_style_text_color(label,
-                                        lv_color_hex(CALENDAR_COLOR_TEXT), 0);
             lv_label_set_text(label, text);
             lv_obj_center(label);
         }
@@ -430,6 +440,31 @@ static void _calendar_choose(lv_event_t *event)
     _calendar_dismiss(state);
 }
 
+static void _calendar_nav_icon(lv_obj_t *row, uint32_t image, const char *fallback,
+                               uint32_t color, lv_event_cb_t callback,
+                               calendar_page_state_t *state)
+{
+    lv_obj_t *button = app_ui_button_target_create(row, CALENDAR_NAV_TOUCH, CALENDAR_NAV_TOUCH,
+        callback, state);
+    lv_obj_add_style(button, &s_nav_pressed, LV_STATE_PRESSED);
+    lv_obj_set_style_radius(button, LV_RADIUS_CIRCLE, 0);
+    lv_obj_t *icon = app_ui_image(button, image, fallback, 28);
+    app_ui_icon_set_color(icon, color);
+    lv_obj_center(icon);
+}
+
+static lv_obj_t *_calendar_month_label(lv_obj_t *row, const char *text)
+{
+    lv_obj_t *label = lv_label_create(row);
+    lv_obj_set_width(label, 0);
+    lv_obj_set_flex_grow(label, 1);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+    lv_obj_add_style(label, &s_month_label, 0);
+    lv_obj_set_style_text_font(label, app_ui_font(APP_THEME_FONT_HEAD), 0);
+    lv_label_set_text(label, text);
+    return label;
+}
+
 static void _calendar_pick(lv_event_t *event)
 {
     calendar_page_state_t *state = lv_event_get_user_data(event);
@@ -437,13 +472,34 @@ static void _calendar_pick(lv_event_t *event)
     {
         return;
     }
-    state->sheet = app_ui_options_open(state->page.root, lv_label_get_text(state->month_label),
-                                       _calendar_cancel, state);
+    state->sheet = app_ui_modal_create(state->root);
     if (state->sheet == NULL)
     {
         return;
     }
-    lv_obj_t *panel = lv_obj_get_child(state->sheet, 0);
+    lv_obj_set_style_bg_color(state->sheet, lv_color_hex(CALENDAR_COLOR_INK), 0);
+    lv_obj_set_style_bg_opa(state->sheet, LV_OPA_60, 0);
+    lv_obj_t *panel = lv_obj_create(state->sheet);
+    lv_obj_remove_style_all(panel);
+    lv_obj_set_size(panel, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_align(panel, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_set_style_bg_color(panel, lv_color_hex(CALENDAR_COLOR_PAPER), 0);
+    lv_obj_set_style_bg_opa(panel, LV_OPA_COVER, 0);
+    lv_obj_set_style_pad_all(panel, CALENDAR_BODY_PAD, 0);
+    lv_obj_set_flex_flow(panel, LV_FLEX_FLOW_COLUMN);
+    app_ui_make_passive(panel, false);
+
+    lv_obj_t *nav = app_ui_button_row_create(panel, CALENDAR_NAV_TOUCH);
+    lv_obj_set_style_pad_column(nav, 0, 0);
+    _calendar_nav_icon(nav, APP_IMAGE_UI_CLOSE, LV_SYMBOL_CLOSE,
+                       CALENDAR_COLOR_ARROW_INK, _calendar_cancel, state);
+    _calendar_month_label(nav, lv_label_get_text(state->month_label));
+    lv_obj_t *confirm = app_ui_icon_button_create(nav, APP_IMAGE_UI_CHECK, LV_SYMBOL_OK,
+        CALENDAR_NAV_TOUCH, APP_UI_BUTTON_SECONDARY, _calendar_choose, state);
+    lv_obj_set_style_bg_color(confirm, lv_color_hex(CALENDAR_COLOR_MASTHEAD), 0);
+    lv_obj_set_style_bg_color(confirm, lv_color_hex(CALENDAR_COLOR_ARROW_INK), LV_STATE_PRESSED);
+    app_ui_icon_button_set_color(confirm, CALENDAR_COLOR_PAPER);
+
     state->roller = lv_roller_create(panel);
     if (state->roller == NULL)
     {
@@ -461,10 +517,12 @@ static void _calendar_pick(lv_event_t *event)
                                    _calendar_weekday_text(weekday));
     }
     app_ui_roller_style(state->roller);
+    lv_obj_set_style_text_color(state->roller, lv_color_hex(0x615854), 0);
+    lv_obj_set_style_bg_color(state->roller, lv_color_hex(CALENDAR_COLOR_TODAY_BG), LV_PART_SELECTED);
+    lv_obj_set_style_radius(state->roller, 8, LV_PART_SELECTED);
+    lv_obj_set_style_text_color(state->roller, lv_color_hex(CALENDAR_COLOR_INK), LV_PART_SELECTED);
     lv_roller_set_options(state->roller, options, LV_ROLLER_MODE_NORMAL);
     lv_roller_set_selected(state->roller, (uint32_t)state->selected_day - 1U, LV_ANIM_OFF);
-    (void)app_ui_sheet_add_icon(state->sheet, APP_IMAGE_UI_CHECK, LV_SYMBOL_OK,
-                                APP_UI_BUTTON_PRIMARY, _calendar_choose, state);
 }
 
 static void _calendar_prev_event(lv_event_t *event)
@@ -487,33 +545,32 @@ static void _calendar_refresh_timer(lv_timer_t *timer)
     _calendar_sync(lv_timer_get_user_data(timer));
 }
 
-static void _calendar_build_nav(calendar_page_state_t *state)
+static void _calendar_build_masthead(calendar_page_state_t *state)
 {
-    lv_obj_t *nav = app_ui_button_row_create(state->page.content, APP_UI_CHIP_HEIGHT);
-    lv_obj_set_style_pad_column(nav, APP_UI_GAP_TIGHT, 0);
-    (void)app_ui_icon_button_create(nav, APP_IMAGE_UI_CHEVRON_LEFT, LV_SYMBOL_LEFT,
-                                    APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY,
-                                    _calendar_prev_event, state);
-    state->month_label = lv_label_create(nav);
-    if (state->month_label != NULL)
-    {
-        lv_obj_set_width(state->month_label, 0);
-        lv_obj_set_flex_grow(state->month_label, 1);
-        lv_label_set_long_mode(state->month_label, LV_LABEL_LONG_DOT);
-        lv_obj_add_style(state->month_label, &s_month_label, 0);
-        lv_obj_set_style_text_font(state->month_label,
-                                   app_ui_font(APP_THEME_FONT_HEAD), 0);
-        lv_label_set_text(state->month_label, "--");
-    }
+    lv_obj_t *masthead = lv_obj_create(state->root);
+    lv_obj_remove_style_all(masthead);
+    lv_obj_set_width(masthead, LV_PCT(100));
+    lv_obj_set_height(masthead, CALENDAR_MASTHEAD_HEIGHT);
+    lv_obj_set_style_bg_color(masthead, lv_color_hex(CALENDAR_COLOR_MASTHEAD), 0);
+    lv_obj_set_style_bg_opa(masthead, LV_OPA_COVER, 0);
+    lv_obj_set_flex_flow(masthead, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(masthead, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    app_ui_make_passive(masthead, false);
 
-    (void)app_ui_icon_button_create(nav, APP_IMAGE_UI_CHEVRON_RIGHT, LV_SYMBOL_RIGHT,
-                                    APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY,
-                                    _calendar_next_event, state);
+    (void)app_ui_back_create(masthead, CALENDAR_COLOR_PAPER);
+    _calendar_nav_icon(masthead, APP_IMAGE_UI_CHEVRON_LEFT, LV_SYMBOL_LEFT,
+                       CALENDAR_COLOR_PAPER, _calendar_prev_event, state);
+    state->month_label = _calendar_month_label(masthead, "--");
+    lv_obj_set_style_text_color(state->month_label,
+                                lv_color_hex(CALENDAR_COLOR_PAPER), 0);
+    _calendar_nav_icon(masthead, APP_IMAGE_UI_CHEVRON_RIGHT, LV_SYMBOL_RIGHT,
+                       CALENDAR_COLOR_PAPER, _calendar_next_event, state);
 }
 
-static void _calendar_build_weekdays(calendar_page_state_t *state)
+static void _calendar_build_weekdays(lv_obj_t *parent)
 {
-    lv_obj_t *row = lv_obj_create(state->page.content);
+    lv_obj_t *row = lv_obj_create(parent);
     lv_obj_remove_style_all(row);
     lv_obj_set_width(row, LV_PCT(100));
     lv_obj_set_height(row, CALENDAR_WEEKDAY_HEIGHT);
@@ -534,16 +591,32 @@ static void _calendar_build_weekdays(calendar_page_state_t *state)
         lv_obj_set_flex_grow(label, 1);
         lv_obj_add_style(label, &s_weekday_label, 0);
         lv_obj_set_style_text_font(label, app_ui_font(APP_THEME_FONT_SMALL), 0);
+        const bool is_weekend = weekday == 0 || weekday == 6;
+        lv_obj_set_style_text_color(
+            label,
+            lv_color_hex(is_weekend ? CALENDAR_COLOR_RUST : CALENDAR_COLOR_INK),
+            0);
         lv_label_set_text(label, _calendar_weekday_text(weekday));
     }
 }
 
 static void _calendar_build_body(calendar_page_state_t *state)
 {
-    _calendar_build_nav(state);
-    _calendar_build_weekdays(state);
+    lv_obj_t *body = lv_obj_create(state->root);
+    lv_obj_remove_style_all(body);
+    lv_obj_set_width(body, LV_PCT(100));
+    lv_obj_set_height(body, 0);
+    lv_obj_set_flex_grow(body, 1);
+    lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(body, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_all(body, CALENDAR_BODY_PAD, 0);
+    lv_obj_set_style_pad_row(body, 4, 0);
+    app_ui_make_passive(body, false);
 
-    state->grid = lv_obj_create(state->page.content);
+    _calendar_build_weekdays(body);
+
+    state->grid = lv_obj_create(body);
     lv_obj_remove_style_all(state->grid);
     lv_obj_set_width(state->grid, LV_PCT(100));
     lv_obj_set_height(state->grid, 0);
@@ -554,14 +627,19 @@ static void _calendar_build_body(calendar_page_state_t *state)
     lv_obj_add_style(state->grid, &s_grid, 0);
     app_ui_make_passive(state->grid, false);
 
-    lv_obj_t *footer = app_ui_button_row_create(state->page.content, APP_UI_ROW_HEIGHT_TALL);
+    lv_obj_t *footer = app_ui_button_row_create(body, APP_UI_ROW_HEIGHT_TALL);
     lv_obj_set_style_pad_column(footer, APP_UI_GAP_TIGHT, 0);
-    lv_obj_t *pick = app_ui_button_create(footer, "", _calendar_pick, state);
-    lv_obj_set_style_radius(pick, APP_UI_RADIUS_CARD, 0);
+    lv_obj_t *pick = app_ui_button_target_create(footer, 0, LV_PCT(100), _calendar_pick, state);
+    lv_obj_set_flex_grow(pick, 1);
+    lv_obj_set_style_bg_color(pick, lv_color_hex(CALENDAR_COLOR_INK), 0);
+    lv_obj_set_style_bg_opa(pick, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(pick, 9, 0);
     lv_obj_set_style_pad_hor(pick, APP_UI_GAP, 0);
     lv_obj_set_style_pad_ver(pick, APP_UI_GAP_TIGHT, 0);
-    lv_obj_set_style_radius(pick, APP_UI_RADIUS_CARD, LV_STATE_PRESSED);
-    state->date_label = lv_obj_get_child(pick, 0);
+    lv_obj_set_style_bg_color(pick, lv_color_hex(0x394360), LV_STATE_PRESSED);
+    state->date_label = lv_label_create(pick);
+    lv_obj_set_style_text_font(state->date_label, app_ui_font(APP_THEME_FONT_BODY), 0);
+    lv_obj_set_style_text_color(state->date_label, lv_color_hex(CALENDAR_COLOR_PAPER), 0);
     lv_obj_align(state->date_label, LV_ALIGN_TOP_LEFT, 0, 0);
     lv_label_set_text(state->date_label, "--");
     state->detail_label = lv_label_create(pick);
@@ -570,19 +648,28 @@ static void _calendar_build_body(calendar_page_state_t *state)
     lv_obj_align(state->detail_label, LV_ALIGN_BOTTOM_LEFT, 0, 0);
     _calendar_set_detail(state, "等待有效时间", CALENDAR_COLOR_WARNING);
     lv_obj_t *edit = app_ui_image(pick, APP_IMAGE_UI_EDIT, LV_SYMBOL_EDIT, 28);
-    app_ui_icon_set_color(edit, APP_UI_COLOR_RAIN);
+    app_ui_icon_set_color(edit, CALENDAR_COLOR_PAPER);
     lv_obj_align(edit, LV_ALIGN_RIGHT_MID, 0, 0);
-    lv_obj_t *today = app_ui_button_create(footer, "今天", _calendar_today_event, state);
-    lv_obj_set_flex_grow(today, 0);
-    lv_obj_set_size(today, APP_UI_ROW_HEIGHT, APP_UI_ROW_HEIGHT);
+    lv_obj_t *today = app_ui_button_target_create(footer, APP_UI_ROW_HEIGHT_TALL, LV_PCT(100),
+        _calendar_today_event, state);
+    lv_obj_set_style_bg_color(today, lv_color_hex(CALENDAR_COLOR_MASTHEAD), 0);
+    lv_obj_set_style_bg_color(today, lv_color_hex(CALENDAR_COLOR_ARROW_INK), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(today, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(today, 9, 0);
+    lv_obj_t *today_label = lv_label_create(today);
+    lv_obj_set_style_text_font(today_label, app_ui_font(APP_THEME_FONT_BODY), 0);
+    lv_obj_set_style_text_color(today_label, lv_color_hex(0xFFFFFF), 0);
+    lv_label_set_text(today_label, "今天");
+    lv_obj_center(today_label);
 }
 
 static void _calendar_mount(const app_manager_page_context_t *context)
 {
     calendar_page_state_t *state = context->state;
     _calendar_styles_init();
-    app_ui_page_create_task(&state->page, "日历", APP_UI_PAGE_FOCUS);
-    lv_obj_set_style_pad_row(state->page.content, 4, 0);
+    state->root = app_ui_root_create(context->screen, CALENDAR_COLOR_PAPER);
+    lv_obj_set_flex_flow(state->root, LV_FLEX_FLOW_COLUMN);
+    _calendar_build_masthead(state);
     _calendar_build_body(state);
     _calendar_sync(state);
     state->refresh_timer = app_ui_timer_create_passive(_calendar_refresh_timer,
@@ -618,7 +705,8 @@ static void _calendar_unmount(const app_manager_page_context_t *context)
         state->refresh_timer = NULL;
     }
     _calendar_dismiss(state);
-    app_ui_page_destroy(&state->page);
+    lv_obj_delete(state->root);
+    state->root = NULL;
     state->month_label = NULL;
     state->date_label = NULL;
     state->detail_label = NULL;

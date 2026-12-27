@@ -22,7 +22,7 @@ static const char *const k_preset_text[3] = {"25 分 / 5 分", "45 分 / 10 分"
 typedef struct clock_focus_state
 {
     app_ui_page_t page;
-    lv_obj_t *ring;
+    lv_obj_t *progress;
     lv_obj_t *value_label;
     lv_obj_t *phase_label;
     lv_obj_t *cycle_label;
@@ -32,10 +32,7 @@ typedef struct clock_focus_state
     lv_obj_t *btn_primary;
     lv_timer_t *refresh_timer;
     uint32_t preset;
-    uint32_t last_span;
-    uint32_t last_total;
     uint32_t last_color;
-    uint32_t last_phase_color;
     uint32_t last_cycles;
     char last_value[12];
     char last_phase_text[16];
@@ -98,16 +95,17 @@ static void _focus_render(clock_focus_state_t *state)
     const uint32_t phase_total = phase == TIMER_SERVICE_FOCUS_WORK ?
                                  snapshot.focus_work_ms :
                                  snapshot.focus_break_ms;
-    const uint32_t color = view == TIMER_SERVICE_PAUSED ? APP_UI_COLOR_MUTED :
-                           APP_UI_COLOR_SUN;
-    if (state->last_span != snapshot.focus_remaining_ms ||
-            state->last_total != phase_total || state->last_color != color)
+    const uint32_t accent = view == TIMER_SERVICE_RUNNING ?
+                            CLOCK_COLOR_COUNTDOWN : CLOCK_COLOR_SOFT;
+    const uint32_t fill = view == TIMER_SERVICE_RUNNING ?
+                          0x18506AU : CLOCK_COLOR_TRACK;
+    if (state->last_color != accent)
     {
-        state->last_span = snapshot.focus_remaining_ms;
-        state->last_total = phase_total;
-        state->last_color = color;
-        clock_ui_ring_update(state->ring, running,
-                             snapshot.focus_remaining_ms, phase_total, color);
+        state->last_color = accent;
+        lv_obj_set_style_bg_color(state->progress, lv_color_hex(fill),
+                                  LV_PART_INDICATOR);
+        lv_obj_set_style_text_color(state->phase_label,
+                                    lv_color_hex(accent), 0);
     }
     if (state->last_cycles != snapshot.focus_completed_cycles)
     {
@@ -119,6 +117,7 @@ static void _focus_render(clock_focus_state_t *state)
     }
 
     const uint32_t progress = running ? _focus_phase_progress(&snapshot) : 0U;
+    lv_bar_set_value(state->progress, (int32_t)progress, LV_ANIM_OFF);
     if (running)
     {
         const uint32_t phase_left = (phase_total + 59999U) / 60000U;
@@ -148,14 +147,6 @@ static void _focus_render(clock_focus_state_t *state)
         phase_text = phase == TIMER_SERVICE_FOCUS_WORK ? "专注中" : "休息中";
     }
     _focus_show_phase(state, phase_text);
-    const uint32_t phase_color = view == TIMER_SERVICE_RUNNING ?
-                                 APP_UI_COLOR_SUN : APP_UI_COLOR_MUTED;
-    if (state->last_phase_color != phase_color)
-    {
-        state->last_phase_color = phase_color;
-        lv_obj_set_style_text_color(state->phase_label,
-                                    lv_color_hex(phase_color), 0);
-    }
     if (state->last_phase != phase)
     {
         state->last_phase = phase;
@@ -171,7 +162,7 @@ static void _focus_render(clock_focus_state_t *state)
         app_ui_sheet_dismiss(state->sheet);
         state->sheet = NULL;
         clock_ui_controls_set(state->btn_primary, state->options, view);
-        clock_ui_pulse(state->ring);
+        clock_ui_pulse(state->progress);
     }
 }
 
@@ -299,7 +290,7 @@ static void _focus_mount(const app_manager_page_context_t *context)
 {
     clock_focus_state_t *state = context->state;
     memset(state, 0, sizeof(*state));
-    app_ui_page_create_task(&state->page, "专注", APP_UI_PAGE_FOCUS);
+    clock_ui_page_create(&state->page, "专注");
     state->options = app_ui_page_set_action(&state->page, APP_IMAGE_UI_EDIT, LV_SYMBOL_EDIT,
                                             _focus_options, state);
     lv_obj_t *stage = lv_obj_create(state->page.content);
@@ -311,17 +302,34 @@ static void _focus_mount(const app_manager_page_context_t *context)
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(stage, APP_UI_GAP, 0);
     app_ui_make_passive(stage, false);
-    state->ring = app_ui_ring_create(stage, 232, 12, APP_UI_COLOR_TRACK);
-    state->phase_label = clock_ui_label_create(state->ring, "准备",
-        APP_THEME_FONT_SMALL, APP_UI_COLOR_SUN);
+    /* A vertical bar fills from the bottom with the completed share of this phase. */
+    state->progress = lv_bar_create(stage);
+    lv_obj_set_size(state->progress, 212, 232);
+    lv_bar_set_range(state->progress, 0, 100);
+    /* Inset the fill inside the rounded frame so it never paints over the rim
+     * or requires an extra masked draw layer as the height changes. */
+    lv_obj_set_style_pad_all(state->progress, 12, 0);
+    lv_obj_set_style_radius(state->progress, 32, 0);
+    lv_obj_set_style_radius(state->progress, 20, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(state->progress,
+                              lv_color_hex(CLOCK_COLOR_PANEL), 0);
+    lv_obj_set_style_bg_color(state->progress,
+                              lv_color_hex(CLOCK_COLOR_TRACK),
+                              LV_PART_INDICATOR);
+    lv_obj_set_style_border_width(state->progress, 2, 0);
+    lv_obj_set_style_border_color(state->progress,
+                                  lv_color_hex(CLOCK_COLOR_TRACK), 0);
+    app_ui_make_passive(state->progress, false);
+    state->phase_label = clock_ui_label_create(state->progress, "准备",
+        APP_THEME_FONT_SMALL, CLOCK_COLOR_SOFT);
     lv_obj_align(state->phase_label, LV_ALIGN_CENTER, 0, -54);
-    state->value_label = clock_ui_label_create(state->ring, "25:00",
-        APP_THEME_FONT_HUGE, APP_UI_COLOR_TEXT);
+    state->value_label = clock_ui_label_create(state->progress, "25:00",
+        APP_THEME_FONT_HUGE, CLOCK_COLOR_INK);
     lv_obj_center(state->value_label);
-    state->cycle_label = clock_ui_label_create(state->ring, "已完成 0 轮",
-        APP_THEME_FONT_SMALL, APP_UI_COLOR_MUTED);
+    state->cycle_label = clock_ui_label_create(state->progress, "已完成 0 轮",
+        APP_THEME_FONT_SMALL, CLOCK_COLOR_SOFT);
     lv_obj_align(state->cycle_label, LV_ALIGN_CENTER, 0, 54);
-    state->plan_label = clock_ui_label_create(stage, "", APP_THEME_FONT_SMALL, APP_UI_COLOR_MUTED);
+    state->plan_label = clock_ui_label_create(stage, "", APP_THEME_FONT_SMALL, CLOCK_COLOR_SOFT);
     state->btn_primary = clock_ui_primary_create(state->page.content, _focus_primary_event, state);
     state->refresh_timer = app_ui_timer_create_passive(_focus_refresh, 250U, state);
     _focus_render(state);
@@ -346,9 +354,6 @@ static void _focus_resume(const app_manager_page_context_t *context)
     state->state_valid = false;
     state->last_phase = TIMER_SERVICE_FOCUS_WORK;
     state->last_cycles = UINT32_MAX;
-    state->last_span = UINT32_MAX;
-    state->last_total = UINT32_MAX;
-    state->last_phase_color = UINT32_MAX;
     state->last_value[0] = '\0';
     state->last_phase_text[0] = '\0';
     state->last_plan[0] = '\0';

@@ -117,11 +117,13 @@ static time_t _home_clock(home_face_t *face)
         app_ui_label_set_text_if(face->time, "--:--");
         app_ui_label_set_text_if(face->seconds, "--");
         _home_ring_clear(face);
+        home_face_set_hour(face, -1);
         app_ui_label_set_text_if(face->date, "日期未知");
         app_ui_label_set_text_if(face->quality, "时间不可用");
         lv_obj_set_hidden(face->quality, false);
         return -1;
     }
+    home_face_set_hour(face, local.tm_hour);
     char text[48];
     strftime(text, sizeof(text), "%H:%M", &local);
     app_ui_label_set_text_if(face->time, text);
@@ -205,7 +207,7 @@ static void _home_event(event_bus_msg_id_t id, uint32_t subtype, const void *pay
 static void _home_mount(const app_manager_page_context_t *context)
 {
     home_page_state_t *state = context->state;
-    home_face_create(&state->face);
+    home_face_create(&state->face, context->screen);
 }
 
 static void _home_subscribe(event_bus_sub_handle_t *handle, event_bus_msg_id_t id,
@@ -226,6 +228,10 @@ static void _home_resume(const app_manager_page_context_t *context)
 {
     home_page_state_t *state = context->state;
     home_face_t *face = &state->face;
+    if (face->root == NULL)
+    {
+        return;
+    }
     _home_subscribe(&state->power, POWER_SERVICE_MSG, POWER_SERVICE_MSG_SUB_TYPE_SNAPSHOT_UPDATE, state);
     _home_subscribe(&state->quality, TIME_SERVICE_MSG, TIME_SERVICE_MSG_SUB_TYPE_QUALITY, state);
     if (face->weather != NULL)
@@ -276,7 +282,10 @@ static void _home_unmount(const app_manager_page_context_t *context)
 {
     home_page_state_t *state = context->state;
     (void)lv_anim_delete(&state->face, NULL);
-    app_ui_page_destroy(&state->face.page);
+    if (state->face.root != NULL)
+    {
+        lv_obj_delete(state->face.root);
+    }
     memset(&state->face, 0, sizeof(state->face));
 }
 

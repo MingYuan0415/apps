@@ -8,6 +8,17 @@
 
 #include <string.h>
 
+const app_ui_palette_t notes_palette =
+{
+    .background = NOTES_COLOR_BACKGROUND,
+    .surface = NOTES_COLOR_SURFACE,
+    .sheet = 0x22232F,
+    .pressed = 0x414351,
+    .ink = NOTES_COLOR_PAPER,
+    .muted = 0xCAC7D5,
+    .accent = NOTES_COLOR_GOLD,
+};
+
 static bool _notes_line_blank(const char *start, const char *end)
 {
     const uint8_t *cursor = (const uint8_t *)start;

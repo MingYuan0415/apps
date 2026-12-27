@@ -11,6 +11,17 @@
  * wall-clock deadline, so it is deterministic and needs no tick source. */
 #define RECORDER_ROOT_RECEIPT_POLLS 20U
 
+const app_ui_palette_t recorder_palette =
+{
+    .background = RECORDER_COLOR_BACKGROUND,
+    .surface = RECORDER_COLOR_SURFACE,
+    .sheet = 0x301E32,
+    .pressed = RECORDER_COLOR_PRESSED,
+    .ink = RECORDER_COLOR_TEXT,
+    .muted = RECORDER_COLOR_METADATA,
+    .accent = RECORDER_COLOR_ACCENT,
+};
+
 typedef struct recorder_root_state
 {
     app_ui_page_t page;
@@ -18,8 +29,8 @@ typedef struct recorder_root_state
     lv_obj_t *status_label;
     lv_obj_t *record_button;
     lv_obj_t *primary_caption;
-    lv_obj_t *options;
-    lv_obj_t *sheet;
+    lv_obj_t *pause_button;
+    lv_obj_t *progress;
     lv_obj_t *meta_label;
     lv_obj_t *library_count_label;
     lv_timer_t *refresh_timer;
@@ -27,7 +38,6 @@ typedef struct recorder_root_state
     esp_err_t local_error; /**< Rejected command the snapshot cannot report. */
     uint32_t last_duration_ms;
     uint32_t receipt_polls;
-    bool can_pause;
     bool saved_receipt;
     bool limit_reached;
 } recorder_root_state_t;
@@ -35,10 +45,27 @@ typedef struct recorder_root_state
 _Static_assert(sizeof(recorder_root_state_t) <= APP_MANAGER_PAGE_STATE_BYTES,
                "Recorder root state exceeds the lifecycle arena slot");
 
-static void _root_dismiss(recorder_root_state_t *state)
+static void _root_controls(recorder_root_state_t *state, bool active, bool paused, bool playing)
 {
-    app_ui_sheet_dismiss(state->sheet);
-    state->sheet = NULL;
+    const bool stop = active || playing;
+    app_ui_icon_button_set(state->record_button, stop ? APP_IMAGE_UI_STOP : APP_IMAGE_UI_RECORD,
+                           stop ? LV_SYMBOL_STOP : LV_SYMBOL_AUDIO, APP_UI_BUTTON_SECONDARY);
+    const uint32_t accent = playing ? 0x88DFC9 : 0xFF5174;
+    lv_obj_set_style_bg_color(state->record_button,
+                              lv_color_hex(stop ? accent : RECORDER_COLOR_SURFACE), 0);
+    lv_obj_set_style_bg_color(state->record_button, lv_color_hex(stop ? 0xFFC0D2 : RECORDER_COLOR_PRESSED),
+                              LV_STATE_PRESSED);
+    lv_obj_set_style_border_color(state->record_button, lv_color_hex(accent), 0);
+    app_ui_icon_button_set_color(state->record_button, stop ? RECORDER_COLOR_BACKGROUND : accent);
+    app_ui_label_set_text_if(state->primary_caption, active ? "停止并保存" : "");
+    if (active)
+    {
+        app_ui_icon_button_set(state->pause_button, paused ? APP_IMAGE_UI_PLAY : APP_IMAGE_UI_PAUSE,
+                               paused ? LV_SYMBOL_PLAY : LV_SYMBOL_PAUSE, APP_UI_BUTTON_SECONDARY);
+        app_ui_icon_button_set_color(state->pause_button, RECORDER_COLOR_ACCENT);
+    }
+    lv_obj_set_style_bg_color(state->progress, lv_color_hex(playing ? accent : RECORDER_COLOR_ACCENT),
+                              LV_PART_INDICATOR);
 }
 
 static void _root_render(recorder_root_state_t *state)
@@ -51,9 +78,9 @@ static void _root_render(recorder_root_state_t *state)
         app_ui_set_status_text(state->status_label, "录音服务不可用",
                                APP_UI_STATUS_ERROR);
         app_ui_label_set_text_if(state->meta_label, "存储卡未挂载");
-        _root_dismiss(state);
-        state->can_pause = false;
-        recorder_ui_set_visible(state->options, false);
+        lv_bar_set_value(state->progress, 0, LV_ANIM_OFF);
+        recorder_ui_set_visible(state->pause_button, false);
+        app_ui_label_set_text_if(state->library_count_label, "无法读取");
         lv_obj_add_state(state->record_button, LV_STATE_DISABLED);
         return;
     }
@@ -86,42 +113,39 @@ static void _root_render(recorder_root_state_t *state)
     {
         --state->receipt_polls;
     }
-    if (state->last_state != (uint32_t)snapshot.state || snapshot.operation_pending)
-    {
-        _root_dismiss(state);
-    }
     if (state->last_state != (uint32_t)snapshot.state)
     {
-        app_ui_icon_button_set(state->record_button,
-                               active || playing ? APP_IMAGE_UI_STOP : APP_IMAGE_UI_RECORD,
-                               active || playing ? LV_SYMBOL_STOP : LV_SYMBOL_AUDIO,
-                               playing ? APP_UI_BUTTON_PRIMARY : APP_UI_BUTTON_DANGER);
-        app_ui_label_set_text_if(state->primary_caption, active ? "停止并保存" : "");
+        _root_controls(state, active, paused, playing);
     }
-    state->can_pause = active && !snapshot.operation_pending;
-    recorder_ui_set_visible(state->options, state->can_pause);
+    recorder_ui_set_visible(state->pause_button, active && !snapshot.operation_pending);
     state->last_state = (uint32_t)snapshot.state;
     if (active || snapshot.duration_ms > 0U)
     {
         state->last_duration_ms = snapshot.duration_ms;
     }
 
-    /* lv_label_set_text compares the pointer, not the contents, so passing a
-     * stack buffer reallocated and invalidated the HUGE label on every poll. */
-    recorder_ui_format_mmss(snapshot.duration_ms, text, sizeof(text));
+    const uint32_t elapsed = playing ? snapshot.playback_position_ms : snapshot.duration_ms;
+    const uint32_t limit = playing ? snapshot.playback_duration_ms : snapshot.max_duration_ms;
+    const uint32_t bounded = elapsed < limit ? elapsed : limit;
+    const int32_t progress = limit > 0U ? (int32_t)((uint64_t)bounded * 1000U / limit) : 0;
+    lv_bar_set_value(state->progress, progress, LV_ANIM_OFF);
+    recorder_ui_format_mmss(elapsed, text, sizeof(text));
     app_ui_label_set_text_if(state->duration_label, text);
 
-    /* One meta line carries capacity, the configured limit and the library
-     * size, so no state needs an extra row. */
     const uint32_t library_count = (uint32_t)snapshot.file_count;
     if (!snapshot.storage_ready)
     {
         app_ui_label_set_text_if(state->meta_label, "存储卡未挂载");
     }
-    else if (recording)
+    else if (playing)
     {
-        /* The countdown to the configured limit belongs next to the limit it
-         * counts down to, not in the status line. */
+        char duration[16];
+        recorder_ui_format_mmss(snapshot.playback_duration_ms, duration, sizeof(duration));
+        (void)snprintf(text, sizeof(text), "时长 %s", duration);
+        app_ui_label_set_text_if(state->meta_label, text);
+    }
+    else if (active)
+    {
         const uint32_t remaining_ms = snapshot.max_duration_ms >
                                       snapshot.duration_ms ?
                                       snapshot.max_duration_ms - snapshot.duration_ms :
@@ -162,8 +186,11 @@ static void _root_render(recorder_root_state_t *state)
     }
     else if (recording)
     {
-        app_ui_set_status_text(state->status_label, "录音中",
-                               APP_UI_STATUS_ACCENT);
+        if (strcmp(lv_label_get_text(state->status_label), "录音中") != 0)
+        {
+            lv_label_set_text(state->status_label, "录音中");
+            lv_obj_set_style_text_color(state->status_label, lv_color_hex(RECORDER_COLOR_ACCENT), 0);
+        }
     }
     else if (paused)
     {
@@ -294,11 +321,6 @@ static void _root_primary_event(lv_event_t *event)
     _root_render(state);
 }
 
-static void _root_close(lv_event_t *event)
-{
-    _root_dismiss(lv_event_get_user_data(event));
-}
-
 static void _root_secondary_event(lv_event_t *event)
 {
     if (lv_event_get_code(event) != LV_EVENT_CLICKED)
@@ -312,7 +334,6 @@ static void _root_secondary_event(lv_event_t *event)
     {
         return;
     }
-    _root_dismiss(state);
     if ((uint32_t)snapshot.state != state->last_state)
     {
         _root_render(state);
@@ -324,22 +345,6 @@ static void _root_secondary_event(lv_event_t *event)
                              recorder_service_resume() : ESP_ERR_INVALID_STATE;
     state->local_error = result;
     _root_render(state);
-}
-
-static void _root_options(lv_event_t *event)
-{
-    recorder_root_state_t *state = lv_event_get_user_data(event);
-    _root_render(state);
-    const bool recording = state->last_state == (uint32_t)RECORDER_SERVICE_RECORDING;
-    if (!state->can_pause)
-    {
-        return;
-    }
-    state->sheet = app_ui_options_open(state->page.root, recording ? "暂停录音" : "继续录音",
-                                       _root_close, state);
-    (void)app_ui_sheet_add_icon(state->sheet, recording ? APP_IMAGE_UI_PAUSE : APP_IMAGE_UI_PLAY,
-                                recording ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY, APP_UI_BUTTON_PRIMARY,
-                                _root_secondary_event, state);
 }
 
 static void _root_open_files(lv_event_t *event)
@@ -355,46 +360,69 @@ static void _root_mount(const app_manager_page_context_t *context)
     recorder_root_state_t *state = context->state;
     memset(state, 0, sizeof(*state));
     state->last_state = UINT32_MAX;
-    app_ui_page_create_task(&state->page, "录音", APP_UI_PAGE_FOCUS);
-    state->options = app_ui_page_set_action(&state->page, APP_IMAGE_UI_MORE,
-                                            LV_SYMBOL_LIST, _root_options, state);
-    lv_obj_set_flex_align(state->page.content, LV_FLEX_ALIGN_SPACE_EVENLY,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    state->duration_label = lv_label_create(state->page.content);
+    app_ui_page_create_task(&state->page, NULL, APP_UI_PAGE_FOCUS);
+    app_ui_page_set_palette(&state->page, &recorder_palette);
+    lv_obj_t *body = state->page.content;
+    lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(body, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(body, 4, 0);
+
+    state->status_label = app_ui_add_body_label(body, "就绪");
+    lv_obj_set_style_text_align(state->status_label, LV_TEXT_ALIGN_CENTER, 0);
+    state->duration_label = lv_label_create(body);
     lv_obj_set_width(state->duration_label, LV_PCT(100));
     lv_obj_set_style_text_align(state->duration_label, LV_TEXT_ALIGN_CENTER,
                                 0);
     lv_obj_set_style_text_color(state->duration_label,
-                                lv_color_hex(APP_UI_COLOR_TEXT), 0);
+                                lv_color_hex(RECORDER_COLOR_TEXT), 0);
     lv_obj_set_style_text_font(state->duration_label,
-                               app_ui_font(APP_THEME_FONT_HUGE), 0);
+                               app_ui_font(APP_THEME_FONT_TITLE), 0);
     lv_label_set_text(state->duration_label, "0:00");
 
-    state->status_label = app_ui_add_body_label(state->page.content, "就绪");
-    lv_obj_set_width(state->status_label, LV_PCT(100));
-    lv_obj_set_style_text_align(state->status_label, LV_TEXT_ALIGN_CENTER, 0);
+    state->progress = lv_bar_create(body);
+    lv_obj_set_size(state->progress, LV_PCT(88), 7);
+    lv_obj_set_style_bg_color(state->progress, lv_color_hex(RECORDER_COLOR_PRESSED), 0);
+    lv_bar_set_range(state->progress, 0, 1000);
+    app_ui_make_passive(state->progress, false);
+    state->meta_label = app_ui_add_body_label(body, "--");
+    lv_obj_set_style_text_align(state->meta_label, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_font(state->meta_label, app_ui_font(APP_THEME_FONT_SMALL), 0);
+    lv_obj_set_style_text_color(state->meta_label, lv_color_hex(RECORDER_COLOR_METADATA), 0);
 
-    state->record_button = app_ui_icon_button_create(state->page.content,
-        APP_IMAGE_UI_RECORD, LV_SYMBOL_AUDIO, 104, APP_UI_BUTTON_DANGER, _root_primary_event, state);
-    lv_obj_set_style_border_width(state->record_button, 3, 0);
-    lv_obj_set_style_border_color(state->record_button, lv_color_hex(APP_UI_COLOR_WARNING), 0);
-
-    /* Keep the save consequence visible while recording, including pause. */
-    state->primary_caption = lv_label_create(state->page.content);
+    lv_obj_t *action = lv_obj_create(body);
+    lv_obj_remove_style_all(action);
+    lv_obj_set_size(action, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(action, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(action, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(action, 4, 0);
+    app_ui_make_passive(action, false);
+    lv_obj_t *action_row = app_ui_button_row_create(action, 100);
+    lv_obj_set_flex_align(action_row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(action_row, APP_UI_GAP_TIGHT, 0);
+    state->record_button = app_ui_icon_button_create(action_row, APP_IMAGE_UI_RECORD,
+        LV_SYMBOL_AUDIO, 100, APP_UI_BUTTON_SECONDARY, _root_primary_event, state);
+    lv_obj_set_style_border_width(state->record_button, 4, 0);
+    lv_obj_set_style_opa(state->record_button, LV_OPA_40, LV_STATE_DISABLED);
+    state->pause_button = app_ui_icon_button_create(action_row, APP_IMAGE_UI_PAUSE,
+        LV_SYMBOL_PAUSE, 64, APP_UI_BUTTON_SECONDARY, _root_secondary_event, state);
+    lv_obj_set_style_bg_color(state->pause_button, lv_color_hex(RECORDER_COLOR_SURFACE), 0);
+    lv_obj_set_style_bg_color(state->pause_button, lv_color_hex(RECORDER_COLOR_PRESSED),
+                              LV_STATE_PRESSED);
+    state->primary_caption = lv_label_create(action);
+    lv_obj_set_width(state->primary_caption, LV_PCT(100));
+    lv_obj_set_height(state->primary_caption,
+                      lv_font_get_line_height(app_ui_font(APP_THEME_FONT_SMALL)));
+    lv_obj_set_style_text_align(state->primary_caption, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_text_font(state->primary_caption, app_ui_font(APP_THEME_FONT_SMALL), 0);
-    lv_obj_set_style_text_color(state->primary_caption, lv_color_hex(APP_UI_COLOR_TEXT), 0);
+    lv_obj_set_style_text_color(state->primary_caption, lv_color_hex(RECORDER_COLOR_TEXT), 0);
     lv_label_set_text(state->primary_caption, "");
     app_ui_make_passive(state->primary_caption, false);
 
-    state->meta_label = app_ui_add_body_label(state->page.content, "--");
-    lv_obj_set_width(state->meta_label, LV_PCT(100));
-    lv_obj_set_style_text_align(state->meta_label, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_text_font(state->meta_label,
-                               app_ui_font(APP_THEME_FONT_SMALL), 0);
-    lv_obj_set_style_text_color(state->meta_label,
-                                lv_color_hex(APP_UI_COLOR_FAINT), 0);
-
-    lv_obj_t *library = app_ui_group_create(state->page.content);
+    lv_obj_t *library = app_ui_group_create(body);
+    lv_obj_set_style_bg_color(library, lv_color_hex(RECORDER_COLOR_SURFACE), 0);
     (void)app_ui_group_add_entry(library, "播放库",
                                  &state->library_count_label,
                                  _root_open_files, NULL);
@@ -407,7 +435,6 @@ static void _root_mount(const app_manager_page_context_t *context)
 static esp_err_t _root_pause(const app_manager_page_context_t *context)
 {
     recorder_root_state_t *state = context->state;
-    _root_dismiss(state);
     if (state->refresh_timer != NULL)
     {
         lv_timer_pause(state->refresh_timer);
