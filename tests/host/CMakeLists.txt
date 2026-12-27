@@ -242,6 +242,7 @@ add_executable(home_shortcuts_test
 )
 
 target_include_directories(home_shortcuts_test PRIVATE
+    ../../common/include
     include
     ../../home_app/src
     ../../../app_manager/app_core/include

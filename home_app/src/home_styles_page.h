@@ -25,6 +25,12 @@ typedef struct home_style_session
  */
 home_style_session_t *home_style_session_get(void);
 
+/** @brief Reserve style edits for the picker or an incoming wallpaper commit. */
+bool home_style_try_edit(void);
+
+/** @brief Release a successful home_style_try_edit() reservation. */
+void home_style_end_edit(void);
+
 /** @brief Home face carousel and its SD wallpaper picker. */
 extern const app_manager_page_definition_t home_styles_page_definition;
 

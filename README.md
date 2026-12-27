@@ -91,6 +91,10 @@ drivers directly.
     read failure twice. If the card is removed or the image is missing or
     invalid, the lighthouse appears. Home checks again when the card is
     remounted or its contents change.
+    A paired phone can set a wallpaper or restore the lighthouse. Home checks
+    the photo at native size before saving. The new face appears immediately
+    on an active Home screen or when Home next resumes. While the local style
+    picker is open, the phone can upload a file and retry applying it later.
   - On every face, pull down from the middle of the top edge for the control
     center and timers. Swipe left for up to four favorite Apps, two per row.
     Swipe right from favorites to return. Two dots mark the current page.

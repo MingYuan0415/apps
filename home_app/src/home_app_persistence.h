@@ -2,6 +2,7 @@
 #define __HOME_APP_PERSISTENCE_H__
 
 #include "home_shortcuts.h"
+#include "home_wallpaper.h"
 
 #include "esp_err.h"
 
@@ -17,8 +18,6 @@ typedef enum home_style
     HOME_STYLE_PHOTO,
     HOME_STYLE_COUNT
 } home_style_t;
-
-#define HOME_WALLPAPER_BYTES 256U
 
 /** @brief Switching faces preserves the last wallpaper selection. */
 typedef struct home_style_prefs

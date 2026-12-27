@@ -21,6 +21,20 @@
 #define HOME_GRID_TOP      130
 #define HOME_POLL_MS       50
 
+/* Carousel positions are independent of the saved style IDs. */
+static const home_style_t s_card_order[HOME_STYLE_COUNT] =
+{
+    HOME_STYLE_AQUARIUM, HOME_STYLE_TODAY, HOME_STYLE_PHOTO
+};
+
+typedef struct home_style_card
+{
+    lv_obj_t *root;
+    lv_obj_t *clock;
+    lv_obj_t *date;
+    int32_t offset;
+} home_style_card_t;
+
 typedef struct home_gallery
 {
     lv_obj_t *panel;
@@ -40,14 +54,13 @@ typedef struct home_styles_page
     home_style_session_t *session;
     home_style_prefs_t draft;
     home_style_prefs_t selection;
+    bool editing;
     bool browsing;
     int32_t scroll_y;
 
     lv_obj_t *root;
-    lv_obj_t *cards[HOME_STYLE_COUNT];
+    home_style_card_t cards[HOME_STYLE_COUNT];
     lv_obj_t *title;
-    lv_obj_t *clock;
-    lv_obj_t *date;
     lv_obj_t *choose;
     lv_obj_t *apply;
     int32_t width;
@@ -85,6 +98,14 @@ static lv_obj_t *_home_styles_label(lv_obj_t *parent, const char *text, app_them
     return label;
 }
 
+static lv_obj_t *_home_styles_readout(lv_obj_t *card, app_theme_font_id_t font)
+{
+    /* Keep each readout on one line as the card shrinks and slides off screen. */
+    lv_obj_t *label = _home_styles_label(card, "", font);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_CLIP);
+    return label;
+}
+
 static bool _home_styles_current(const home_styles_page_t *page)
 {
     const home_style_prefs_t *active = &page->session->prefs;
@@ -115,8 +136,11 @@ static void _home_styles_clock(home_styles_page_t *page)
         strftime(time, sizeof(time), "%H:%M", &local);
         snprintf(date, sizeof(date), "%d月%d日", local.tm_mon + 1, local.tm_mday);
     }
-    app_ui_label_set_text_if(page->clock, time);
-    app_ui_label_set_text_if(page->date, date);
+    for (int i = 0; i < HOME_STYLE_COUNT; ++i)
+    {
+        app_ui_label_set_text_if(page->cards[i].clock, time);
+        app_ui_label_set_text_if(page->cards[i].date, date);
+    }
     home_aquarium_clock(&page->tank, time, hour);
     home_dial_set_hour(&page->today, hour);
     lv_arc_set_angles(page->today.ring, 0, valid ? local.tm_sec * 6 : 0);
@@ -124,35 +148,17 @@ static void _home_styles_clock(home_styles_page_t *page)
 
 static home_style_t _home_styles_nearest(const home_styles_page_t *page, int offset)
 {
-    return (home_style_t)((offset + page->stride / 2) / page->stride);
-}
-
-static void _home_styles_readouts(home_styles_page_t *page, home_style_t focus)
-{
-    lv_obj_set_parent(page->clock, page->cards[focus]);
-    lv_obj_set_parent(page->date, page->cards[focus]);
-    const bool photo = focus == HOME_STYLE_PHOTO;
-    const bool tank = focus == HOME_STYLE_AQUARIUM;
-    lv_obj_set_hidden(page->clock, tank && page->tank.image != NULL);
-    lv_obj_align(page->clock, photo ? LV_ALIGN_TOP_LEFT : LV_ALIGN_CENTER,
-                 photo ? 14 : 0, photo ? 11 : 0);
-    if (tank)
-    {
-        lv_obj_align(page->date, LV_ALIGN_TOP_MID, 0, LV_PCT(26));
-    }
-    else if (photo)
-    {
-        lv_obj_align(page->date, LV_ALIGN_TOP_LEFT, 14, 50);
-    }
-    else
-    {
-        lv_obj_align(page->date, LV_ALIGN_BOTTOM_MID, 0, -10);
-    }
+    return s_card_order[(offset + page->stride / 2) / page->stride];
 }
 
 static void _home_styles_show(home_styles_page_t *page)
 {
-    static const char *const names[] = {"今日概览", "像素鱼缸", "照片时钟"};
+    static const char *const names[] =
+    {
+        [HOME_STYLE_AQUARIUM] = "像素鱼缸",
+        [HOME_STYLE_TODAY] = "今日概览",
+        [HOME_STYLE_PHOTO] = "照片时钟",
+    };
     const home_style_t focus = page->draft.style;
     app_ui_label_set_text_if(page->title, names[focus]);
     lv_obj_set_hidden(page->choose, focus != HOME_STYLE_PHOTO);
@@ -184,8 +190,8 @@ static void _home_styles_slide(void *context, int32_t offset)
     const int stride = page->stride;
     for (int i = 0; i < HOME_STYLE_COUNT; ++i)
     {
-        lv_obj_t *card = page->cards[i];
-        const int x = i * stride - offset;
+        lv_obj_t *card = page->cards[i].root;
+        const int x = page->cards[i].offset - offset;
         const int distance = abs(x) < stride ? abs(x) : stride;
         const int shrink = HOME_CARD_SHRINK * distance / stride;
         const int h = page->card_height - shrink;
@@ -194,20 +200,11 @@ static void _home_styles_slide(void *context, int32_t offset)
         lv_obj_set_style_opa(card, LV_OPA_COVER - (LV_OPA_COVER - LV_OPA_60) * distance / stride, 0);
         lv_obj_set_style_outline_opa(card, LV_OPA_COVER * (stride - distance) / stride, 0);
     }
-    const home_style_t nearest = _home_styles_nearest(page, offset);
-    if (lv_obj_get_parent(page->clock) != page->cards[nearest])
-    {
-        _home_styles_readouts(page, nearest);
-    }
-    const int distance = abs((int)nearest * stride - offset);
-    const int text_opa = LV_OPA_COVER * (stride - 2 * distance) / stride;
-    lv_obj_set_style_text_opa(page->clock, text_opa, 0);
-    lv_obj_set_style_text_opa(page->date, text_opa, 0);
 }
 
 static void _home_styles_snap(home_styles_page_t *page)
 {
-    const int target = page->draft.style * page->stride;
+    const int target = page->cards[page->draft.style].offset;
     if (page->offset == target)
     {
         (void)lv_anim_delete(page, _home_styles_slide);
@@ -479,9 +476,18 @@ static void _home_gallery_open(home_styles_page_t *page)
 /* A fallback face is safe to show, but cannot supply a saved filename. */
 static bool _home_styles_ready(home_styles_page_t *page)
 {
-    if (page->session->loaded)
+    if (page->editing && page->session->loaded)
     {
         return true;
+    }
+    if (!page->editing)
+    {
+        page->editing = home_style_try_edit();
+        if (!page->editing)
+        {
+            app_ui_toast_show(page->root, "正在更新壁纸，请稍后重试");
+            return false;
+        }
     }
     if (!home_style_session_get()->loaded)
     {
@@ -489,6 +495,7 @@ static bool _home_styles_ready(home_styles_page_t *page)
         return false;
     }
     memcpy(page->draft.wallpaper, page->session->prefs.wallpaper, sizeof(page->draft.wallpaper));
+    home_photo_select(&page->photo, photo_service_retain(page->session->wallpaper));
     _home_styles_show(page);
     return true;
 }
@@ -592,7 +599,7 @@ static void _home_styles_tap(lv_event_t *event)
     for (int i = 0; i < HOME_STYLE_COUNT; ++i)
     {
         lv_area_t bounds;
-        lv_obj_get_coords(page->cards[i], &bounds);
+        lv_obj_get_coords(page->cards[i].root, &bounds);
         if (page->press.x < bounds.x1 || page->press.x > bounds.x2 ||
                 page->press.y < bounds.y1 || page->press.y > bounds.y2)
         {
@@ -633,7 +640,7 @@ static void _home_styles_tick(lv_timer_t *timer)
         return;
     }
     _home_styles_clock(page);
-    const bool loading = page->draft.style != HOME_STYLE_TODAY &&
+    const bool loading = page->draft.style != HOME_STYLE_AQUARIUM &&
                          home_photo_refresh(&page->photo, page->draft.wallpaper);
     _home_styles_cache_photo(page);
     lv_timer_set_period(timer, loading ? HOME_POLL_MS : 1000);
@@ -665,7 +672,9 @@ static void _home_styles_cards(home_styles_page_t *page)
     for (int i = 0; i < HOME_STYLE_COUNT; ++i)
     {
         lv_obj_t *card = lv_obj_create(page->root);
-        page->cards[i] = card;
+        home_style_card_t *preview = &page->cards[s_card_order[i]];
+        preview->root = card;
+        preview->offset = i * page->stride;
         lv_obj_remove_style_all(card);
         app_ui_make_passive(card, false);
         lv_obj_set_style_radius(card, 15, 0);
@@ -676,17 +685,35 @@ static void _home_styles_cards(home_styles_page_t *page)
         lv_obj_set_style_outline_pad(card, 3, 0);
         lv_obj_set_style_outline_width(card, 3, 0);
     }
-    _home_styles_today(&page->today, page->cards[HOME_STYLE_TODAY], width * 7 / 10);
-    home_aquarium_create(&page->tank, page->cards[HOME_STYLE_AQUARIUM]);
-    home_photo_create(&page->photo, page->cards[HOME_STYLE_PHOTO]);
-    page->clock = _home_styles_label(page->root, "", APP_THEME_FONT_HEAD);
-    page->date = _home_styles_label(page->root, "", APP_THEME_FONT_SMALL);
+    home_style_card_t *tank = &page->cards[HOME_STYLE_AQUARIUM];
+    if (!home_aquarium_create(&page->tank, tank->root))
+    {
+        tank->clock = _home_styles_readout(tank->root, APP_THEME_FONT_HEAD);
+        lv_obj_center(tank->clock);
+    }
+    tank->date = _home_styles_readout(tank->root, APP_THEME_FONT_SMALL);
+    lv_obj_align(tank->date, LV_ALIGN_TOP_MID, 0, LV_PCT(26));
+
+    home_style_card_t *today = &page->cards[HOME_STYLE_TODAY];
+    _home_styles_today(&page->today, today->root, width * 7 / 10);
+    today->clock = _home_styles_readout(today->root, APP_THEME_FONT_HEAD);
+    lv_obj_center(today->clock);
+    today->date = _home_styles_readout(today->root, APP_THEME_FONT_SMALL);
+    lv_obj_align(today->date, LV_ALIGN_BOTTOM_MID, 0, -10);
+
+    home_style_card_t *photo = &page->cards[HOME_STYLE_PHOTO];
+    home_photo_create(&page->photo, photo->root);
+    photo->clock = _home_styles_readout(photo->root, APP_THEME_FONT_HEAD);
+    lv_obj_align(photo->clock, LV_ALIGN_TOP_LEFT, 14, 11);
+    photo->date = _home_styles_readout(photo->root, APP_THEME_FONT_SMALL);
+    lv_obj_align(photo->date, LV_ALIGN_TOP_LEFT, 14, 50);
     _home_styles_clock(page);
 }
 
 static void _home_styles_start(const app_manager_page_context_t *context)
 {
     home_styles_page_t *page = context->state;
+    page->editing = home_style_try_edit();
     page->session = home_style_session_get();
     page->draft = page->session->prefs;
     page->photo.current = photo_service_retain(page->session->wallpaper);
@@ -722,7 +749,7 @@ static void _home_styles_mount(const app_manager_page_context_t *context)
     lv_obj_set_flex_grow(page->apply, 4);
     page->timer = app_ui_timer_create_passive(_home_styles_tick, HOME_POLL_MS, page);
     _home_styles_show(page);
-    _home_styles_slide(page, page->draft.style * page->stride);
+    _home_styles_slide(page, page->cards[page->draft.style].offset);
     if (page->browsing)
     {
         _home_gallery_open(page);
@@ -769,7 +796,7 @@ static esp_err_t _home_styles_pause(const app_manager_page_context_t *context)
     }
     (void)lv_anim_delete(page, _home_styles_slide);
     page->tracking = false;
-    _home_styles_slide(page, page->draft.style * page->stride);
+    _home_styles_slide(page, page->cards[page->draft.style].offset);
     if (page->gallery.grid != NULL)
     {
         page->scroll_y = album_grid_scroll_y(page->gallery.grid);
@@ -797,8 +824,6 @@ static void _home_styles_unmount(const app_manager_page_context_t *context)
     };
     page->root = NULL;
     memset(page->cards, 0, sizeof(page->cards));
-    page->clock = NULL;
-    page->date = NULL;
     page->title = NULL;
     page->choose = NULL;
     page->apply = NULL;
@@ -808,6 +833,10 @@ static esp_err_t _home_styles_stop(const app_manager_page_context_t *context)
 {
     home_styles_page_t *page = context->state;
     photo_service_release(&page->photo.current);
+    if (page->editing)
+    {
+        home_style_end_edit();
+    }
     return ESP_OK;
 }
 
