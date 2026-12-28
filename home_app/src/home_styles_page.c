@@ -404,7 +404,7 @@ static void _home_gallery_tick(home_styles_page_t *page)
     }
     if (generation == 0)
     {
-        app_ui_label_set_text_if(gallery->status, "未挂载存储卡");
+        app_ui_label_set_text_if(gallery->status, app_ui_has_internal_storage() ? "内置存储未挂载" : "未挂载存储卡");
         return;
     }
     if (gallery->scan == NULL)
@@ -413,7 +413,7 @@ static void _home_gallery_tick(home_styles_page_t *page)
         if (err != ESP_OK && err != ESP_ERR_TIMEOUT)
         {
             gallery->scanned = true;
-            app_ui_label_set_text_if(gallery->status, "无法读取存储卡");
+            app_ui_label_set_text_if(gallery->status, app_ui_has_internal_storage() ? "无法读取内置存储" : "无法读取存储卡");
         }
         return;
     }
@@ -425,8 +425,11 @@ static void _home_gallery_tick(home_styles_page_t *page)
     gallery->scanned = true;
     if (index->error != ESP_OK || index->count == 0)
     {
-        app_ui_label_set_text_if(gallery->status, index->error == ESP_OK ?
-                                 "请将图片放入存储卡\nDCIM 目录" : "无法读取存储卡");
+        const bool internal = app_ui_has_internal_storage();
+        const char *empty = internal ? "请将图片放入内置存储\nDCIM 目录" :
+                            "请将图片放入存储卡\nDCIM 目录";
+        const char *failed = internal ? "无法读取内置存储" : "无法读取存储卡";
+        app_ui_label_set_text_if(gallery->status, index->error == ESP_OK ? empty : failed);
         return;
     }
     lv_obj_update_layout(gallery->viewport);

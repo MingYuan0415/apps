@@ -9,10 +9,12 @@
 #include "connectivity_manager.h"
 #include "device_link_service.h"
 #include "imu_service.h"
+#include "power_service.h"
 #include "recorder_service.h"
 #include "sd_storage_service.h"
 #include "time_service.h"
 
+#include <stdio.h>
 #include <string.h>
 
 typedef struct diagnostics_row
@@ -25,6 +27,7 @@ typedef struct diagnostics_page_state
 {
     app_ui_page_t page;
     diagnostics_row_t rows[6];
+    diagnostics_row_t magnetometer_rows[2];
     lv_timer_t *refresh_timer;
 } diagnostics_page_state_t;
 
@@ -41,6 +44,45 @@ static void _diagnostics_set(diagnostics_row_t *row, uint32_t color,
 {
     lv_obj_set_style_bg_color(row->dot, lv_color_hex(color), 0);
     app_ui_label_set_text_if(row->value, text);
+}
+
+static int _diagnostics_round_ut(float field)
+{
+    return (int)(field >= 0.0f ? field + 0.5f : field - 0.5f);
+}
+
+static void _diagnostics_render_magnetometers(diagnostics_page_state_t *state)
+{
+    if (state->magnetometer_rows[0].value == NULL)
+    {
+        return;
+    }
+    power_service_diagnostics_t diagnostics;
+    if (power_service_get_diagnostics(&diagnostics) != ESP_OK)
+    {
+        for (size_t i = 0U; i < 2U; ++i)
+        {
+            _diagnostics_set(&state->magnetometer_rows[i],
+                             APP_UI_COLOR_WARNING, "不可用");
+        }
+        return;
+    }
+    for (size_t i = 0U; i < 2U; ++i)
+    {
+        if (!diagnostics.valid[i])
+        {
+            _diagnostics_set(&state->magnetometer_rows[i],
+                             APP_UI_COLOR_WARNING, "不可用");
+            continue;
+        }
+        char text[64];
+        snprintf(text, sizeof(text), "X %+d Y %+d Z %+d µT",
+                 _diagnostics_round_ut(diagnostics.field_ut[i][0]),
+                 _diagnostics_round_ut(diagnostics.field_ut[i][1]),
+                 _diagnostics_round_ut(diagnostics.field_ut[i][2]));
+        _diagnostics_set(&state->magnetometer_rows[i],
+                         APP_UI_COLOR_SUCCESS, text);
+    }
 }
 
 static void _diagnostics_render(diagnostics_page_state_t *state)
@@ -104,6 +146,7 @@ static void _diagnostics_render(diagnostics_page_state_t *state)
     {
         _diagnostics_set(&state->rows[5], APP_UI_COLOR_WARNING, "不可用");
     }
+    _diagnostics_render_magnetometers(state);
 }
 
 static void _diagnostics_refresh(lv_timer_t *timer)
@@ -112,7 +155,7 @@ static void _diagnostics_refresh(lv_timer_t *timer)
 }
 
 static void _diagnostics_add_row(diagnostics_page_state_t *state,
-                                 diagnostics_row_t *row, size_t index,
+                                 diagnostics_row_t *row, const char *title,
                                  bool hairline)
 {
     lv_obj_t *line = lv_obj_create(state->page.content);
@@ -144,7 +187,7 @@ static void _diagnostics_add_row(diagnostics_page_state_t *state,
     app_ui_make_passive(row->dot, false);
 
     lv_obj_t *name = lv_label_create(line);
-    lv_label_set_text(name, s_diagnostics_names[index]);
+    lv_label_set_text(name, title);
     lv_obj_set_style_text_color(name, lv_color_hex(APP_UI_COLOR_MUTED), 0);
     lv_obj_set_style_text_font(name, app_ui_font(APP_THEME_FONT_BODY), 0);
 
@@ -160,6 +203,18 @@ static void _diagnostics_add_row(diagnostics_page_state_t *state,
     lv_label_set_text(row->value, "");
 }
 
+static void _diagnostics_test_motor(lv_event_t *event)
+{
+    (void)event;
+    (void)power_service_test_output(false);
+}
+
+static void _diagnostics_test_led(lv_event_t *event)
+{
+    (void)event;
+    (void)power_service_test_output(true);
+}
+
 static void _diagnostics_mount(const app_manager_page_context_t *context)
 {
     diagnostics_page_state_t *state = context->state;
@@ -169,7 +224,25 @@ static void _diagnostics_mount(const app_manager_page_context_t *context)
     lv_obj_set_style_pad_bottom(state->page.content, 16, 0);
     for (size_t index = 0U; index < 6U; ++index)
     {
-        _diagnostics_add_row(state, &state->rows[index], index, index != 0U);
+        _diagnostics_add_row(state, &state->rows[index],
+                             index == 2U && app_ui_has_internal_storage() ?
+                             "NAND" : s_diagnostics_names[index], index != 0U);
+    }
+    power_service_diagnostics_t diagnostics;
+    if (power_service_get_diagnostics(&diagnostics) == ESP_OK)
+    {
+        (void)power_service_diagnostics_enable(true);
+        _diagnostics_add_row(state, &state->magnetometer_rows[0],
+                             "磁力计 1", true);
+        _diagnostics_add_row(state, &state->magnetometer_rows[1],
+                             "磁力计 2", true);
+        app_ui_add_action(state->page.content, NULL, "振动自检", NULL,
+                          _diagnostics_test_motor, NULL);
+        if (diagnostics.has_status_led)
+        {
+            app_ui_add_action(state->page.content, NULL, "状态灯自检", NULL,
+                              _diagnostics_test_led, NULL);
+        }
     }
     lv_obj_t *status = app_ui_add_body_label(state->page.content, "诊断页面仅供维护使用");
     lv_obj_set_style_text_font(status,
@@ -187,6 +260,10 @@ static esp_err_t _diagnostics_pause(const app_manager_page_context_t *context)
     {
         lv_timer_pause(state->refresh_timer);
     }
+    if (state->magnetometer_rows[0].value != NULL)
+    {
+        (void)power_service_diagnostics_enable(false);
+    }
     return ESP_OK;
 }
 
@@ -197,7 +274,11 @@ static void _diagnostics_resume(const app_manager_page_context_t *context)
     {
         lv_timer_resume(state->refresh_timer);
     }
-    _diagnostics_render(context->state);
+    if (state->magnetometer_rows[0].value != NULL)
+    {
+        (void)power_service_diagnostics_enable(true);
+    }
+    _diagnostics_render(state);
 }
 
 static void _diagnostics_unmount(const app_manager_page_context_t *context)
@@ -208,8 +289,13 @@ static void _diagnostics_unmount(const app_manager_page_context_t *context)
         lv_timer_delete(state->refresh_timer);
         state->refresh_timer = NULL;
     }
+    if (state->magnetometer_rows[0].value != NULL)
+    {
+        (void)power_service_diagnostics_enable(false);
+    }
     app_ui_page_destroy(&state->page);
     memset(state->rows, 0, sizeof(state->rows));
+    memset(state->magnetometer_rows, 0, sizeof(state->magnetometer_rows));
 }
 
 static const app_manager_page_ops_t s_diagnostics_ops =

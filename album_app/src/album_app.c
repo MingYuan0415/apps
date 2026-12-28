@@ -193,7 +193,8 @@ static void _album_scan(album_page_t *state)
     }
     state->chrome = true;
     state->scanning = generation != 0U;
-    _album_status(state, state->scanning ? "正在加载" : "请先挂载 SD 卡");
+    _album_status(state, state->scanning ? "正在加载" :
+                  app_ui_has_internal_storage() ? "请先挂载内置存储" : "请先挂载 SD 卡");
     _album_controls(state);
 }
 
@@ -594,7 +595,8 @@ static void _album_mount(const app_manager_page_context_t *context)
     state->status = _album_label(root, state->width - 32, APP_THEME_FONT_BODY, false);
     lv_obj_align(state->status, LV_ALIGN_CENTER, 0, -12);
     state->hint = _album_label(root, state->width - 32, APP_THEME_FONT_SMALL, false);
-    lv_label_set_text(state->hint, "SD / DCIM");
+    lv_label_set_text(state->hint, app_ui_has_internal_storage() ?
+                      "内置存储 / DCIM" : "SD / DCIM");
     lv_obj_set_style_text_color(state->hint, lv_color_hex(s_album_palette.muted), 0);
     lv_obj_align(state->hint, LV_ALIGN_CENTER, 0, 24);
 
@@ -749,4 +751,4 @@ static const app_manager_page_route_t s_album_routes[] =
 APP_MANAGER_APP_EXPORT_META(album, APP_IMAGE_ALBUM_ICON, "相册",
                             APP_MANAGER_ID_ALBUM, "main",
                             APP_MANAGER_APP_FLAG_NONE, s_album_routes, 46U,
-                            "浏览存储卡照片");
+                            "浏览已保存的照片");

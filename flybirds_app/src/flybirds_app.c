@@ -156,6 +156,25 @@ static lv_obj_t *_flybirds_button(lv_obj_t *parent, uint32_t image_id, const cha
     return button;
 }
 
+static void _flybirds_build_ridge(flybirds_page_state_t *state)
+{
+    const lv_image_dsc_t *parts[2] = {0};
+    if (app_manager_get_image(APP_IMAGE_FLYBIRDS_RIDGE, &parts[0]) != ESP_OK ||
+            app_manager_get_image(APP_IMAGE_FLYBIRDS_RIDGE_RIGHT, &parts[1]) != ESP_OK)
+    {
+        return;
+    }
+    state->ridge_height = parts[0]->header.h;
+    for (unsigned index = 0; index < 2U; ++index)
+    {
+        lv_obj_t *image = lv_image_create(state->field);
+        lv_image_set_src(image, parts[index]);
+        lv_obj_align(image, LV_ALIGN_BOTTOM_LEFT, index == 0 ? 0 : parts[0]->header.w,
+                     -FLYBIRDS_GROUND_HEIGHT);
+        app_ui_make_passive(image, false);
+    }
+}
+
 static void _flybirds_landscape(flybirds_page_state_t *state)
 {
     lv_obj_t *field = state->field;
@@ -182,14 +201,7 @@ static void _flybirds_landscape(flybirds_page_state_t *state)
         lv_obj_set_pos(star, width * stars[index][0] / 100, ground * stars[index][1] / 100);
     }
     state->ridge_height = 0;
-    if (app_manager_get_image(APP_IMAGE_FLYBIRDS_RIDGE, &image) == ESP_OK)
-    {
-        lv_obj_t *ridge = lv_image_create(field);
-        state->ridge_height = image->header.h;
-        lv_image_set_src(ridge, image);
-        lv_obj_align(ridge, LV_ALIGN_BOTTOM_MID, 0, -FLYBIRDS_GROUND_HEIGHT);
-        app_ui_make_passive(ridge, false);
-    }
+    _flybirds_build_ridge(state);
     lv_obj_t *base = _flybirds_block(field, LV_PCT(100), FLYBIRDS_GROUND_HEIGHT,
                                      0x111D45);
     lv_obj_set_y(base, ground);

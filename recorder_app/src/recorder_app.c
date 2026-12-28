@@ -1,6 +1,7 @@
 #define DBG_TAG "recorder_app"
 #include "mt_log.h"
 
+#include "app_ui.h"
 #include "recorder_app_internal.h"
 
 /* ---------------------------------------------------------------------------
@@ -45,6 +46,11 @@ typedef struct recorder_root_state
 _Static_assert(sizeof(recorder_root_state_t) <= APP_MANAGER_PAGE_STATE_BYTES,
                "Recorder root state exceeds the lifecycle arena slot");
 
+static const char *_root_storage_unmounted(void)
+{
+    return app_ui_has_internal_storage() ? "内置存储未挂载" : "存储卡未挂载";
+}
+
 static void _root_controls(recorder_root_state_t *state, bool active, bool paused, bool playing)
 {
     const bool stop = active || playing;
@@ -77,7 +83,7 @@ static void _root_render(recorder_root_state_t *state)
         app_ui_label_set_text_if(state->duration_label, "--:--");
         app_ui_set_status_text(state->status_label, "录音服务不可用",
                                APP_UI_STATUS_ERROR);
-        app_ui_label_set_text_if(state->meta_label, "存储卡未挂载");
+        app_ui_label_set_text_if(state->meta_label, _root_storage_unmounted());
         lv_bar_set_value(state->progress, 0, LV_ANIM_OFF);
         recorder_ui_set_visible(state->pause_button, false);
         app_ui_label_set_text_if(state->library_count_label, "无法读取");
@@ -100,9 +106,7 @@ static void _root_render(recorder_root_state_t *state)
     {
         state->saved_receipt = true;
         state->receipt_polls = RECORDER_ROOT_RECEIPT_POLLS;
-        state->limit_reached = snapshot.max_duration_ms > 0U &&
-                               state->last_duration_ms + 1000U >=
-                               snapshot.max_duration_ms;
+        state->limit_reached = snapshot.limit_reached;
     }
     if (state->saved_receipt && state->receipt_polls == 0U)
     {
@@ -135,7 +139,7 @@ static void _root_render(recorder_root_state_t *state)
     const uint32_t library_count = (uint32_t)snapshot.file_count;
     if (!snapshot.storage_ready)
     {
-        app_ui_label_set_text_if(state->meta_label, "存储卡未挂载");
+        app_ui_label_set_text_if(state->meta_label, _root_storage_unmounted());
     }
     else if (playing)
     {
@@ -216,8 +220,11 @@ static void _root_render(recorder_root_state_t *state)
     }
     else if (!snapshot.storage_ready)
     {
-        /* A missing card outlives any single rejected command. */
-        app_ui_set_status_text(state->status_label, "插入存储卡后可以录音",
+        /* Missing storage outlives any single rejected command. */
+        app_ui_set_status_text(state->status_label,
+                               app_ui_has_internal_storage() ?
+                               "请先在存储管理中初始化或挂载" :
+                               "插入存储卡后可以录音",
                                APP_UI_STATUS_WARNING);
     }
     else if (state->local_error != ESP_OK)
@@ -233,6 +240,11 @@ static void _root_render(recorder_root_state_t *state)
         app_ui_set_status_text(state->status_label,
                                recorder_ui_error_text(snapshot.last_error),
                                APP_UI_STATUS_ERROR);
+    }
+    else if (snapshot.space_valid && snapshot.max_duration_ms == 0U)
+    {
+        app_ui_set_status_text(state->status_label, "剩余空间不足",
+                               APP_UI_STATUS_WARNING);
     }
     else
     {
@@ -278,7 +290,7 @@ static void _root_render(recorder_root_state_t *state)
     }
     else if (!snapshot.storage_ready)
     {
-        app_ui_label_set_text_if(state->library_count_label, "存储卡未挂载");
+        app_ui_label_set_text_if(state->library_count_label, _root_storage_unmounted());
     }
     else
     {

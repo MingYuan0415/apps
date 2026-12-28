@@ -34,10 +34,10 @@ static void _device_refresh(settings_device_state_t *state)
                                APP_UI_STATUS_NEUTRAL);
         settings_ui_meter_set(state->battery_meter,
                               power.info.battery_percent);
-        app_ui_set_status_text(state->source_value,
-                               power.info.is_charging ? "充电中" :
-                               (power.info.is_vbus_connected ? "USB 供电" :
-                                "电池供电"), APP_UI_STATUS_NEUTRAL);
+        const char *supply = power.info.is_charging ? "充电中" :
+                             power.info.is_vbus_connected ? "USB 供电" :
+                             power.info.is_discharging ? "电池供电" : "未充电";
+        app_ui_set_status_text(state->source_value, supply, APP_UI_STATUS_NEUTRAL);
     }
     else
     {

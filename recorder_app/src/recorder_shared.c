@@ -1,6 +1,7 @@
 #define DBG_TAG "recorder_app"
 #include "mt_log.h"
 
+#include "app_ui.h"
 #include "recorder_app_internal.h"
 
 #include <stdlib.h>
@@ -91,13 +92,15 @@ const char *recorder_ui_error_text(esp_err_t error)
     case ESP_ERR_NO_MEM:
         return "剩余空间不足";
     case ESP_ERR_INVALID_STATE:
-        return "存储卡或音频不可用";
+        return app_ui_has_internal_storage() ?
+               "内置存储或音频不可用" : "存储卡或音频不可用";
     case ESP_ERR_NOT_FOUND:
         return "录音已被删除";
     case ESP_ERR_INVALID_SIZE:
         return "剩余空间不足";
     case ESP_FAIL:
-        return "存储卡读写失败";
+        return app_ui_has_internal_storage() ?
+               "内置存储读写失败" : "存储卡读写失败";
     default:
         return "录音失败";
     }

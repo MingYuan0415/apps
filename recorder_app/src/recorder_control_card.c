@@ -1,6 +1,7 @@
 #define DBG_TAG "recorder_control_card"
 #include "mt_log.h"
 
+#include "app_ui.h"
 #include "recorder_app_internal.h"
 
 #include <stdio.h>
@@ -32,7 +33,9 @@ static void _recorder_card_refresh(void *opaque)
     recorder_ui_format_mmss(snapshot.duration_ms, duration, sizeof(duration));
     const bool paused = snapshot.state == RECORDER_SERVICE_PAUSED;
     app_ui_label_set_text_if(card->title, "语音备忘录");
-    app_ui_label_set_text_if(card->detail, !snapshot.storage_ready ? "存储卡未挂载" :
+    app_ui_label_set_text_if(card->detail, !snapshot.storage_ready ?
+                             (app_ui_has_internal_storage() ? "内置存储未挂载" :
+                              "存储卡未挂载") :
                              snapshot.operation_pending ? "正在处理" : paused ? "已暂停" : "录音中");
     app_ui_label_set_text_if(card->value, duration);
 }

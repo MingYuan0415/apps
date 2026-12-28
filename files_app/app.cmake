@@ -16,6 +16,6 @@ set(MT_APP_PRIVATE_REQUIRES
     mt_log
     sd_storage_service
 )
-set(MT_APP_CAPABILITIES sd)
+set(MT_APP_CAPABILITIES media)
 set(MT_APP_RESOURCE_MANIFEST resource_manifest.cmake)
 set(MT_APP_RESET_HOOK "")

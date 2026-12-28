@@ -11,6 +11,13 @@
 extern "C" {
 #endif
 
+/** @brief Whether file operations target non-removable board storage. */
+static inline bool app_ui_has_internal_storage(void)
+{
+    const app_manager_device_info_t *device = app_manager_get_device_info();
+    return device != NULL && device->internal_storage;
+}
+
 /**
  * @brief Create an opaque full-screen root with caller-owned composition.
  * @param screen Mounted Page Screen.

@@ -1,6 +1,7 @@
 #define DBG_TAG "files_browse"
 #include "mt_log.h"
 
+#include "app_ui.h"
 #include "files_app_internal.h"
 
 const app_ui_palette_t files_palette =
@@ -47,6 +48,11 @@ typedef struct files_browse_state
 
 _Static_assert(sizeof(files_browse_state_t) <= APP_MANAGER_PAGE_STATE_BYTES,
                "Files browse state exceeds the lifecycle arena slot");
+
+static const char *_files_browse_root_label(void)
+{
+    return app_ui_has_internal_storage() ? "内置存储 /" : "存储卡 /";
+}
 
 static void _files_browse_status(files_browse_state_t *state,
                                  const char *text, app_ui_status_t status)
@@ -147,7 +153,8 @@ static void _files_browse_row_event(lv_event_t *event)
         strcpy(state->data->directory, target->relative_path);
         state->data->page_index = 0U;
         lv_label_set_text(state->path_label,
-                          state->data->directory[0] ? state->data->directory : "存储卡 /");
+                          state->data->directory[0] ? state->data->directory :
+                          _files_browse_root_label());
         _files_browse_submit(state, NULL);
     }
     else
@@ -288,12 +295,15 @@ static void _files_browse_toolbar_event(lv_event_t *event)
     {
         if (state->data->directory[0] == '\0')
         {
-            _files_browse_status(state, "已在存储卡根目录", APP_UI_STATUS_NEUTRAL);
+            _files_browse_status(state, app_ui_has_internal_storage() ?
+                                 "已在内置存储根目录" : "已在存储卡根目录",
+                                 APP_UI_STATUS_NEUTRAL);
             return;
         }
         files_path_parent(state->data->directory);
         lv_label_set_text(state->path_label,
-                          state->data->directory[0] ? state->data->directory : "存储卡 /");
+                          state->data->directory[0] ? state->data->directory :
+                          _files_browse_root_label());
     }
     state->data->page_index = 0U;
     _files_browse_submit(state, NULL);
@@ -320,7 +330,7 @@ static void _files_browse_mount(const app_manager_page_context_t *context)
     {
         state->data = files_payload_alloc(sizeof(*state->data));
     }
-    app_ui_page_create_task(&state->page, "存储卡 /", APP_UI_PAGE_SELECTION);
+    app_ui_page_create_task(&state->page, _files_browse_root_label(), APP_UI_PAGE_SELECTION);
     app_ui_page_set_palette(&state->page, &files_palette);
     state->path_label = state->page.title;
     lv_obj_set_style_text_font(state->path_label,
@@ -345,7 +355,8 @@ static void _files_browse_mount(const app_manager_page_context_t *context)
     state->walk_remaining = state->data->page_index;
     state->data->page_index = 0U;
     lv_label_set_text(state->path_label,
-                      state->data->directory[0] ? state->data->directory : "存储卡 /");
+                      state->data->directory[0] ? state->data->directory :
+                      _files_browse_root_label());
     state->refresh_button = app_ui_page_set_action(&state->page, APP_IMAGE_UI_REFRESH,
         LV_SYMBOL_REFRESH, _files_browse_toolbar_event, state);
     files_ui_button_style(state->refresh_button);

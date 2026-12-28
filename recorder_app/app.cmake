@@ -19,6 +19,6 @@ set(MT_APP_PRIVATE_REQUIRES
     recorder_service
     sd_storage_service
 )
-set(MT_APP_CAPABILITIES audio sd)
+set(MT_APP_CAPABILITIES audio media)
 set(MT_APP_RESOURCE_MANIFEST resource_manifest.cmake)
 set(MT_APP_RESET_HOOK "")

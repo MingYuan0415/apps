@@ -1,6 +1,7 @@
 #define DBG_TAG "files_app"
 #include "mt_log.h"
 
+#include "app_ui.h"
 #include "files_app_internal.h"
 
 #ifdef ESP_PLATFORM
@@ -159,7 +160,9 @@ const char *files_error_text(file_service_error_reason_t reason)
     switch (reason)
     {
     case FILE_SERVICE_ERROR_UNAVAILABLE:
-        return "存储卡未挂载，请前往存储管理重新挂载";
+        return app_ui_has_internal_storage() ?
+               "请先在存储管理中初始化或挂载" :
+               "存储卡未挂载，请前往存储管理重新挂载";
     case FILE_SERVICE_ERROR_BUSY:
         return "正在使用，请稍后重试";
     case FILE_SERVICE_ERROR_STALE:
@@ -175,7 +178,8 @@ const char *files_error_text(file_service_error_reason_t reason)
     case FILE_SERVICE_ERROR_NO_SPACE:
         return "存储空间不足";
     case FILE_SERVICE_ERROR_IO:
-        return "存储卡读写故障，请重新挂载";
+        return app_ui_has_internal_storage() ?
+               "内置存储读写故障，请重新挂载" : "存储卡读写故障，请重新挂载";
     case FILE_SERVICE_ERROR_CANCELLED:
         return "操作已取消";
     case FILE_SERVICE_ERROR_NO_MEMORY:
@@ -236,4 +240,4 @@ static const app_manager_page_route_t s_files_routes[] =
 APP_MANAGER_APP_EXPORT_META(files, APP_IMAGE_FILES_ICON, "文件管理",
                             APP_MANAGER_ID_FILES, FILES_PAGE_BROWSE,
                             APP_MANAGER_APP_FLAG_NONE, s_files_routes, 60U,
-                            "浏览存储卡文件");
+                            "浏览和管理文件");

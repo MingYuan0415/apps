@@ -8,9 +8,15 @@ their UI and foreground session through the App Manager lifecycle, read state
 or issue operations through middleware services, and never own hardware
 drivers directly.
 
+ESP-Mosaico is the S31 reference product with a 480×480 AMOLED and
+S3-equivalent apps, including Album and no Camera. Wallpaper, Album, Files and
+Recorder share one storage volume, the independent internal NAND volume at
+`/media` on ESP-Mosaico and the removable SD card at `/sdcard` on other
+products. The `DCIM` and recording layouts are the same on both.
+
 ## Directory Structure and Apps
 
-- `common/` supplies UI primitives and optional layouts for S3 AMOLED and
+- `common/` supplies UI primitives and optional layouts for S3/S31 AMOLED and
   P4 IPS. `app_ui_root_create()` creates a passive full-screen canvas with
   the caller's background. `app_ui_button_target_create()` and
   `app_ui_back_create()` provide a plain click target and a transparent
@@ -84,12 +90,13 @@ drivers directly.
     fish to chase. The tank holds up to four feeds at once.
   - “照片时钟” shows a built-in lighthouse. Tap to hide the readouts, then
     tap again or wait five seconds to restore them. In “主页风格”, tap “选图”
-    for “默认壁纸” or a PNG or baseline JPEG directly under `DCIM/` on the SD
-    card. The source must match the screen exactly (368×448 on S3, 320×480
-    on P4). Home reuses the decoded wallpaper on return and keeps it visible
-    while reloading after a change on the same card. It retries a transient
-    read failure twice. If the card is removed or the image is missing or
-    invalid, the lighthouse appears. Home checks again when the card is
+    for “默认壁纸” or a PNG or baseline JPEG directly under `DCIM/` on the
+    shared storage volume. The source must match the screen exactly (368×448
+    on S3, 480×480 on ESP-Mosaico, 320×480 on P4). Home reuses the decoded
+    wallpaper on return and keeps it visible while reloading after a change
+    on the same volume. It retries a transient
+    read failure twice. If the storage volume is removed or the image is missing or
+    invalid, the lighthouse appears. Home checks again when the volume is
     remounted or its contents change.
     A paired phone can set a wallpaper or restore the lighthouse. Home checks
     the photo at native size before saving. The new face appears immediately
@@ -122,14 +129,13 @@ drivers directly.
   against the 30-minute recording limit or the playback length. When
   recording ends, the page shows an “已保存 m:ss” receipt.
   When a command is rejected the status row gives the reason (insufficient
-  free space, storage card or audio unavailable, read/write failure); the
+  free space, storage or audio unavailable, read/write failure); the
   auto-stop receipt at the 30-minute limit is "已保存 m:ss · 达到上限" (limit
   reached); the service entering ERROR does not lock the round button, and the
   next tap retries; capacity and the 30-minute limit are merged into one line
-  of metadata, and with no card it shows "存储卡未挂载" (storage card not
-  mounted) rather than 0 MB. The home page reads the index count only; when
-  the index is stale (the card was written or deleted outside the app) it
-  actively requests a republish and never stays on the previous card's count.
+  of metadata. An unmounted volume shows "内置存储未挂载" on Mosaico or
+  "存储卡未挂载" on the SD boards. The home page reads the index count and
+  requests a fresh index after changes outside the app.
   Each playback library row pairs the duration with a short file identifier.
   Local recording times include seconds when available. Tap a row for a
   detail page with the full filename as its title, duration, size, recording
@@ -191,8 +197,8 @@ drivers directly.
   reports success or failure. Tap the last successful shot at bottom left
   to review it and return directly to the viewfinder. “相册” opens the
   independent album grid, including when the camera is missing.
-- `album_app/` (S3 and P4 reference products) displays a three-column grid
-  of photos from the card's top-level `DCIM` directory. Import PNG and
+- `album_app/` (S3, S31 and P4 reference products) displays a three-column grid
+  of photos from the shared storage volume's top-level `DCIM` directory. Import PNG and
   baseline JPEG files there. Refresh rescans the directory. Tap a thumbnail
   to open the full-screen viewer. Swipe horizontally or use the arrows to
   cycle through photos, including past damaged images. Tap the image to
@@ -200,7 +206,7 @@ drivers directly.
   submitting a version-checked delete through `file_service`. The screen
   stays on while browsing. Manual screen-off preserves the selection on
   the same unchanged volume.
-- `files_app/` provides paginated storage card browsing and details. The
+- `files_app/` provides paginated shared storage browsing and details. The
   browser title is the current directory path or name. The header offers
   refresh in the browser and a trash icon in details. The pager holds the up
   arrow below root, which opens the parent directory, and page arrows appear
@@ -221,8 +227,8 @@ drivers directly.
   A new list request immediately invalidates the displayed batch, and the old
   rows are cleared by the poll timer after the tap callback returns; submit
   rejection and async failure also do not keep the old directory contents.
-  With no card the hint points to storage management to remount, and busy
-  versus media failure are hinted separately. The device status page treats
+  With no mounted storage volume the hint points to storage management to
+  remount, and busy versus media failure are hinted separately. The device status page treats
   both READY and BUSY as mounted, and BUSY keeps the warning color.
 - `notes_app/` provides `root` and `editor` routes. The plus icon opens the
   creation menu. A gold edge marks pinned entries. Paper, peach and mint
@@ -244,8 +250,9 @@ drivers directly.
   completed to-dos that continues past partial failures. Corrupt files are
   counted and preserved. See [`notes_app/README.md`](notes_app/README.md).
 - `diagnostics_app/`: hardware self-test page, opened from the five-tap entry
-  on the settings page; the `HIDDEN` flag keeps it out of the normal app
-  catalog.
+  on the settings page. On Mosaico it covers both magnetometers and the vibration
+  self-test. The LED test appears only on V1.0. The `HIDDEN` flag keeps it out
+  of the normal app catalog.
 - `settings_app/`: the single-screen hub opens “显示与电源” and “声音” from
   brightness and volume readouts. Gold and blue meters on the respective
   settings pages show the current levels. Four links show Wi-Fi, Bluetooth, “按键设置”
@@ -261,10 +268,12 @@ drivers directly.
   synchronization as “手机校时”.
   Settings provides screen-off and supported standby delays, power details,
   connection management, runtime firmware information, a separate storage
-  page (mount status, total/free amount, current operation, remount, refresh
-  capacity, safe unmount, twice-confirmed format and format recovery, with a
-  hint and a refusal of destructive operations while occupied) and a factory
-  reset confirmation page. Tap the level summary on the display or sound
+  page and a factory reset confirmation page. The storage page shows mount
+  status, total and free space, and current activity. It offers remount,
+  refresh, safe unmount and confirmed format or recovery. Busy volumes block
+  destructive operations. On Mosaico, “内置存储” offers “初始化内置存储”.
+  Only “清除并初始化” confirms erasing the entire NAND and creating a new volume.
+  Tap the level summary on the display or sound
   page for the shared system editor. Short relative drags make fine changes,
   longer drags increase the rate and a changed release commits once.
   Releasing outside the pad cancels the preview. Speaker mute leaves the volume

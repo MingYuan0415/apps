@@ -2301,9 +2301,31 @@ static void _test_recorder_root_limit_receipt(void)
     assert(_test_has_live_label_containing("剩余 0:00"));
     s_recorder_snapshot.state = RECORDER_SERVICE_IDLE;
     s_recorder_snapshot.last_error = ESP_OK;
+    s_recorder_snapshot.limit_reached = true;
+    s_recorder_snapshot.max_duration_ms = 0U;
     ++s_recorder_snapshot.generation;
     _test_step_timers();
     assert(_test_has_live_label_containing("达到上限"));
+
+    /* A manual stop just shy of the limit can also leave no room for
+     * another take. The receipt describes the actual stop reason. */
+    s_recorder_snapshot.state = RECORDER_SERVICE_RECORDING;
+    s_recorder_snapshot.limit_reached = false;
+    s_recorder_snapshot.max_duration_ms = 261000U;
+    s_recorder_snapshot.duration_ms = 260900U;
+    ++s_recorder_snapshot.generation;
+    _test_step_timers();
+    s_recorder_snapshot.state = RECORDER_SERVICE_IDLE;
+    s_recorder_snapshot.max_duration_ms = 0U;
+    ++s_recorder_snapshot.generation;
+    _test_step_timers();
+    assert(_test_has_live_label_containing("已保存"));
+    assert(!_test_has_live_label_containing("达到上限"));
+    for (unsigned i = 0U; i < 30U; ++i)
+    {
+        _test_step_timers();
+    }
+    assert(_test_has_live_label_containing("剩余空间不足"));
     recorder_root_page_definition.ops->unmount(&context);
 }
 

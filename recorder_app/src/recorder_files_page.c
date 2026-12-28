@@ -1,6 +1,7 @@
 #define DBG_TAG "recorder_files"
 #include "mt_log.h"
 
+#include "app_ui.h"
 #include "recorder_app_internal.h"
 
 #include <stdlib.h>
@@ -572,7 +573,8 @@ static void _files_render(recorder_files_state_t *state)
     }
     else if (!snapshot.storage_ready)
     {
-        _files_set_notice(state, "存储卡未挂载", APP_UI_STATUS_WARNING);
+        _files_set_notice(state, app_ui_has_internal_storage() ?
+                          "内置存储未挂载" : "存储卡未挂载", APP_UI_STATUS_WARNING);
     }
     else if (!snapshot.index_valid)
     {

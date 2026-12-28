@@ -5,6 +5,12 @@
 #include "app_manager_types.h"
 #include "app_manager_image.h"
 
+/** @brief Standalone App tests run without a product profile. */
+static inline const app_manager_device_info_t *app_manager_get_device_info(void)
+{
+    return NULL;
+}
+
 /* Host-only descriptor export: supplies the subset of fields host fixtures
  * read, links one definition per application TU, and never uses the linker
  * section. */

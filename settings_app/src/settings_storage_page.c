@@ -52,17 +52,17 @@ static const char *_storage_error_text(file_service_error_reason_t reason)
     switch (reason)
     {
     case FILE_SERVICE_ERROR_UNAVAILABLE:
-        return "存储卡未挂载，请前往存储管理重新挂载";
+        return app_ui_has_internal_storage() ? "内置存储未挂载" : "存储卡未挂载，请前往存储管理重新挂载";
     case FILE_SERVICE_ERROR_BUSY:
         return "正在使用，请稍后重试";
     case FILE_SERVICE_ERROR_STALE:
-        return "存储卡已变化，请重新确认";
+        return app_ui_has_internal_storage() ? "存储状态已变化，请重新确认" : "存储卡已变化，请重新确认";
     case FILE_SERVICE_ERROR_PERMISSION:
-        return "存储卡无写入权限";
+        return app_ui_has_internal_storage() ? "内置存储无写入权限" : "存储卡无写入权限";
     case FILE_SERVICE_ERROR_NO_SPACE:
         return "存储空间不足";
     case FILE_SERVICE_ERROR_IO:
-        return "存储卡读写故障，请重新挂载";
+        return app_ui_has_internal_storage() ? "内置存储读写故障，请重新挂载" : "存储卡读写故障，请重新挂载";
     case FILE_SERVICE_ERROR_NO_MEMORY:
         return "内存不足";
     default:
@@ -201,6 +201,13 @@ static void _storage_render(settings_storage_state_t *state)
         _storage_set_status(state, "正在使用，停止录音或播放后可操作",
                             APP_UI_STATUS_WARNING);
     }
+    else if (app_ui_has_internal_storage() && !snapshot.faulted &&
+             volume == FILE_SERVICE_VOLUME_UNAVAILABLE &&
+             snapshot.last_error == ESP_ERR_NOT_FOUND)
+    {
+        _storage_set_status(state, "未识别 MicroTech 卷，首次使用需初始化",
+                            APP_UI_STATUS_WARNING);
+    }
     else if (snapshot.storage.state == FILE_SERVICE_RESULT_FAILED)
     {
         _storage_set_status(state, _storage_error_text(snapshot.storage.reason),
@@ -208,13 +215,14 @@ static void _storage_render(settings_storage_state_t *state)
     }
     else if (snapshot.volume == FILE_SERVICE_VOLUME_UNAVAILABLE)
     {
-        _storage_set_status(state, snapshot.faulted ?
-                            "请重新挂载后重试" : "可重新挂载或格式化恢复",
+        const char *hint = app_ui_has_internal_storage() ? "可重新挂载内置存储" :
+                           "可重新挂载或格式化恢复";
+        _storage_set_status(state, snapshot.faulted ? "请重新挂载后重试" : hint,
                             APP_UI_STATUS_WARNING);
     }
     else
     {
-        _storage_set_status(state, "存储卡可用", APP_UI_STATUS_SUCCESS);
+        _storage_set_status(state, app_ui_has_internal_storage() ? "内置存储可用" : "存储卡可用", APP_UI_STATUS_SUCCESS);
     }
 }
 
@@ -338,9 +346,12 @@ static void _storage_open_confirm(settings_storage_state_t *state,
     state->confirmation_generation = snapshot.generation;
     state->confirming = true;
     state->pending_action = action;
+    const bool internal = app_ui_has_internal_storage();
     state->confirm_sheet = app_ui_sheet_open(
                                state->page.root,
-                               recovery ? "格式化并重新挂载" : "格式化存储卡",
+                               internal ? "初始化内置存储" : recovery ? "格式化并重新挂载" : "格式化存储卡",
+                               internal ?
+                               "将清除整块 NAND 上的出厂应用、照片和所有文件，并创建 MicroTech 卷。无法撤销，操作期间请勿断电。" :
                                recovery ?
                                "将尝试重建文件系统并重新挂载。存储卡上的全部文件会被清除，且无法撤销。"
                                :
@@ -350,7 +361,7 @@ static void _storage_open_confirm(settings_storage_state_t *state,
         state->confirming = false;
         return;
     }
-    (void)app_ui_sheet_add_action(state->confirm_sheet, "格式化", true,
+    (void)app_ui_sheet_add_action(state->confirm_sheet, internal ? "清除并初始化" : "格式化", true,
                                   _storage_format_confirm, state);
     (void)app_ui_sheet_add_action(state->confirm_sheet, "取消", false,
                                   _storage_format_cancel, state);
@@ -406,7 +417,7 @@ static void _storage_mount(const app_manager_page_context_t *context)
 {
     settings_storage_state_t *state = context->state;
     memset(state, 0, sizeof(*state));
-    app_ui_page_create(&state->page, "存储管理", true);
+    app_ui_page_create(&state->page, app_ui_has_internal_storage() ? "内置存储" : "存储管理", true);
     lv_obj_set_style_pad_row(state->page.content, APP_UI_GAP, 0);
 
     lv_obj_t *space_box = settings_ui_add_readout(state->page.content,
@@ -445,16 +456,16 @@ static void _storage_mount(const app_manager_page_context_t *context)
         _storage_refresh_event, state);
     state->unmount_button = app_ui_group_add_command(action_group,
         LV_SYMBOL_CLOSE, "安全卸载",
-        "拔出前先停止使用", _storage_unmount_event,
+        app_ui_has_internal_storage() ? "停止访问内置存储" : "拔出前先停止使用", _storage_unmount_event,
         state);
 
     lv_obj_t *format_group = app_ui_group_create(state->page.content);
     state->recover_button = app_ui_group_add_danger(format_group,
-        LV_SYMBOL_WARNING, "格式化并恢复挂载",
-        "会清除全部内容",
+        LV_SYMBOL_WARNING, app_ui_has_internal_storage() ? "初始化内置存储" : "格式化并恢复挂载",
+        app_ui_has_internal_storage() ? "清除整块 NAND 上的全部数据" : "会清除全部内容",
         _storage_recover_event, state);
     state->format_button = app_ui_group_add_danger(format_group,
-        LV_SYMBOL_TRASH, "格式化存储卡",
+        LV_SYMBOL_TRASH, app_ui_has_internal_storage() ? "重新初始化内置存储" : "格式化存储卡",
         "清除全部用户内容",
         _storage_format_event, state);
 

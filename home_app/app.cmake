@@ -31,6 +31,6 @@ set(MT_APP_PRIVATE_REQUIRES
     time_service
     weather_service
 )
-set(MT_APP_CAPABILITIES sd)
+set(MT_APP_CAPABILITIES media)
 set(MT_APP_RESOURCE_MANIFEST resource_manifest.cmake)
 set(MT_APP_RESET_HOOK home_app_persistence_reset)

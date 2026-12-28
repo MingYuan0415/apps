@@ -13,6 +13,7 @@ set(MT_APP_PRIVATE_REQUIRES
     imu_service
     lvgl__lvgl
     mt_log
+    power_service
     recorder_service
     sd_storage_service
     time_service
