@@ -77,7 +77,15 @@ static const char *_bluetooth_status_text(
     }
     if (status->bound)
     {
-        return "已绑定";
+        if (status->recovery_pending)
+        {
+            return "正在恢复";
+        }
+        if (status->client_connected && !status->authenticated)
+        {
+            return "正在验证";
+        }
+        return status->authenticated ? "已连接" : "已绑定";
     }
     if (status->binding_unknown)
     {
@@ -143,7 +151,8 @@ static void _bluetooth_render(settings_bluetooth_state_t *state,
     {
         status_kind = APP_UI_STATUS_ERROR;
     }
-    else if (status->revoke_pending)
+    else if (status->revoke_pending || status->recovery_pending ||
+             (status->client_connected && !status->authenticated))
     {
         status_kind = APP_UI_STATUS_ACCENT;
     }
@@ -205,7 +214,9 @@ static void _bluetooth_render(settings_bluetooth_state_t *state,
                                    status->revoke_pending ? (status->enabled ?
                                            "正在解除绑定" : "开启蓝牙完成解绑") :
                                    status->binding_unknown ? "开启蓝牙查看绑定" :
-                                   status->client_connected ? "手机已连接" :
+                                   status->recovery_pending ? "等待手机重连" :
+                                   status->authenticated ? "手机已连接" :
+                                   status->bound && status->client_connected ? "等待手机验证" :
                                    !status->bound ? "尚无配对" :
                                    status->enabled ? "手机可随时连接" : "已绑定，已暂停连接",
                                    APP_UI_STATUS_NEUTRAL);

@@ -177,8 +177,26 @@ static void _settings_root_render(settings_root_state_t *state)
         }
         else if (bluetooth.bound)
         {
-            bt = bluetooth.client_connected ? "已连接" : "已绑定";
-            bt_status = APP_UI_STATUS_SUCCESS;
+            if (bluetooth.recovery_pending)
+            {
+                bt = "正在恢复";
+                bt_status = APP_UI_STATUS_ACCENT;
+            }
+            else if (bluetooth.client_connected && !bluetooth.authenticated)
+            {
+                bt = "正在验证";
+                bt_status = APP_UI_STATUS_ACCENT;
+            }
+            else if (bluetooth.authenticated)
+            {
+                bt = "已连接";
+                bt_status = APP_UI_STATUS_SUCCESS;
+            }
+            else
+            {
+                bt = "已绑定";
+                bt_status = APP_UI_STATUS_SUCCESS;
+            }
         }
         else if (bluetooth.active || bluetooth.pending_confirmation)
         {

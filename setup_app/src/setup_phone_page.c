@@ -111,13 +111,25 @@ static void _phone_bound(setup_phone_t *state, const device_link_service_status_
                     wifi.connected_ssid, NULL);
         return;
     }
-    const char *hint = link->client_connected ? "用手机为设备连接 Wi-Fi" :
+    const char *hint = link->control_ready ? "用手机为设备连接 Wi-Fi" :
                        "用配套 App 重新连接 MT";
+    if (link->recovery_pending)
+    {
+        hint = "等待手机重连";
+    }
+    else if (link->client_connected && !link->authenticated)
+    {
+        hint = "等待手机验证";
+    }
+    else if (link->authenticated && !link->control_ready)
+    {
+        hint = "等待 App 就绪";
+    }
     if (wifi.failure != CONNECTIVITY_MANAGER_FAILURE_NONE)
     {
         hint = app_wifi_failure(wifi.failure);
     }
-    else if (wifi.saved_profile && link->client_connected && !connected)
+    else if (wifi.saved_profile && link->control_ready && !connected)
     {
         hint = "请在手机上发起连接";
     }
@@ -126,7 +138,7 @@ static void _phone_bound(setup_phone_t *state, const device_link_service_status_
         state->retry_ssid[0] = '\0';
     }
     if (state->retry_ssid[0] == '\0' && wifi.saved_profile && !connected &&
-            (!link->client_connected || wifi.failure != CONNECTIVITY_MANAGER_FAILURE_NONE))
+            (!link->control_ready || wifi.failure != CONNECTIVITY_MANAGER_FAILURE_NONE))
     {
         memcpy(state->retry_ssid, wifi.ssid, sizeof(state->retry_ssid));
     }

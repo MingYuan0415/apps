@@ -303,7 +303,10 @@ drivers directly.
   enable Bluetooth, wait for readiness, then open a single pairing window.
   Leaving cancels the pending action or closes its window. Bluetooth stays
   enabled. Viewing ordinary settings preserves the switch state. Compare the
-  six digits on both screens before confirming.
+  six digits on both screens before confirming. For bound phones, Settings
+  shows “正在验证” before authentication, “正在恢复” during recovery and
+  “已连接” after authentication. Phone setup waits for the control channel
+  to be ready before prompting the user to send Wi-Fi settings.
 - Home and Weather show city and district, then the available locality or
   region, then “当前位置”. A previous phone reading is marked “上次” and
   supplies no alerts or forecasts.
