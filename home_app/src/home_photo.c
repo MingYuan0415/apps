@@ -2,41 +2,46 @@
 
 #include "app_image_ids.h"
 #include "app_ui.h"
+#include "home_artwork.h"
 
 #define HOME_PHOTO_ATTEMPTS 3U
 
 static void _home_photo_show(home_photo_t *photo, const photo_result_t *result)
 {
-    const lv_image_dsc_t *source = NULL;
+    lv_obj_set_style_bg_opa(photo->shade, result != NULL ? LV_OPA_60 : LV_OPA_TRANSP, 0);
     if (result == NULL)
     {
-        (void)app_manager_get_image(APP_IMAGE_HOME_LIGHTHOUSE, &source);
+        const uint32_t id = photo->preview ? APP_IMAGE_HOME_LIGHTHOUSE_CARD : APP_IMAGE_HOME_LIGHTHOUSE;
+        (void)home_artwork_create(photo->container, id, NULL);
+        return;
     }
-    else
+
+    photo->descriptor = (lv_image_dsc_t)
     {
-        photo->descriptor = (lv_image_dsc_t)
-        {
-            .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565,
-                       .w = result->width, .h = result->height, .stride = result->width * 2U
-                      },
-            .data_size = (uint32_t)result->width * result->height * 2U,
-            .data = (const uint8_t *)result->pixels,
-        };
-        source = &photo->descriptor;
+        .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565,
+                   .w = result->width, .h = result->height, .stride = result->width * 2U
+                  },
+        .data_size = (uint32_t)result->width * result->height * 2U,
+        .data = (const uint8_t *)result->pixels,
+    };
+    lv_obj_t *image = lv_image_create(photo->container);
+    app_ui_make_passive(image, false);
+    if (photo->preview)
+    {
+        /* Only the user's SD photo has no build-time thumbnail. */
+        lv_obj_set_size(image, LV_PCT(100), LV_PCT(100));
+        lv_image_set_inner_align(image, LV_IMAGE_ALIGN_COVER);
     }
-    /* Allow for the last source row when enlarging the built-in art. The
-     * user's photo fills the native screen at exactly one pixel per pixel. */
-    lv_obj_set_size(photo->image, LV_PCT(100), result != NULL ? LV_PCT(100) : LV_PCT(101));
-    lv_image_set_antialias(photo->image, result != NULL);
-    lv_image_set_src(photo->image, source);
-    lv_obj_set_style_bg_opa(photo->shade, result != NULL ? LV_OPA_60 : LV_OPA_TRANSP, 0);
+    lv_image_set_src(image, &photo->descriptor);
 }
 
-void home_photo_create(home_photo_t *photo, lv_obj_t *parent)
+void home_photo_create(home_photo_t *photo, lv_obj_t *parent, bool preview)
 {
-    photo->image = lv_image_create(parent);
-    app_ui_make_passive(photo->image, false);
-    lv_image_set_inner_align(photo->image, LV_IMAGE_ALIGN_COVER);
+    photo->preview = preview;
+    photo->container = lv_obj_create(parent);
+    lv_obj_remove_style_all(photo->container);
+    app_ui_make_passive(photo->container, false);
+    lv_obj_set_size(photo->container, LV_PCT(100), LV_PCT(100));
     photo->shade = lv_obj_create(parent);
     lv_obj_remove_style_all(photo->shade);
     app_ui_make_passive(photo->shade, false);
@@ -67,7 +72,7 @@ static void _home_photo_drop_descriptor(home_photo_t *photo)
 
 static void _home_photo_replace(home_photo_t *photo, photo_job_t *job)
 {
-    lv_image_set_src(photo->image, NULL);
+    lv_obj_clean(photo->container);
     _home_photo_drop_descriptor(photo);
     photo_service_release(&photo->current);
     photo->current = job;
@@ -123,7 +128,7 @@ bool home_photo_refresh(home_photo_t *photo, const char *name)
     esp_err_t err;
     if (photo->load == NULL)
     {
-        lv_display_t *display = lv_obj_get_display(photo->image);
+        lv_display_t *display = lv_obj_get_display(photo->container);
         err = photo_service_load_exact(&photo->load, name, generation, revision,
                                        lv_display_get_horizontal_resolution(display),
                                        lv_display_get_vertical_resolution(display));

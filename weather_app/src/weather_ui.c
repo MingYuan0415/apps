@@ -298,9 +298,9 @@ lv_obj_t *weather_ui_container(lv_obj_t *parent, int32_t height,
     return container;
 }
 
-bool weather_ui_set_icon(lv_obj_t *image, uint16_t code)
+bool weather_ui_set_icon(lv_obj_t *image, uint16_t code, bool compact)
 {
-    if (!app_weather_ui_set_image(image, code, true))
+    if (!app_weather_ui_set_image(image, code, compact))
     {
         return false;
     }
@@ -333,7 +333,7 @@ lv_obj_t *weather_ui_small_icon(lv_obj_t *parent, uint16_t code)
     lv_obj_t *image = lv_image_create(parent);
     app_ui_make_passive(image, false);
     lv_obj_set_size(image, 40, 40);
-    if (weather_ui_set_icon(image, code))
+    if (weather_ui_set_icon(image, code, false))
     {
         return image;
     }

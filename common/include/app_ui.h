@@ -167,14 +167,13 @@ lv_obj_t *app_ui_add_section(lv_obj_t *parent, const char *text);
 /**
  * @brief Create one shared UI glyph image, or a symbol fallback.
  *
- * Resolves @p image_id through app_manager_get_image(); when the image is
- * unavailable it creates a centered LVGL-symbol label instead, so callers never
- * depend on the resource partition being populated.
+ * Resolves @p image_id through app_manager_get_sized_image(). A missing
+ * resource uses a centered LVGL-symbol label.
  *
  * @param parent is the LVGL parent object.
  * @param image_id is the semantic image ID, or zero to force the fallback.
  * @param fallback_symbol is the LVGL symbol used when the image is missing.
- * @param size is the square glyph size in pixels; zero selects 28.
+ * @param size selects the design slot and native export. Zero selects 28.
  * @return Created image or label object, or NULL on allocation failure.
  */
 lv_obj_t *app_ui_image(lv_obj_t *parent, uint32_t image_id,

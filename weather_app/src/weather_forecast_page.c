@@ -265,7 +265,7 @@ static void _weather_forecast_create_hour(weather_forecast_state_t *state, uint8
     lv_obj_set_flex_flow(top, LV_FLEX_FLOW_ROW_WRAP);
     view->time = weather_ui_caption(top, "", WEATHER_COLOR_TEXT);
     view->icon = weather_ui_small_icon(top, code);
-    view->image_id = app_weather_ui_image_id(code, true);
+    view->image_id = app_weather_ui_image_id(code, false);
     view->temperature = weather_ui_text_label(top, APP_THEME_FONT_HEAD);
     view->chance = weather_ui_caption(top, "", WEATHER_COLOR_RAIN);
     lv_obj_t *info = _weather_forecast_row(row, false);
@@ -281,7 +281,7 @@ static void _weather_forecast_hour(weather_hour_row_t *view, const weather_servi
     char text[80];
     weather_ui_format_time(&hour->forecast_at, "%H:%M", text, sizeof(text));
     app_ui_label_set_text_if(view->time, text[0] ? text : "--:--");
-    const uint32_t image_id = app_weather_ui_image_id(hour->condition_code, true);
+    const uint32_t image_id = app_weather_ui_image_id(hour->condition_code, false);
     if (view->image_id != image_id)
     {
         lv_obj_delete(view->icon);

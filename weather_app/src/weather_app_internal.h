@@ -114,9 +114,10 @@ lv_obj_t *weather_ui_container(lv_obj_t *parent, int32_t height,
  * @brief Set the small condition glyph and match its ink to the sky panels.
  * @param image is a weather image object.
  * @param code is the QWeather condition code.
+ * @param compact True for the compact weather overview.
  * @return True if the image is available, false to show a fallback glyph.
  */
-bool weather_ui_set_icon(lv_obj_t *image, uint16_t code);
+bool weather_ui_set_icon(lv_obj_t *image, uint16_t code, bool compact);
 lv_obj_t *weather_ui_small_icon(lv_obj_t *parent, uint16_t code);
 void weather_ui_format_time(const weather_service_time_t *source,
                             const char *format, char *output,

@@ -22,7 +22,6 @@
 #define FLYBIRDS_AUDIO_RETRY_MS    2000U
 #define FLYBIRDS_OVER_SFX_DELAY_MS 420U
 #define FLYBIRDS_CARD_FADE_MS      140U
-#define FLYBIRDS_RIDGE_HEIGHT      40
 #define FLYBIRDS_HUD_HEIGHT        60
 #define FLYBIRDS_SKY               0x171D51
 #define FLYBIRDS_HIGHLIGHT         0xFFDA56
@@ -45,6 +44,7 @@ typedef struct flybirds_page_state
     lv_obj_t *root;
     flybirds_game_t game;
     lv_obj_t *field;
+    int32_t ridge_height;
     lv_obj_t *bird;
     const lv_image_dsc_t *glide;
     const lv_image_dsc_t *lift;
@@ -166,7 +166,7 @@ static void _flybirds_landscape(flybirds_page_state_t *state)
     {
         lv_obj_t *moon = lv_image_create(field);
         lv_image_set_src(moon, image);
-        lv_obj_set_pos(moon, width / 3 - 36, 14);
+        lv_obj_set_pos(moon, width / 3 - (int32_t)image->header.w / 2, 14);
         app_ui_make_passive(moon, false);
     }
     static const uint8_t stars[][2] =
@@ -181,9 +181,11 @@ static void _flybirds_landscape(flybirds_page_state_t *state)
         lv_obj_set_style_radius(star, LV_RADIUS_CIRCLE, 0);
         lv_obj_set_pos(star, width * stars[index][0] / 100, ground * stars[index][1] / 100);
     }
+    state->ridge_height = 0;
     if (app_manager_get_image(APP_IMAGE_FLYBIRDS_RIDGE, &image) == ESP_OK)
     {
         lv_obj_t *ridge = lv_image_create(field);
+        state->ridge_height = image->header.h;
         lv_image_set_src(ridge, image);
         lv_obj_align(ridge, LV_ALIGN_BOTTOM_MID, 0, -FLYBIRDS_GROUND_HEIGHT);
         app_ui_make_passive(ridge, false);
@@ -529,7 +531,7 @@ static void _flybirds_build_result(flybirds_page_state_t *state)
     lv_obj_set_style_pad_row(card, 4, 0);
     lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_align(card, LV_ALIGN_BOTTOM_MID, 0, -FLYBIRDS_GROUND_HEIGHT - FLYBIRDS_RIDGE_HEIGHT);
+    lv_obj_align(card, LV_ALIGN_BOTTOM_MID, 0, -FLYBIRDS_GROUND_HEIGHT - state->ridge_height);
     state->outcome = _flybirds_label(card, "", APP_THEME_FONT_HEAD, FLYBIRDS_MIST);
     (void)_flybirds_label(card, "本局得分", APP_THEME_FONT_SMALL, FLYBIRDS_MIST);
     state->over_score = _flybirds_label(card, "0", APP_THEME_FONT_HUGE, FLYBIRDS_HIGHLIGHT);

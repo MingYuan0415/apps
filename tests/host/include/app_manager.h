@@ -3,6 +3,7 @@
 #define __APPS_HOST_APP_MANAGER_H__
 
 #include "app_manager_types.h"
+#include "app_manager_image.h"
 
 /* Host-only descriptor export: supplies the subset of fields host fixtures
  * read, links one definition per application TU, and never uses the linker
@@ -67,9 +68,6 @@ void app_ui_request_open_page(const char *app_id, const char *page_id);
 void app_ui_request_run(const char *app_id);
 /** @brief Return one fake theme font. */
 const lv_font_t *app_manager_get_font(app_theme_font_id_t id);
-/** @brief Return an image descriptor for a semantic resource id. */
-esp_err_t app_manager_get_image(uint32_t semantic_id,
-                                const lv_image_dsc_t **image);
 /** @brief Report whether a fixture App is registered. */
 bool app_manager_builtin_has_app(const char *app_id);
 /** @brief Open the fake builtin descriptor list. */

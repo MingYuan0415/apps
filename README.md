@@ -103,7 +103,7 @@ drivers directly.
     HOME opens the full directory from a face and returns to the face from
     the Home subpages.
 - `menu_app/`: registry-driven application index ordered by `launcher_order`,
-  shown as a three-column wrapping grid of colorful 72 px App icons with names
+  shown as a three-column wrapping grid of colorful App icons with names
   and a count. Hidden Apps, Home and the menu itself are excluded.
 - `clock_app/` shows the local time, weekday, clock source, progress through
   the day and live summaries for countdown, stopwatch and focus. Countdown
@@ -444,33 +444,41 @@ drivers directly.
   authoritative test target list is `add_apps_host_test` in that directory's
   `CMakeLists.txt`.
 
-The read-only resources of each App must live in its own `assets/` directory
-and be declared one by one in that App's `resource_manifest.cmake`; recursive
-globs are forbidden. Image resources use SVG as the only in-repo source (PNG
-is not committed): at build time `cmake/mt_app_resources.cmake` uniformly runs
-`tools/asset_pipeline/svg2png.py` (PyMuPDF) to rasterize them into RGBA PNG,
-which are then converted through the pinned LVGLImage.py into RGB565A8 BIN and
-packaged into the single `res` partition; the width/height recorded in the
-manifest is the export size, the same SVG may register several size records,
-and kind takes `SVG|PNG|FONT`. Each App owns its artwork palette.
-SVG sources carry a `viewBox` and explicit final colors in place of
-`currentColor`. Setting `shape-rendering="crispEdges"` on the SVG root selects
-nearest-neighbor sampling for pixel art. At runtime images are
-queried by semantic ID in `app_image_ids.h`; the App descriptor's `icon_id`
-points to the same resource table, and a missing resource falls back to an
-LVGL symbol in the system UI; adding a resource requires updating the manifest,
-the semantic ID and `tests/resources` together, and running
-`idf.py reconfigure` after changing the manifest. Weather condition icons are
-the `N-fill.svg` vendor sources of QWeather Icons (MIT), shipped with
-`weather_app/assets/qweather-icons-LICENSE.txt`.
+Each App declares its read-only assets individually in `resource_manifest.cmake`.
+Images live in `assets/` as SVGs with a `viewBox` and explicit colors. The build
+uses `tools/asset_pipeline/svg2png.py` to rasterize each export uniformly and
+the pinned `LVGLImage.py` to produce uncompressed BIN files for `res`.
+`shape-rendering="crispEdges"` selects nearest-neighbor sampling for pixel art.
 
-A plain `lv_image` draws at its original size and center-crops to the
-object box. App icons are exported at 72 px from a 64-unit design box.
-Menu and Home center them in a 72 × 60 px window. The shortcut picker and
-task switcher use 52 px windows. The artwork fits the smallest window
-with at least one pixel of clearance.
-`tests/resources/test_icon_fit.py` records every drawing window by semantic ID
-and validates the ink box; adding or changing an icon must keep it passing.
+A record has the form `source|output|semantic ID|width|height|kind[|policy[|parameters]]`.
+Six-field SVG and PNG records retain their original dimensions. Fonts are
+copied unchanged. For SVGs, `cmake/mt_image_sizes.cmake` resolves the following
+policies before generating the image table and staging the files.
+
+| Policy | Export |
+| --- | --- |
+| `FIT` | Multiply both design dimensions by `min(panel width / 368, panel height / 448)` and round to the nearest pixel. A comma-separated list adds square design sizes. |
+| `LAUNCHER` | Apply `FIT` and include the 42-unit grouped row and 52-unit shortcut picker exports. |
+| `FIXED` | Keep the declared pixel box, as for the 30 × 24 Flybirds collision sprites. |
+| `WIDTH` | Fill the panel width and derive the height from the design ratio. |
+| `COVER` | Center-crop to a specified native canvas. Large backgrounds are split into strips of at most 64 KiB each. |
+| `SLICE` | Select an atlas region by canvas width, left offset and horizontal mirror flag. |
+
+`WIDTH` and `COVER` accept `RGB565` for opaque backgrounds. Other images use
+`RGB565A8`. Home supplies separate full-screen and carousel artwork. Its fish
+bodies and tails are exported in both directions. Animation moves those
+parts at native size. Weather uses 40 design units for Home and forecast rows
+and 32 for the overview. The vendor sources are QWeather Icons `N-fill.svg`
+files (MIT, `weather_app/assets/qweather-icons-LICENSE.txt`).
+
+`app_image_ids.h` defines the semantic IDs. `app_ui_image()` selects the
+requested design size and falls back to the primary export, then an LVGL
+symbol. A 72-unit App icon is 72 px on S3 and 63 px on P4. Menu and Home center
+it in a 72 × 60 px window. The task switcher centers it in a 52 px window.
+The image is drawn at native size and touch areas keep their layout dimensions.
+`tests/resources/test_icon_fit.py` checks the visible ink against these windows
+and the smaller exports. Run `python3 tools/agent/mt.py py resources` from the
+project root after changing an asset, manifest or ID.
 
 The shared UI icon set lives in `common/assets/`, is registered by
 `common/resource_manifest.cmake` into the `APP_IMAGE_UI_*` semantic segment,
@@ -480,7 +488,7 @@ when the image is missing. Setup uses the shared check icon for success.
 
 The standard heading shows Back when a destination exists and either edge
 navigation is disabled or setup owns an exclusive flow. Back and actions
-added by `app_ui_page_set_action()` use 28 px icons inside 52 × 52 px
+added by `app_ui_page_set_action()` use 28-unit icons inside 52 × 52 px
 targets. Each visible button takes a position in the row. The title and
 subtitle wrap in the remaining space. Pages can toggle the visibility of
 mutually exclusive actions.

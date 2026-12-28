@@ -723,20 +723,14 @@ lv_obj_t *app_ui_image(lv_obj_t *parent, uint32_t image_id,
     {
         size = 28;
     }
-    const lv_image_dsc_t *descriptor = NULL;
-    if (image_id != 0U &&
-            app_manager_get_image(image_id, &descriptor) == ESP_OK &&
-            descriptor != NULL)
+    const lv_image_dsc_t *descriptor = app_manager_get_sized_image(image_id, size);
+    if (descriptor != NULL)
     {
         lv_obj_t *image = lv_image_create(parent);
         if (image != NULL)
         {
             lv_obj_set_size(image, size, size);
             lv_image_set_src(image, descriptor);
-            if (descriptor->header.w > 0U && descriptor->header.w != (uint32_t)size)
-            {
-                lv_image_set_scale(image, (uint32_t)size * 256U / descriptor->header.w);
-            }
             app_ui_make_passive(image, false);
             return image;
         }
@@ -771,7 +765,7 @@ void app_ui_icon_set_color(lv_obj_t *icon, uint32_t color)
 static lv_obj_t *_app_ui_row_well(lv_obj_t *parent, uint32_t image_id,
                                   const char *symbol, bool danger,
                                   int32_t well_size, int32_t image_size,
-                                  bool scale_app_artwork)
+                                  bool app_artwork)
 {
     lv_obj_t *well = lv_obj_create(parent);
     lv_obj_remove_style_all(well);
@@ -789,26 +783,16 @@ static lv_obj_t *_app_ui_row_well(lv_obj_t *parent, uint32_t image_id,
     }
     app_ui_make_passive(well, false);
 
-    const lv_image_dsc_t *descriptor = NULL;
-    if (image_id != 0U &&
-            app_manager_get_image(image_id, &descriptor) == ESP_OK &&
-            descriptor != NULL)
+    const int32_t design_size = app_artwork ? APP_UI_ROW_ICON_DISPLAY : image_size;
+    const lv_image_dsc_t *descriptor = app_manager_get_sized_image(image_id, design_size);
+    if (descriptor != NULL)
     {
         lv_obj_t *image = lv_image_create(well);
         if (image != NULL)
         {
-            lv_obj_set_size(image, scale_app_artwork ?
-                            APP_UI_ROW_ICON_WINDOW : image_size,
-                            scale_app_artwork ? APP_UI_ROW_ICON_WINDOW :
-                            image_size);
+            lv_obj_set_size(image, image_size, image_size);
             lv_image_set_src(image, descriptor);
-            if (scale_app_artwork)
-            {
-                lv_image_set_scale(image,
-                                   (uint32_t)APP_UI_ROW_ICON_DISPLAY * 256U /
-                                   APP_UI_APP_ICON_ARTWORK);
-            }
-            else
+            if (!app_artwork)
             {
                 app_ui_icon_set_color(image, color);
             }
@@ -820,8 +804,7 @@ static lv_obj_t *_app_ui_row_well(lv_obj_t *parent, uint32_t image_id,
 
     lv_obj_t *icon = app_ui_image(well, 0U,
                                   symbol != NULL ? symbol : LV_SYMBOL_RIGHT,
-                                  scale_app_artwork ? APP_UI_ROW_ICON_DISPLAY :
-                                  image_size);
+                                  design_size);
     if (icon != NULL)
     {
         app_ui_icon_set_color(icon, color);

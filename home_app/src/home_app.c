@@ -332,7 +332,7 @@ static void _home_resume(const app_manager_page_context_t *context)
     {
         lv_timer_ready(state->tick);
     }
-    if (face->tank.image != NULL && state->swim == NULL)
+    if (face->tank.backdrop != NULL && state->swim == NULL)
     {
         state->swim = lv_timer_create(home_aquarium_tick, HOME_SWIM_MS, &face->tank);
     }
@@ -383,7 +383,6 @@ static void _home_unmount(const app_manager_page_context_t *context)
     {
         lv_obj_delete(state->face.root);
     }
-    home_aquarium_release(&state->face.tank);
     home_photo_unmount(&state->face.photo);
     photo_service_release(&state->face.photo.current);
     memset(&state->face, 0, sizeof(state->face));

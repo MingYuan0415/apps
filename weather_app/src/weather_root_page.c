@@ -206,7 +206,6 @@ static void _weather_root_create_summary(weather_root_state_t *state, lv_obj_t *
     lv_obj_set_style_pad_column(row, APP_UI_GAP_TIGHT, 0);
     state->image = lv_image_create(row);
     lv_obj_set_size(state->image, 32, 32);
-    lv_image_set_scale(state->image, 205);
     app_ui_make_passive(state->image, false);
     state->fallback = weather_ui_symbol(row, LV_SYMBOL_IMAGE, WEATHER_COLOR_MUTED);
     state->condition = weather_ui_text_label(row, APP_THEME_FONT_HEAD);
@@ -562,7 +561,7 @@ static void _weather_root_hours(weather_root_state_t *state, const weather_servi
         const uint32_t icon = app_weather_ui_image_id(hour->condition_code, true);
         if (preview->icon != icon)
         {
-            lv_obj_set_hidden(preview->fallback, weather_ui_set_icon(preview->image, hour->condition_code));
+            lv_obj_set_hidden(preview->fallback, weather_ui_set_icon(preview->image, hour->condition_code, true));
             preview->icon = icon;
         }
         snprintf(text, sizeof(text), "%.0f°", hour->temperature_tenths_c / 10.0);
@@ -860,12 +859,6 @@ static void _weather_root_resume(const app_manager_page_context_t *context)
         }
     }
     _weather_root_render(state);
-    /* Setting the scale resolves the screen layout. Batch the four updates
-     * after filling in the cards instead of laying out each empty column. */
-    for (unsigned index = 0; index < WEATHER_PREVIEW_HOURS; ++index)
-    {
-        lv_image_set_scale(state->preview[index].image, 205);
-    }
     weather_ui_clock_set_active(&state->sky, true);
 }
 

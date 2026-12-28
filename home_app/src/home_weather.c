@@ -62,7 +62,7 @@ static void _home_current(home_face_t *face, const weather_service_snapshot_t *s
                 snprintf(stamp, sizeof(stamp), "%s", status);
             }
         }
-        app_weather_ui_set_image(face->image, reading->condition_code, true);
+        app_weather_ui_set_image(face->image, reading->condition_code, false);
     }
     else
     {
@@ -76,7 +76,7 @@ static void _home_current(home_face_t *face, const weather_service_snapshot_t *s
         {
             condition = "天气未配置";
         }
-        app_weather_ui_set_image(face->image, UINT16_MAX, true);
+        app_weather_ui_set_image(face->image, UINT16_MAX, false);
     }
     app_ui_label_set_text_if(face->temperature, value);
     app_ui_label_set_text_if(face->condition, condition);

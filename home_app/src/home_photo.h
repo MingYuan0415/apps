@@ -11,7 +11,8 @@ extern "C" {
 /** @brief A wallpaper or its preview. Each mounted view owns its displayed pixels. */
 typedef struct home_photo
 {
-    lv_obj_t *image;           /**< Built-in landscape or the decoded photo. */
+    lv_obj_t *container;       /**< Container for landscape strips or a decoded photo. */
+    bool preview;              /**< Select the smaller carousel artwork. */
     lv_obj_t *shade;           /**< Contrast behind the readouts on custom images. */
     photo_job_t *current;      /**< Completed photo retained through page transitions. */
     photo_job_t *load;         /**< Replacement being read while the current image stays visible. */
@@ -25,8 +26,9 @@ typedef struct home_photo
  * @brief Bind the retained photo before the first frame of a transition.
  * @param photo Zeroed mount state with an optional retained current photo.
  * @param parent Home root or preview card.
+ * @param preview True for a style carousel card.
  */
-void home_photo_create(home_photo_t *photo, lv_obj_t *parent);
+void home_photo_create(home_photo_t *photo, lv_obj_t *parent, bool preview);
 
 /**
  * @brief Load a saved wallpaper and follow card changes from a foreground timer.

@@ -4,6 +4,7 @@
 #include "app_ui.h"
 #include "app_ui_theme.h"
 #include "chore_service.h"
+#include "home_artwork.h"
 #include "home_face.h"
 #include "time_service.h"
 
@@ -12,8 +13,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define HOME_CARD_TOP      74
-#define HOME_CARD_FOOTER   144
 #define HOME_CARD_SHRINK   40
 #define HOME_CARD_GAP      20
 #define HOME_CARD_SLOP     6
@@ -650,8 +649,8 @@ static void _home_styles_today(home_dial_t *dial, lv_obj_t *card, int size)
 {
     dial->horizon = lv_image_create(card);
     app_ui_make_passive(dial->horizon, false);
-    lv_obj_set_size(dial->horizon, LV_PCT(100), LV_PCT(12));
-    lv_image_set_inner_align(dial->horizon, LV_IMAGE_ALIGN_STRETCH);
+    dial->preview = true;
+    lv_obj_align(dial->horizon, LV_ALIGN_TOP_MID, 0, 0);
     dial->ring = app_ui_ring_create(card, size, 4, 0x373B64);
     lv_obj_center(dial->ring);
     lv_obj_t *ticks = app_ui_round_ticks_create(dial->ring, 60, 5);
@@ -686,7 +685,7 @@ static void _home_styles_cards(home_styles_page_t *page)
         lv_obj_set_style_outline_width(card, 3, 0);
     }
     home_style_card_t *tank = &page->cards[HOME_STYLE_AQUARIUM];
-    if (!home_aquarium_create(&page->tank, tank->root))
+    if (!home_aquarium_create(&page->tank, tank->root, true))
     {
         tank->clock = _home_styles_readout(tank->root, APP_THEME_FONT_HEAD);
         lv_obj_center(tank->clock);
@@ -702,7 +701,7 @@ static void _home_styles_cards(home_styles_page_t *page)
     lv_obj_align(today->date, LV_ALIGN_BOTTOM_MID, 0, -10);
 
     home_style_card_t *photo = &page->cards[HOME_STYLE_PHOTO];
-    home_photo_create(&page->photo, photo->root);
+    home_photo_create(&page->photo, photo->root, true);
     photo->clock = _home_styles_readout(photo->root, APP_THEME_FONT_HEAD);
     lv_obj_align(photo->clock, LV_ALIGN_TOP_LEFT, 14, 11);
     photo->date = _home_styles_readout(photo->root, APP_THEME_FONT_SMALL);
@@ -816,7 +815,7 @@ static void _home_styles_unmount(const app_manager_page_context_t *context)
     }
     lv_obj_delete(page->root);
     memset(&page->today, 0, sizeof(page->today));
-    home_aquarium_release(&page->tank);
+    memset(&page->tank, 0, sizeof(page->tank));
     home_photo_unmount(&page->photo);
     page->gallery = (home_gallery_t)
     {

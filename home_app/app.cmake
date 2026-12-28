@@ -5,6 +5,7 @@ set(MT_APP_SOURCES
     src/home_app.c
     src/home_face.c
     src/home_aquarium.c
+    src/home_artwork.c
     src/home_school.c
     src/home_photo.c
     src/home_styles_page.c

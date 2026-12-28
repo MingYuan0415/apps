@@ -18,6 +18,7 @@ typedef struct home_dial
     lv_obj_t *ring;
     lv_obj_t *ticks;
     uint32_t scene_id;
+    bool preview; /**< Use the carousel export of each horizon. */
     lv_color_t accent;
 } home_dial_t;
 

@@ -1,2 +1,2 @@
 list(APPEND MICROTECH_APP_RESOURCE_RECORDS
-    "${CMAKE_CURRENT_LIST_DIR}/assets/icon.svg|album__icon.png|APP_IMAGE_ALBUM_ICON|72|72|SVG")
+    "${CMAKE_CURRENT_LIST_DIR}/assets/icon.svg|album__icon.png|APP_IMAGE_ALBUM_ICON|72|72|SVG|LAUNCHER")

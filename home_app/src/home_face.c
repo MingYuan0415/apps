@@ -14,7 +14,7 @@
 #define HOME_COLOR_DAWN       0x04141DU
 #define HOME_COLOR_DUSK       0x0B0D21U
 
-#define HOME_HORIZON_HEIGHT 52
+#define HOME_HORIZON_FALLBACK 52
 #define HOME_DIAL_FULL 216
 /* Font steps for the centred dial: 64 px at 216+, 56 px down to 180, and
  * 36 px down to 144. Below 144 even the 36 px line cannot clear the ticks, so
@@ -287,7 +287,9 @@ void home_page_indicator_create(lv_obj_t *root, uint8_t active_index,
 bool home_dial_set_hour(home_dial_t *dial, int hour)
 {
     const bool day = hour >= 6 && hour < 18;
-    const uint32_t scene = day ? APP_IMAGE_HOME_DAY : APP_IMAGE_HOME_NIGHT;
+    const uint32_t scene = dial->preview ?
+                           (day ? APP_IMAGE_HOME_DAY_CARD : APP_IMAGE_HOME_NIGHT_CARD) :
+                           (day ? APP_IMAGE_HOME_DAY : APP_IMAGE_HOME_NIGHT);
     if (dial->scene_id == scene)
     {
         return false;
@@ -297,6 +299,12 @@ bool home_dial_set_hour(home_dial_t *dial, int hour)
     if (app_manager_get_image(scene, &artwork) == ESP_OK && artwork != NULL)
     {
         lv_image_set_src(dial->horizon, artwork);
+        if (!dial->preview)
+        {
+            const int32_t height = artwork->header.h;
+            lv_obj_set_style_pad_top(lv_obj_get_parent(dial->horizon), height, 0);
+            lv_obj_align(dial->horizon, LV_ALIGN_TOP_MID, 0, -height);
+        }
     }
     lv_obj_set_hidden(dial->horizon, artwork == NULL);
     dial->accent = lv_color_hex(day ? 0x61F4CE : 0xBEA4FF);
@@ -321,7 +329,7 @@ void home_face_set_hour(home_face_t *face, int hour)
 static void _home_scene_tap(lv_event_t *event)
 {
     home_face_t *face = lv_event_get_user_data(event);
-    if (face->tank.image != NULL)
+    if (face->tank.backdrop != NULL)
     {
         lv_point_t point;
         lv_indev_get_point(lv_event_get_indev(event), &point);
@@ -344,7 +352,7 @@ static void _home_scene(home_face_t *face, home_style_t style)
     lv_obj_t *overlay = root;
     if (tank)
     {
-        if (!home_aquarium_create(&face->tank, root))
+        if (!home_aquarium_create(&face->tank, root, false))
         {
             face->time = _home_label(root, "--:--", APP_THEME_FONT_TITLE, HOME_COLOR_INK);
             lv_obj_align(face->time, LV_ALIGN_TOP_MID, 0, 28);
@@ -352,7 +360,7 @@ static void _home_scene(home_face_t *face, home_style_t style)
     }
     else
     {
-        home_photo_create(&face->photo, root);
+        home_photo_create(&face->photo, root, false);
         overlay = lv_obj_create(root);
         face->readouts = overlay;
         lv_obj_remove_style_all(overlay);
@@ -406,14 +414,13 @@ void home_face_create(home_face_t *face, lv_obj_t *screen, home_style_t style)
     }
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, APP_UI_PAGE_MARGIN, 0);
-    lv_obj_set_style_pad_top(root, HOME_HORIZON_HEIGHT, 0);
+    lv_obj_set_style_pad_top(root, HOME_HORIZON_FALLBACK, 0);
     lv_obj_set_style_pad_row(root, APP_UI_GAP_TIGHT, 0);
     lv_obj_set_flex_align(root, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     /* The passive horizon fills the pull band, leaving the date fully tappable below it. */
     face->dial.horizon = lv_image_create(root);
     app_ui_make_passive(face->dial.horizon, false);
     lv_obj_set_ignore_layout(face->dial.horizon, true);
-    lv_obj_align(face->dial.horizon, LV_ALIGN_TOP_MID, 0, -HOME_HORIZON_HEIGHT);
     _home_status(face, root);
     _home_dial(face, root);
     if (app_manager_builtin_has_app(APP_MANAGER_ID_WEATHER))

@@ -36,7 +36,7 @@
     底部两个圆点标示当前页。点铅笔图标进入勾选列表，清空后通过加号添加。常用应用按 `launcher_order` 排列，默认不含天气。
     HOME 键在主页打开完整应用目录，在主页子页返回主页。
 - `menu_app/`：由 App 注册表驱动并按 `launcher_order` 排序的应用索引，以三列换行网格
-  展示彩色 72 px 应用图标与名称并显示数量。隐藏应用、主页与菜单本身不列入目录。
+  展示彩色应用图标与名称并显示数量。隐藏应用、主页与菜单本身不列入目录。
 - `clock_app/` 首页显示本地时间、星期、校时来源、当日进度与倒计时、秒表、专注摘要。
   倒计时用圆环显示剩余时间，秒表显示 60 秒刻度与分段用时，专注页的色块随当前工作或休息时段的进度向上填充。
   计时页用大图标开始或暂停。铅笔图标打开时长或工作与休息预设。自定义时长分为小时、
@@ -134,24 +134,35 @@ generation 快照；库行直接提交行操作。
   writer 的完成信号先于 synth/PCM 复用；关闭或租约释放失败保留句柄，后续 open/close 重试。页面 PAUSE 只有音频关闭成功后才暂停 tick，失败导航仍可继续游戏；重开时本局分数立即归零。无音乐且无活跃音效时按 sequencer 边界批量推进相位并输出零 PCM，静音不改变节拍、租约或供给周期；无效偏好 Blob 尺寸使用默认值，实际存储错误继续上报。
 - `tests/host/`：共用导航、天气图标映射表、恢复出厂确认页、Setup Wi-Fi adapter、Wi-Fi 凭据校验/连接流程、apps 持久化，以及各 App 纯逻辑模块（`*_math`）的宿主测试及最小依赖 fake；测试目标清单以该目录 `CMakeLists.txt` 的 `add_apps_host_test` 为准。
 
-每个 App 的只读资源必须放在自己的 `assets/` 目录，并在该 App 的
-`resource_manifest.cmake` 中逐条声明；禁止递归 glob。图片资源以 SVG 为唯一入库源
-（不提交 PNG）：构建期由 `cmake/mt_app_resources.cmake` 统一执行
-`tools/asset_pipeline/svg2png.py`（PyMuPDF）栅格化为 RGBA PNG，再经锁定的
-LVGLImage.py 转 RGB565A8 BIN 打包进唯一的 `res` 分区；manifest 记录的宽/高即导出
-尺寸，同一 SVG 可登记多条尺寸记录，kind 取值 `SVG|PNG|FONT`。应用自行定义图形配色。SVG 必须写入终色
-（不允许 `currentColor`）并带 `viewBox`。像素画在 SVG 根元素设置 `shape-rendering="crispEdges"` 可使用最近邻采样。
-运行时通过 `app_image_ids.h` 中的语义 ID
-查询，App descriptor 的 `icon_id` 指向同一资源表，缺失时由系统界面回退到 LVGL
-symbol；新增资源需要同时更新 manifest、语义 ID 和 `tests/resources`，改动 manifest
-后执行 `idf.py reconfigure`。天气状况图标为 QWeather Icons（MIT）的 `N-fill.svg`
-vendor 源，随附 `weather_app/assets/qweather-icons-LICENSE.txt`。
+每个 App 在 `resource_manifest.cmake` 逐条声明只读资源。图片在 `assets/` 中以 SVG
+保存，包含 `viewBox` 和明确的颜色。构建时 `tools/asset_pipeline/svg2png.py`
+按比例栅格化，再由锁定版本的 `LVGLImage.py` 转换为未压缩 BIN，打包进 `res` 分区。
+像素画在 SVG 根元素设置 `shape-rendering="crispEdges"` 后采用最近邻采样。
 
-普通 `lv_image` 按原尺寸绘制，在对象框内居中裁剪。应用图标采用 64 单位设计框，
-按 72 px 导出。应用目录和主页常用面板在 72 × 60 px 的窗口内居中绘制图标。
-常用应用选择页和任务切换器使用 52 px 的窗口。图形在最小窗口内至少保留一像素边距。
-`tests/resources/test_icon_fit.py` 按语义 ID 记录每个绘制窗口并校验墨迹框，
-新增或改动图标必须让它保持通过。
+记录格式为 `源文件|输出名|语义 ID|宽|高|类型[|策略[|参数]]`。六字段的 SVG 和 PNG
+记录保留原尺寸，字体原样复制。`cmake/mt_image_sizes.cmake` 先按以下策略计算 SVG
+导出尺寸，再生成图片表和暂存文件。
+
+| 策略 | 导出方式 |
+| --- | --- |
+| `FIT` | 设计宽高同乘 `min(屏宽 / 368, 屏高 / 448)`，四舍五入到整数像素。可用逗号分隔的设计边长追加方形版本。 |
+| `LAUNCHER` | 应用 `FIT`，并为分组行、常用应用选择页分别导出设计边长 42 和 52 的版本。 |
+| `FIXED` | 保留指定像素尺寸，用于飞鸟中参与碰撞检测的 30 × 24 精灵。 |
+| `WIDTH` | 铺满屏宽，按设计比例计算高度。 |
+| `COVER` | 按指定画布居中等比裁切。大背景分成每块不超过 64 KiB 的横条。 |
+| `SLICE` | 按图集画布宽度、左偏移和水平镜像标志截取精灵。 |
+
+`WIDTH` 和 `COVER` 可声明 `RGB565` 用于不透明背景，其他图片采用 `RGB565A8`。
+主页分别导出全屏和轮播卡片所需的画面。鱼身与鱼尾各有左右两个方向的资源，动画按原尺寸移动各部分。
+主页和预报行使用设计边长 40 的天气图，天气概览使用 32。天气图源自 QWeather Icons
+的 `N-fill.svg`，采用 MIT 许可，授权文件见 `weather_app/assets/qweather-icons-LICENSE.txt`。
+
+`app_image_ids.h` 定义语义 ID。`app_ui_image()` 按设计尺寸选图，缺少对应尺寸时
+依次回退到主图和 LVGL 符号。设计边长 72 的应用图标在 S3 上导出为 72 px，在 P4 上为 63 px。
+应用目录和主页常用面板在 72 × 60 px 窗口内居中显示主图，任务切换器使用 52 px 窗口。
+图像按原尺寸绘制，触控区保留原有布局尺寸。`tests/resources/test_icon_fit.py` 检查这些窗口
+和小尺寸版本的可见图形边界。改动素材、清单或 ID 后可在工程根目录执行
+`python3 tools/agent/mt.py py resources`。
 
 共享 UI 图标集位于 `common/assets/`，由 `common/resource_manifest.cmake` 登记到
 `APP_IMAGE_UI_*` 语义段，以中性 INK 终色入库，运行时经
@@ -159,7 +170,7 @@ vendor 源，随附 `weather_app/assets/qweather-icons-LICENSE.txt`。
 Setup 连接成功时使用共享的勾选图标。
 
 存在返回目标且边缘返回关闭，或处于独占引导的子页时，共用页头显示返回按钮。
-返回与 `app_ui_page_set_action()` 添加的操作按钮都在 52 × 52 px 热区内显示 28 px 图标。
+返回与 `app_ui_page_set_action()` 添加的操作按钮都在 52 × 52 px 热区内显示设计边长为 28 的图标。
 每个可见按钮各占一格，标题和副标题在剩余空间内换行。互斥的操作可以切换按钮的可见性。
 
 `app_ui_group_add_switch()` 将文字、间隙和开关合为一个触控区域。整行收到有效点击后

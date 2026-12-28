@@ -1,5 +1,6 @@
 #include "app_ui.h"
 #include "app_ui_ime.h"
+#include "app_manager_ids.h"
 
 #include <assert.h>
 #include <stdbool.h>
@@ -55,6 +56,8 @@ struct lv_obj_t
     int32_t translate_y;
     int32_t opacity;
     const lv_font_t *font;
+    const lv_image_dsc_t *image_src;
+    uint32_t image_scale_calls;
 };
 
 struct lv_event_t
@@ -957,14 +960,15 @@ int32_t lv_anim_path_ease_out(const lv_anim_t *animation)
 
 void lv_image_set_src(lv_obj_t *object, const lv_image_dsc_t *source)
 {
-    (void)object;
-    (void)source;
+    assert(object != NULL);
+    object->image_src = source;
 }
 
 void lv_image_set_scale(lv_obj_t *object, uint32_t scale)
 {
-    (void)object;
     (void)scale;
+    assert(object != NULL);
+    ++object->image_scale_calls;
 }
 
 static unsigned s_back_requests;
@@ -984,14 +988,46 @@ const lv_font_t *app_manager_get_font(app_theme_font_id_t id)
     return &s_font;
 }
 
+static bool s_image_lookup_enabled;
+static uint32_t s_image_lookups[8];
+static size_t s_image_lookup_count;
+static const lv_image_dsc_t *s_variant_image;
+static const lv_image_dsc_t *s_base_image;
+
+static void _fake_image_reset(void)
+{
+    s_image_lookup_enabled = false;
+    s_image_lookup_count = 0U;
+    s_variant_image = NULL;
+    s_base_image = NULL;
+}
+
 esp_err_t app_manager_get_image(uint32_t semantic_id,
                                 const lv_image_dsc_t **image)
 {
-    (void)semantic_id;
-    if (image != NULL)
+    if (!s_image_lookup_enabled)
     {
-        *image = NULL;
+        if (image != NULL)
+        {
+            *image = NULL;
+        }
+        return ESP_ERR_NOT_FOUND;
     }
+    assert(image != NULL);
+    assert(s_image_lookup_count < sizeof(s_image_lookups) / sizeof(s_image_lookups[0]));
+    s_image_lookups[s_image_lookup_count++] = semantic_id;
+    if (s_variant_image != NULL &&
+            semantic_id == APP_MANAGER_IMAGE_VARIANT(APP_MANAGER_IMAGE_UI_VOLUME, 24U))
+    {
+        *image = s_variant_image;
+        return ESP_OK;
+    }
+    if (s_base_image != NULL && semantic_id == APP_MANAGER_IMAGE_UI_VOLUME)
+    {
+        *image = s_base_image;
+        return ESP_OK;
+    }
+    *image = NULL;
     return ESP_ERR_NOT_FOUND;
 }
 
@@ -1444,8 +1480,53 @@ static void _test_page_palette(void)
     lv_obj_delete(sibling);
 }
 
+static void _test_image_artwork(void)
+{
+    const uint32_t variant_id = APP_MANAGER_IMAGE_VARIANT(APP_MANAGER_IMAGE_UI_VOLUME, 24U);
+    lv_image_dsc_t variant_dsc = { .header = { .w = 21U } };
+    lv_image_dsc_t base_dsc = { .header = { .w = 24U } };
+
+    /* Native 24-slot artwork is used directly without scaling on P4. */
+    _fake_reset();
+    _fake_image_reset();
+    s_image_lookup_enabled = true;
+    s_variant_image = &variant_dsc;
+    lv_obj_t *parent = lv_obj_create(NULL);
+    lv_obj_t *image = app_ui_image(parent, APP_MANAGER_IMAGE_UI_VOLUME, LV_SYMBOL_OK, 24);
+    assert(image != NULL && !image->label);
+    assert(image->image_src == &variant_dsc);
+    assert(image->image_src->header.w == 21U);
+    assert(image->image_scale_calls == 0U);
+    assert(s_image_lookup_count == 1U && s_image_lookups[0] == variant_id);
+
+    /* A missing size variant falls back to the primary export. */
+    _fake_image_reset();
+    s_image_lookup_enabled = true;
+    s_base_image = &base_dsc;
+    image = app_ui_image(parent, APP_MANAGER_IMAGE_UI_VOLUME, LV_SYMBOL_OK, 24);
+    assert(image != NULL && image->image_src == &base_dsc);
+    assert(image->image_scale_calls == 0U);
+    assert(s_image_lookup_count == 2U && s_image_lookups[0] == variant_id &&
+           s_image_lookups[1] == APP_MANAGER_IMAGE_UI_VOLUME);
+
+    /* Missing artwork uses the label fallback, and zero skips lookup. */
+    _fake_image_reset();
+    s_image_lookup_enabled = true;
+    image = app_ui_image(parent, APP_MANAGER_IMAGE_UI_VOLUME, LV_SYMBOL_OK, 24);
+    assert(image != NULL && image->label);
+    assert(strcmp(lv_label_get_text(image), LV_SYMBOL_OK) == 0);
+    _fake_image_reset();
+    s_image_lookup_enabled = true;
+    image = app_ui_image(parent, 0U, LV_SYMBOL_OK, 24);
+    assert(image != NULL && image->label);
+    assert(s_image_lookup_count == 0U);
+    _fake_image_reset();
+    lv_obj_delete(parent);
+}
+
 int main(void)
 {
+    _test_image_artwork();
     _test_pull_refresh();
     _test_toast();
     _test_ime();

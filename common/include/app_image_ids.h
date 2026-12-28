@@ -75,6 +75,14 @@
 #define APP_IMAGE_HOME_TANK                   0x5779U
 #define APP_IMAGE_HOME_FISH                   0x577AU
 #define APP_IMAGE_HOME_LIGHTHOUSE             0x577BU
+#define APP_IMAGE_HOME_DAY_CARD               0x577CU
+#define APP_IMAGE_HOME_NIGHT_CARD             0x577DU
+#define APP_IMAGE_HOME_LIGHTHOUSE_CARD        0x577EU
+#define APP_IMAGE_HOME_TANK_CARD              0x577FU
+
+/* Two native sizes, both directions and independent body/tail artwork. */
+#define APP_IMAGE_HOME_FISH_PART(index, card, flip, tail) \
+    APP_MANAGER_IMAGE_VARIANT(APP_IMAGE_HOME_FISH, 8U * (index) + 4U * (card) + 2U * (flip) + (tail))
 
 /* Shared app_ui glyph set: 0x5780-0x57BF reserved for common-owned assets.
  * Baked in the neutral INK color and recolored at runtime. */
