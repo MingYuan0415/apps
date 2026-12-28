@@ -286,11 +286,11 @@ products. The `DCIM` and recording layouts are the same on both.
   longer drags increase the rate and a changed release commits once.
   Releasing outside the pad cancels the preview. Speaker mute leaves the volume
   intact. Without an audio path the controls are disabled and the level is
-  “--”. Forget network and
-  unbind are confirmed twice in
-  the in-page bottom sheet; a reset request enters the non-repeatable
-  reboot-wait state only after the reset journal is persisted successfully;
-  when saving fails the page stays and allows a retry. The Wi-Fi page also opens
+  “--”. An in-page bottom sheet confirms forgetting a network or unbinding.
+  Factory reset preserves photos and recordings. The confirmation page blocks
+  duplicate requests while saving and allows a retry after failure. Once the
+  request is saved, the page shows that it takes effect on the next boot,
+  even if the device cannot restart immediately. The Wi-Fi page also opens
   a credential page from the plus icon or an unsaved scan result. The eye
   icon controls password visibility. The refresh icon scans for networks.
   SSID/password entry uses `app_ui_ime`, validates the connectivity-manager

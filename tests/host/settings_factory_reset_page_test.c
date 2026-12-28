@@ -46,6 +46,12 @@ static lv_obj_t s_screen;
 static lv_obj_t s_objects[TEST_OBJECT_CAPACITY];
 static esp_err_t s_request_result;
 static unsigned s_request_count;
+static unsigned s_lvgl_calls;
+
+static lv_timer_t *s_timer;
+static esp_err_t s_submit_result;
+static chore_service_job_t s_submitted_job;
+static bool s_job_queued;
 
 static lv_obj_t *_test_object_create(lv_obj_t *parent, bool button,
                                      bool label)
@@ -160,25 +166,53 @@ static void _test_click(lv_obj_t *button)
 lv_timer_t *lv_timer_create(void (*callback)(lv_timer_t *timer),
                             uint32_t period_ms, void *user_data)
 {
+    ++s_lvgl_calls;
     lv_timer_t *timer = calloc(1U, sizeof(*timer));
     assert(timer != NULL);
     timer->callback = callback;
     timer->period_ms = period_ms;
     timer->user_data = user_data;
+    assert(!s_timer);
+    s_timer = timer;
     return timer;
 }
 
 void lv_timer_delete(lv_timer_t *timer)
 {
+    ++s_lvgl_calls;
+    assert(timer == s_timer);
+    s_timer = NULL;
     free(timer);
 }
 
 void lv_timer_pause(lv_timer_t *timer)
 {
+    ++s_lvgl_calls;
     if (timer != NULL)
     {
         timer->paused = true;
     }
+}
+
+void lv_timer_resume(lv_timer_t *timer)
+{
+    ++s_lvgl_calls;
+    if (timer != NULL)
+    {
+        timer->paused = false;
+    }
+}
+
+void *lv_timer_get_user_data(lv_timer_t *timer)
+{
+    ++s_lvgl_calls;
+    return timer != NULL ? timer->user_data : NULL;
+}
+
+static void _test_pump_timers(void)
+{
+    assert(s_timer && !s_timer->paused);
+    s_timer->callback(s_timer);
 }
 
 lv_obj_t *lv_obj_create(lv_obj_t *parent)
@@ -370,6 +404,7 @@ lv_result_t lv_obj_send_event(lv_obj_t *object, lv_event_code_t code,
 
 void lv_label_set_text(lv_obj_t *label, const char *text)
 {
+    ++s_lvgl_calls;
     assert(label != NULL);
     assert(label->label);
     (void)snprintf(label->text, sizeof(label->text), "%s", text);
@@ -486,12 +521,13 @@ esp_err_t chore_service_submit(const chore_service_job_t *job,
     {
         return ESP_ERR_INVALID_ARG;
     }
-    const chore_service_cancel_token_t cancel = { .requested = NULL };
-    job->run(&cancel, job->arg);
-    if (s_request_result != ESP_OK)
+    if (s_submit_result != ESP_OK)
     {
-        return s_request_result;
+        return s_submit_result;
     }
+    assert(!s_job_queued);
+    s_submitted_job = *job;
+    s_job_queued = true;
     *handle = (chore_service_handle_t)
     {
         .slot = 1U, .generation = 1U
@@ -499,13 +535,47 @@ esp_err_t chore_service_submit(const chore_service_job_t *job,
     return ESP_OK;
 }
 
+static void _test_run_job(void)
+{
+    assert(s_job_queued);
+    const unsigned before = s_lvgl_calls;
+    const chore_service_cancel_token_t cancel = { .requested = NULL };
+    s_submitted_job.run(&cancel, s_submitted_job.arg);
+    assert(s_lvgl_calls == before);
+}
+
+static void _test_release_job(void)
+{
+    assert(s_job_queued);
+    const unsigned before = s_lvgl_calls;
+    if (s_submitted_job.release != NULL)
+    {
+        s_submitted_job.release(s_submitted_job.arg);
+    }
+    s_job_queued = false;
+    assert(s_lvgl_calls == before);
+}
+
+static void _test_open_and_confirm(lv_obj_t **confirm_out)
+{
+    lv_obj_t *confirm = _test_find_button_for_label("确认恢复出厂设置");
+    assert(confirm != NULL);
+    _test_click(confirm);
+    lv_obj_t *sheet_confirm =
+        _test_find_button_for_label("恢复出厂设置");
+    assert(sheet_confirm != NULL);
+    _test_click(sheet_confirm);
+    *confirm_out = confirm;
+}
+
 int main(void)
 {
     memset(&s_screen, 0, sizeof(s_screen));
     s_screen.live = true;
     memset(s_objects, 0, sizeof(s_objects));
-    s_request_result = ESP_FAIL;
+    s_request_result = ESP_OK;
     s_request_count = 0U;
+    s_submit_result = ESP_OK;
 
     const app_manager_page_definition_t *definition =
         &settings_factory_reset_page_definition;
@@ -513,58 +583,101 @@ int main(void)
     assert(definition->ops != NULL);
     assert(definition->ops->mount != NULL);
     assert(definition->ops->unmount != NULL);
+    assert(definition->ops->pause != NULL);
+    assert(definition->ops->resume != NULL);
     assert(definition->memory_size > 0U);
     assert(definition->memory_size <= APP_MANAGER_PAGE_STATE_BYTES);
 
     test_page_state_t state;
-    memset(&state, 0, sizeof(state));
     const app_manager_page_context_t context =
     {
         .state = state.bytes,
         .screen = &s_screen,
     };
+    lv_obj_t *confirm = NULL;
 
+    /* Submit failure: no worker run, retry allowed. */
+    memset(&state, 0, sizeof(state));
+    s_submit_result = ESP_FAIL;
     definition->ops->mount(&context);
     assert(s_request_count == 0U);
     assert(_test_find_live_label("恢复出厂设置") != NULL);
     assert(_test_has_live_label_containing("设备绑定授权"));
-    assert(_test_has_live_label_containing("蓝牙配对与 CCCD 状态"));
+    assert(_test_has_live_label_containing("蓝牙配对与通知订阅"));
     assert(_test_has_live_label_containing("Wi-Fi 配置"));
     assert(_test_has_live_label_containing("本地传输状态"));
-
-    lv_obj_t *confirm =
-        _test_find_button_for_label("确认恢复出厂设置");
+    assert(_test_has_live_label_containing("照片和录音会保留"));
+    confirm = _test_find_button_for_label("确认恢复出厂设置");
     assert(confirm != NULL);
-    assert((confirm->state & LV_STATE_DISABLED) == 0U);
     lv_obj_t *confirm_text =
         _test_find_text_container_for_label("确认恢复出厂设置");
     assert((confirm_text->flags & LV_OBJ_FLAG_CLICKABLE) == 0U);
-
-    _test_click(confirm);
+    _test_open_and_confirm(&confirm);
     assert(s_request_count == 0U);
-    lv_obj_t *sheet_confirm =
-        _test_find_button_for_label("恢复出厂设置");
-    assert(sheet_confirm != NULL);
-    _test_click(sheet_confirm);
+    assert(!s_job_queued);
+    assert((confirm->state & LV_STATE_DISABLED) == 0U);
+    assert(_test_find_live_label("无法保存恢复请求，请重试") != NULL);
+
+    /* Pending disables duplicates and a deferred storage failure allows retry. */
+    s_submit_result = ESP_OK;
+    _test_open_and_confirm(&confirm);
+    assert(s_job_queued);
+    assert((confirm->state & LV_STATE_DISABLED) != 0U);
+    assert(_test_find_live_label("正在保存恢复请求") != NULL);
+    assert(s_timer != NULL);
+    _test_click(confirm);
+    assert(definition->ops->pause(&context) == ESP_OK);
+    assert(s_job_queued && s_timer->paused);
+    definition->ops->resume(&context);
+    assert(!s_timer->paused);
+    s_request_result = ESP_FAIL;
+    _test_run_job();
+    _test_release_job();
+    _test_pump_timers();
     assert(s_request_count == 1U);
     assert((confirm->state & LV_STATE_DISABLED) == 0U);
     assert(_test_find_live_label("无法保存恢复请求，请重试") != NULL);
 
     s_request_result = ESP_OK;
-    _test_click(confirm);
+    assert(!s_timer);
+
+    /* Cancellation before run releases without running and allows retry. */
+    _test_open_and_confirm(&confirm);
+    assert(s_job_queued);
+    _test_release_job();
+    _test_pump_timers();
     assert(s_request_count == 1U);
-    sheet_confirm = _test_find_button_for_label("恢复出厂设置");
-    assert(sheet_confirm != NULL);
-    _test_click(sheet_confirm);
-    assert(s_request_count == 2U);
-    assert((confirm->state & LV_STATE_DISABLED) != 0U);
-    assert(_test_find_live_label("恢复请求已受理，正在重启") != NULL);
+    assert((confirm->state & LV_STATE_DISABLED) == 0U);
+    assert(_test_find_live_label("无法保存恢复请求，请重试") != NULL);
+    definition->ops->unmount(&context);
+    assert(!s_timer);
 
-    _test_click(confirm);
-    assert(s_request_count == 2U);
-
+    /* Worker completion while unmounted is observed after remount. */
+    memset(&state, 0, sizeof(state));
+    definition->ops->mount(&context);
+    _test_open_and_confirm(&confirm);
+    assert(s_job_queued);
+    definition->ops->unmount(&context);
+    assert(!s_timer);
+    definition->ops->mount(&context);
+    assert(_test_find_live_label("正在保存恢复请求"));
+    assert(s_timer != NULL);
     definition->ops->unmount(&context);
     assert(_test_live_object_count() == 0U);
+    assert(!s_timer);
+    _test_run_job();
+    _test_release_job();
+    memset(&state, 0, sizeof(state));
+    definition->ops->mount(&context);
+    assert(_test_find_live_label("已保存，下次启动时生效") != NULL);
+    confirm = _test_find_button_for_label("确认恢复出厂设置");
+    assert(confirm != NULL);
+    assert((confirm->state & LV_STATE_DISABLED) != 0U);
+    _test_click(confirm);
+    assert(s_request_count == 2U && !s_job_queued);
+    definition->ops->unmount(&context);
+    assert(_test_live_object_count() == 0U);
+    assert(!s_timer);
 
     puts("settings factory-reset page tests passed");
     return 0;
