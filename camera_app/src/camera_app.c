@@ -22,7 +22,11 @@
 #define CAMERA_TIMER_PERIOD_MS 15U
 #define CAMERA_STATUS_STARTING "正在启动相机"
 #define CAMERA_STATUS_MISSING "未检测到摄像头"
-#define CAMERA_MISSING_HINT "关机检查排线后再开机"
+#if MT_CAMERA_SQUARE
+    #define CAMERA_MISSING_HINT "关机后将摄像头插入左侧 H2"
+#else
+    #define CAMERA_MISSING_HINT "关机检查排线后再开机"
+#endif
 #define CAMERA_STATUS_START_FAILED "相机启动失败"
 #define CAMERA_STATUS_INTERRUPTED "预览中断"
 #define CAMERA_SHUTTER_SIZE 72
@@ -46,11 +50,12 @@ static const app_ui_palette_t s_camera_palette =
 typedef enum camera_notice
 {
     CAMERA_NOTICE_NONE = 0,
-    CAMERA_NOTICE_NO_SD,
+    CAMERA_NOTICE_NO_MEDIA,
+    CAMERA_NOTICE_CAPTURING,
     CAMERA_NOTICE_SAVING,
     CAMERA_NOTICE_SAVED,
     CAMERA_NOTICE_FAILED,
-    CAMERA_NOTICE_SD_FULL,
+    CAMERA_NOTICE_MEDIA_FULL,
 } camera_notice_t;
 
 typedef struct camera_page_state
@@ -62,12 +67,21 @@ typedef struct camera_page_state
     lv_obj_t *retry_row;
     lv_obj_t *shutter;
     lv_obj_t *notice_label;
+#if MT_CAMERA_SQUARE
+    lv_obj_t *options;
+    lv_obj_t *flash;
+    lv_obj_t *mirror;
+    bool flash_enabled;
+    bool mirrored;
+    bool mirror_pending;
+#endif
     lv_timer_t *timer;
     lv_image_dsc_t descriptor;
     camera_preview_t view;
     photo_job_t *job;
     uint32_t session;
     uint32_t notice_deadline;
+    uint32_t flash_generation;
     camera_notice_t notice;
     bool image_bound;
 #if defined(MT_PRODUCT_HAS_ALBUM_APP)
@@ -206,11 +220,12 @@ static void _camera_apply_notice(camera_page_state_t *state, camera_notice_t not
 {
     static const char *const messages[] =
     {
-        [CAMERA_NOTICE_NO_SD] = "请先挂载 SD 卡",
+        [CAMERA_NOTICE_NO_MEDIA] = "请先挂载 SD 卡",
+        [CAMERA_NOTICE_CAPTURING] = "拍摄中",
         [CAMERA_NOTICE_SAVING] = "保存中",
         [CAMERA_NOTICE_SAVED] = "已保存",
         [CAMERA_NOTICE_FAILED] = "保存失败",
-        [CAMERA_NOTICE_SD_FULL] = "SD 卡已满",
+        [CAMERA_NOTICE_MEDIA_FULL] = "SD 卡已满",
     };
     if (state->notice == notice)
     {
@@ -219,7 +234,19 @@ static void _camera_apply_notice(camera_page_state_t *state, camera_notice_t not
     state->notice = notice;
     if (notice != CAMERA_NOTICE_NONE)
     {
-        lv_label_set_text(state->notice_label, messages[notice]);
+        const char *text = messages[notice];
+        if (app_ui_has_internal_storage())
+        {
+            if (notice == CAMERA_NOTICE_NO_MEDIA)
+            {
+                text = "请先挂载内置存储";
+            }
+            else if (notice == CAMERA_NOTICE_MEDIA_FULL)
+            {
+                text = "内置存储已满";
+            }
+        }
+        lv_label_set_text(state->notice_label, text);
     }
     lv_obj_set_hidden(state->notice_label, notice == CAMERA_NOTICE_NONE);
 }
@@ -233,8 +260,23 @@ static void _camera_hide_overlay(camera_page_state_t *state)
         lv_obj_set_hidden(state->recent, true);
     }
 #endif
+#if MT_CAMERA_SQUARE
+    lv_obj_set_hidden(state->options, true);
+#endif
+    state->flash_generation = 0U;
     _camera_apply_notice(state, CAMERA_NOTICE_NONE);
     lv_obj_set_hidden(state->shutter, true);
+}
+
+static bool _camera_shutter_busy(const camera_page_state_t *state)
+{
+#if MT_CAMERA_SQUARE
+    if (state->mirror_pending || state->flash_generation != 0U)
+    {
+        return true;
+    }
+#endif
+    return state->job != NULL;
 }
 
 static void _camera_sync_ui(camera_page_state_t *state)
@@ -257,26 +299,30 @@ static void _camera_sync_ui(camera_page_state_t *state)
             _camera_discard_pending(state);
 #endif
             _camera_apply_notice(state, result->error == ESP_ERR_INVALID_SIZE
-                                 ? CAMERA_NOTICE_SD_FULL : CAMERA_NOTICE_FAILED);
+                                 ? CAMERA_NOTICE_MEDIA_FULL : CAMERA_NOTICE_FAILED);
         }
         state->notice_deadline = lv_tick_get() + CAMERA_NOTICE_HOLD_MS;
         photo_service_release(&state->job);
     }
 
-    if (state->job != NULL)
+    if (state->flash_generation != 0U)
+    {
+        _camera_apply_notice(state, CAMERA_NOTICE_CAPTURING);
+    }
+    else if (state->job != NULL)
     {
         _camera_apply_notice(state, CAMERA_NOTICE_SAVING);
     }
     else if (generation == 0U)
     {
-        _camera_apply_notice(state, CAMERA_NOTICE_NO_SD);
+        _camera_apply_notice(state, CAMERA_NOTICE_NO_MEDIA);
     }
-    else if (state->notice == CAMERA_NOTICE_NO_SD || state->notice == CAMERA_NOTICE_SAVING ||
+    else if (state->notice == CAMERA_NOTICE_NO_MEDIA || state->notice == CAMERA_NOTICE_SAVING ||
              (int32_t)(lv_tick_get() - state->notice_deadline) >= 0)
     {
         _camera_apply_notice(state, CAMERA_NOTICE_NONE);
     }
-    if (state->job != NULL || generation == 0U)
+    if (_camera_shutter_busy(state) || generation == 0U)
     {
         lv_obj_add_state(state->shutter, LV_STATE_DISABLED);
     }
@@ -314,6 +360,9 @@ static void _camera_show_preview(camera_page_state_t *state)
     lv_obj_set_hidden(state->retry_row, true);
     lv_obj_set_hidden(state->preview_image, false);
     lv_obj_set_hidden(state->shutter, false);
+#if MT_CAMERA_SQUARE
+    lv_obj_set_hidden(state->options, false);
+#endif
 #if defined(MT_PRODUCT_HAS_ALBUM_APP)
     _camera_update_shot_target(state);
 #endif
@@ -406,6 +455,8 @@ static void _camera_stream_failed(camera_page_state_t *state)
                        : CAMERA_STATUS_START_FAILED, true);
 }
 
+static void _camera_save_view(camera_page_state_t *state);
+
 static void _camera_tick(lv_timer_t *timer)
 {
     camera_page_state_t *state = lv_timer_get_user_data(timer);
@@ -437,6 +488,23 @@ static void _camera_tick(lv_timer_t *timer)
     if (err == ESP_OK)
     {
         _camera_bind_view(state);
+#if MT_CAMERA_SQUARE
+        state->mirror_pending = false;
+        if (state->view.flash && state->flash_generation != 0U)
+        {
+            const uint32_t generation = state->flash_generation;
+            state->flash_generation = 0U;
+            if (generation == photo_service_generation())
+            {
+                _camera_save_view(state);
+            }
+            else
+            {
+                state->notice_deadline = lv_tick_get() + CAMERA_NOTICE_HOLD_MS;
+                _camera_apply_notice(state, CAMERA_NOTICE_FAILED);
+            }
+        }
+#endif
 #ifdef MT_CAMERA_PROBE
         if (camera_probe_view(state->view.sequence, state->view.pixels) &&
                 state->job == NULL && !lv_obj_has_state(state->shutter, LV_STATE_DISABLED))
@@ -455,6 +523,36 @@ static void _camera_tick(lv_timer_t *timer)
         _camera_sync_ui(state);
     }
 }
+
+#if MT_CAMERA_SQUARE
+static void _camera_option(lv_obj_t *button, const char *text, bool enabled)
+{
+    app_ui_button_set_text(button, text);
+    lv_obj_set_style_text_color(button, lv_color_hex(enabled ? s_camera_palette.accent :
+            s_camera_palette.ink), 0);
+}
+
+static void _camera_option_cb(lv_event_t *event)
+{
+    camera_page_state_t *state = lv_event_get_user_data(event);
+    if (!state->image_bound || state->flash_generation != 0U)
+    {
+        return;
+    }
+    if (lv_event_get_current_target(event) == state->flash)
+    {
+        state->flash_enabled = !state->flash_enabled;
+        _camera_option(state->flash, state->flash_enabled ? "补光 开" : "补光 关", state->flash_enabled);
+    }
+    else if (camera_service_set_mirror(state->session, !state->mirrored) == ESP_OK)
+    {
+        state->mirrored = !state->mirrored;
+        state->mirror_pending = true;
+        lv_obj_add_state(state->shutter, LV_STATE_DISABLED);
+        _camera_option(state->mirror, state->mirrored ? "镜像 开" : "镜像 关", state->mirrored);
+    }
+}
+#endif
 
 static esp_err_t _camera_start_fresh(camera_page_state_t *state)
 {
@@ -500,6 +598,13 @@ static esp_err_t _camera_start_fresh(camera_page_state_t *state)
         return err;
     }
 
+#if MT_CAMERA_SQUARE
+    state->flash_enabled = false;
+    state->mirrored = false;
+    state->mirror_pending = false;
+    _camera_option(state->flash, "补光 关", false);
+    _camera_option(state->mirror, "镜像 关", false);
+#endif
     _camera_set_status(state, CAMERA_STATUS_STARTING, false);
     lv_timer_resume(state->timer);
     return ESP_OK;
@@ -578,16 +683,39 @@ static void _camera_recent_cb(lv_event_t *event)
 static void _camera_shutter_cb(lv_event_t *event)
 {
     camera_page_state_t *state = lv_event_get_user_data(event);
-    if (state == NULL || state->job != NULL || !state->image_bound ||
+    if (state == NULL || _camera_shutter_busy(state) || !state->image_bound ||
             state->view.pixels == NULL)
     {
         return;
     }
-    if (photo_service_generation() == 0U)
+    const uint32_t generation = photo_service_generation();
+    if (generation == 0U)
     {
         _camera_sync_ui(state);
         return;
     }
+#if MT_CAMERA_SQUARE
+    if (state->flash_enabled)
+    {
+        if (camera_service_request_flash(state->session) == ESP_OK)
+        {
+            state->flash_generation = generation;
+        }
+        else
+        {
+            state->notice_deadline = lv_tick_get() + CAMERA_NOTICE_HOLD_MS;
+            _camera_apply_notice(state, CAMERA_NOTICE_FAILED);
+        }
+        _camera_sync_ui(state);
+        return;
+    }
+#endif
+    _camera_save_view(state);
+    _camera_sync_ui(state);
+}
+
+static void _camera_save_view(camera_page_state_t *state)
+{
 #if defined(MT_PRODUCT_HAS_ALBUM_APP)
     _camera_discard_pending(state);
     state->pending_pixels = _camera_sample_thumbnail(state->view.pixels);
@@ -601,9 +729,8 @@ static void _camera_shutter_cb(lv_event_t *event)
         LOG_W("photo save fail: %s", esp_err_to_name(err));
         state->notice_deadline = lv_tick_get() + CAMERA_NOTICE_HOLD_MS;
         _camera_apply_notice(state, err == ESP_ERR_INVALID_SIZE
-                             ? CAMERA_NOTICE_SD_FULL : CAMERA_NOTICE_FAILED);
+                             ? CAMERA_NOTICE_MEDIA_FULL : CAMERA_NOTICE_FAILED);
     }
-    _camera_sync_ui(state);
 }
 
 static void _camera_overlay(lv_obj_t *object)
@@ -616,6 +743,16 @@ static void _camera_overlay(lv_obj_t *object)
 
 static void _camera_mount_controls(camera_page_state_t *state)
 {
+#if MT_CAMERA_SQUARE
+    state->options = app_ui_button_row_create(state->root, APP_UI_CHIP_HEIGHT);
+    lv_obj_set_width(state->options, 244);
+    lv_obj_align(state->options, LV_ALIGN_TOP_MID, 0, 16);
+    state->flash = app_ui_button_create(state->options, "补光 关", _camera_option_cb, state);
+    state->mirror = app_ui_button_create(state->options, "镜像 关", _camera_option_cb, state);
+    _camera_overlay(state->flash);
+    _camera_overlay(state->mirror);
+    lv_obj_set_hidden(state->options, true);
+#endif
 #if defined(MT_PRODUCT_HAS_ALBUM_APP)
     lv_obj_t *album = app_ui_button_row_create(state->root, APP_UI_CHIP_HEIGHT);
     lv_obj_set_width(album, 84);
@@ -806,6 +943,11 @@ static void _camera_unmount(const app_manager_page_context_t *context)
     state->retry_row = NULL;
     state->shutter = NULL;
     state->notice_label = NULL;
+#if MT_CAMERA_SQUARE
+    state->options = NULL;
+    state->flash = NULL;
+    state->mirror = NULL;
+#endif
 #if defined(MT_PRODUCT_HAS_ALBUM_APP)
     state->recent = NULL;
     state->thumb_image = NULL;

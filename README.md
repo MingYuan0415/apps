@@ -9,7 +9,7 @@ or issue operations through middleware services, and never own hardware
 drivers directly.
 
 ESP-Mosaico is the S31 reference product with a 480×480 AMOLED and
-S3-equivalent apps, including Album and no Camera. Wallpaper, Album, Files and
+the S3 app set plus Camera. Wallpaper, Album, Files and
 Recorder share one storage volume, the independent internal NAND volume at
 `/media` on ESP-Mosaico and the removable SD card at `/sdcard` on other
 products. The `DCIM` and recording layouts are the same on both.
@@ -178,23 +178,31 @@ products. The `DCIM` and recording layouts are the same on both.
   tilt magnitudes of 5° and 10°. Ticks around the rim mark direction in
   10° steps. Short `chore_service` tasks load and save the calibration
   offset across mounts. A factory reset restores the zero offset.
-- `camera_app/` (P4 reference only): 320 × 480 RGB565 full-screen live preview
-  (`preview` route). Swipe inward from either edge to leave the viewfinder.
+- `camera_app/` on P4 and ESP-Mosaico provides a full-screen live preview on
+  the `preview` route, 320 × 480 RGB565 on P4 and 480 × 480 on Mosaico.
+  Swipe inward from either edge to leave the viewfinder.
   When edge navigation is disabled, a Back button appears. RESUME starts a
-  `camera_service` session; its 15 ms passive LVGL timer is created (paused)
+  `camera_service` session. Its 15 ms passive LVGL timer is created (paused)
   once after hardware availability is confirmed and before
   `camera_service_start`, and resumed only after start succeeds, borrowing
   frames without copying. On stream failure the timer pauses and releases the
-  borrowed view without calling `camera_service_stop` in tick, showing Retry;
-  `ESP_ERR_NOT_FOUND` on acquire keeps the current frame. Missing hardware
-  shows a power-cycle cable-check hint without Retry. PAUSE pauses the timer,
+  borrowed view without calling `camera_service_stop` in tick, showing Retry.
+  `ESP_ERR_NOT_FOUND` on acquire keeps the current frame. Missing P4 hardware
+  shows a power-cycle cable-check hint without Retry. Missing Mosaico camera
+  shows “关机后将摄像头插入左侧 H2” without Retry. PAUSE pauses the timer,
   unbinds and drops the image cache, returns the borrowed view and stops the
   session, keeping session/retry state on failure. While the camera is in
   the foreground the screen stays on, with auto-dim/off suspended (manual
   screen-off remains available) and normal timeout behavior restored on exit.
-  With an SD card mounted, tap the shutter to save the current preview as
-  a PNG in `DCIM`. The shutter stays disabled while saving. The preview
-  reports success or failure. Tap the last successful shot at bottom left
+  The shutter saves a PNG in `DCIM` on the mounted volume, 320 × 480 on the
+  P4 SD card or 480 × 480 on Mosaico’s internal MicroTech volume. By default
+  the app saves the visible preview. With flash on, it waits for a lit frame. In Mosaico
+  preview, “补光 关” / “补光 开” toggles single-shot illumination and
+  “镜像 关” / “镜像 开” toggles horizontal mirroring of both preview and
+  capture. Both options start off in each session. The shutter stays disabled
+  until the first frame after a mirror change, during capture or save, and
+  when the volume is unavailable. The preview reports success or
+  failure. Tap the last successful shot at bottom left
   to review it and return directly to the viewfinder. “相册” opens the
   independent album grid, including when the camera is missing.
 - `album_app/` (S3, S31 and P4 reference products) displays a three-column grid
