@@ -212,6 +212,8 @@ add_executable(apps_persistence_test
     ../../common/src/apps_persistence.c
     ../../home_app/src/home_app_persistence.c
     ../../level_app/src/level_app_persistence.c
+    ../../compass_app/src/compass_app_persistence.c
+    ../../compass_app/src/compass_math.c
     ../../flybirds_app/src/flybirds_app_persistence.c
 )
 
@@ -220,6 +222,7 @@ target_include_directories(apps_persistence_test PRIVATE
     ../../common/include
     ../../home_app/src
     ../../level_app/src
+    ../../compass_app/src
     ../../flybirds_app/src
     ../../../app_manager/app_core/include
     ../../../middleware/components/nv_storage/include
@@ -230,6 +233,7 @@ configure_apps_host_target(apps_persistence_test)
 target_compile_definitions(apps_persistence_test PRIVATE
     MT_PRODUCT_HAS_HOME_APP=1
     MT_PRODUCT_HAS_LEVEL_APP=1
+    MT_PRODUCT_HAS_COMPASS_APP=1
     MT_PRODUCT_HAS_FLYBIRDS_APP=1
 )
 
@@ -396,6 +400,25 @@ configure_apps_host_target(theme_contrast_test)
 target_link_libraries(theme_contrast_test PRIVATE m)
 
 add_apps_host_test(theme_contrast_test theme_contrast_test)
+
+add_executable(compass_math_test
+    compass_math_test.c
+    ../../compass_app/src/compass_math.c
+)
+target_include_directories(compass_math_test PRIVATE ../../compass_app/src)
+target_link_libraries(compass_math_test PRIVATE m)
+configure_apps_host_target(compass_math_test)
+add_apps_host_test(compass_math_test compass_math_test)
+
+add_executable(compass_sweep_test
+    compass_sweep_test.c
+    ../../compass_app/src/compass_math.c
+    ../../compass_app/src/compass_sweep.c
+)
+target_include_directories(compass_sweep_test PRIVATE ../../compass_app/src)
+target_link_libraries(compass_sweep_test PRIVATE m)
+configure_apps_host_target(compass_sweep_test)
+add_apps_host_test(compass_sweep_test compass_sweep_test)
 
 add_executable(level_math_test
     level_math_test.c

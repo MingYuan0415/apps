@@ -504,7 +504,14 @@ APPS_HOST_LV_NOOP_2(lv_obj_set_ext_click_area, lv_obj_t *, int32_t)
 #endif
 APPS_HOST_LV_NOOP_2(lv_obj_set_scroll_dir, lv_obj_t *, int)
 APPS_HOST_LV_NOOP_2(lv_obj_set_scrollbar_mode, lv_obj_t *, int)
-APPS_HOST_LV_NOOP_2(lv_obj_set_width, lv_obj_t *, int32_t)
+#ifdef MENU_APP_TESTING
+    /** @brief Return the screen or tile width used by the menu test. */
+    int32_t lv_obj_get_width(const lv_obj_t *object);
+    /** @brief Record the width assigned to a menu tile. */
+    void lv_obj_set_width(lv_obj_t *object, int32_t width);
+#else
+    APPS_HOST_LV_NOOP_2(lv_obj_set_width, lv_obj_t *, int32_t)
+#endif
 APPS_HOST_LV_NOOP_2(lv_label_set_long_mode, lv_obj_t *, int)
 APPS_HOST_LV_NOOP_2(lv_textarea_set_password_bullet, lv_obj_t *, const char *)
 APPS_HOST_LV_NOOP_3(lv_obj_set_size, lv_obj_t *, int32_t, int32_t)

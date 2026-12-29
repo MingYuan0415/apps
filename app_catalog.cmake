@@ -20,6 +20,7 @@ set(MT_APP_CATALOG_IDS
     recorder
     files
     level
+    compass
     flybirds
     music
     notes

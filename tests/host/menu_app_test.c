@@ -25,6 +25,7 @@ struct lv_obj_t
     bool label;
     bool image;
     bool has_image_recolor;
+    int32_t width;
     lv_obj_t *parent;
     lv_event_cb_t callback;
     void *callback_user_data;
@@ -281,6 +282,16 @@ static app_manager_page_context_t _test_context(test_page_state_t *state)
 lv_obj_t *lv_obj_create(lv_obj_t *parent)
 {
     return _test_object_create(parent, false, false, false);
+}
+
+int32_t lv_obj_get_width(const lv_obj_t *object)
+{
+    return object->width;
+}
+
+void lv_obj_set_width(lv_obj_t *object, int32_t width)
+{
+    object->width = width;
 }
 
 lv_timer_t *lv_timer_create(void (*callback)(lv_timer_t *timer),
@@ -624,8 +635,9 @@ const char *esp_err_to_name(esp_err_t error)
     return error == ESP_OK ? "ESP_OK" : "ESP_FAIL";
 }
 
-static void _test_dynamic_registry(void)
+static void _test_dynamic_registry(int32_t screen_width, int32_t tile_width)
 {
+    s_screen.width = screen_width;
     memset(s_objects, 0, sizeof(s_objects));
     memset(&s_navigation, 0, sizeof(s_navigation));
     memset(s_navigation_app_id, 0, sizeof(s_navigation_app_id));
@@ -664,6 +676,8 @@ static void _test_dynamic_registry(void)
     assert(_test_tile_title(6U) == NULL);
 
     lv_obj_t *weather = _test_find_button_for_label("天气");
+    assert(weather->width == tile_width);
+    assert(_test_find_button_for_label("系统设置")->width == tile_width);
     _test_click(weather);
     assert(s_navigation_count == 1U);
     assert(s_navigation.operation == APP_MANAGER_NAV_OP_RUN);
@@ -830,7 +844,9 @@ int main(void)
 {
     memset(&s_screen, 0, sizeof(s_screen));
     s_screen.live = true;
-    _test_dynamic_registry();
+    _test_dynamic_registry(320, LV_PCT(33));
+    _test_dynamic_registry(368, LV_PCT(33));
+    _test_dynamic_registry(480, LV_PCT(25));
     _test_growth_appends_tiles();
     _test_empty_registry();
     _test_partial_tile_failure();

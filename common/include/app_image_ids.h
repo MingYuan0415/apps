@@ -68,6 +68,7 @@
 #define APP_IMAGE_NOTES_ICON                   0x576DU
 #define APP_IMAGE_CAMERA_ICON                  0x576EU
 #define APP_IMAGE_ALBUM_ICON                   0x576FU
+#define APP_IMAGE_COMPASS_ICON                 0x57F0U
 
 /* Home artwork. The retired card glyphs occupied 0x5770 through 0x5776. */
 #define APP_IMAGE_HOME_DAY                    0x5777U

@@ -13,6 +13,9 @@
 #include <stdint.h>
 #include <string.h>
 
+#define MENU_SIDE_PAD       6
+#define MENU_WIDE_TILE_MIN  110
+
 typedef struct menu_page_state
 {
     lv_obj_t *root;
@@ -44,7 +47,8 @@ static void _menu_open_app(lv_event_t *event)
     }
 }
 
-static bool _menu_add_entry(lv_obj_t *grid, const app_manager_app_desc_t *app)
+static bool _menu_add_entry(lv_obj_t *grid, const app_manager_app_desc_t *app,
+                            int32_t tile_width)
 {
     const char *name = app->display_name != NULL ? app->display_name : app->name;
     lv_obj_t *tile = app_ui_add_icon_tile(grid, app->icon_id, LV_SYMBOL_IMAGE,
@@ -53,7 +57,7 @@ static bool _menu_add_entry(lv_obj_t *grid, const app_manager_app_desc_t *app)
     {
         return false;
     }
-    lv_obj_set_width(tile, LV_PCT(33));
+    lv_obj_set_width(tile, tile_width);
     return true;
 }
 
@@ -71,8 +75,11 @@ static void _menu_mount(const app_manager_page_context_t *context)
     lv_obj_set_width(content, LV_PCT(100));
     lv_obj_set_height(content, 0);
     lv_obj_set_flex_grow(content, 1);
-    lv_obj_set_style_pad_left(content, 6, 0);
-    lv_obj_set_style_pad_right(content, 6, 0);
+    const int32_t grid_width = lv_obj_get_width(context->screen) - 2 * MENU_SIDE_PAD;
+    const bool wide = grid_width >= 4 * MENU_WIDE_TILE_MIN;
+    const int32_t tile_width = wide ? LV_PCT(25) : LV_PCT(33);
+    lv_obj_set_style_pad_hor(content, MENU_SIDE_PAD, 0);
+    lv_obj_set_style_pad_row(content, wide ? 8 : 0, 0);
     lv_obj_set_style_pad_bottom(content, 4, 0);
     lv_obj_set_flex_flow(content, LV_FLEX_FLOW_ROW_WRAP);
     lv_obj_set_flex_align(content, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
@@ -139,7 +146,7 @@ static void _menu_mount(const app_manager_page_context_t *context)
     size_t rendered = 0U;
     for (size_t index = 0U; index < count; ++index)
     {
-        if (_menu_add_entry(content, ordered[index]))
+        if (_menu_add_entry(content, ordered[index], tile_width))
         {
             ++rendered;
         }

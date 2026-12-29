@@ -1,10 +1,12 @@
 #include <assert.h>
+#include <math.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
 #include "apps_persistence.h"
+#include "compass_app_persistence.h"
 #include "flybirds_app_persistence.h"
 #include "home_app_persistence.h"
 #include "home_shortcuts.h"
@@ -14,7 +16,7 @@
 
 #define TEST_KEY_CAPACITY   16U
 #define TEST_BLOB_CAPACITY  258U
-#define TEST_ENTRY_CAPACITY 4U
+#define TEST_ENTRY_CAPACITY 5U
 
 typedef struct test_entry
 {
@@ -105,6 +107,7 @@ static void _test_reset(void)
     memcpy(s_entries[1].key, "level_cal", sizeof("level_cal"));
     memcpy(s_entries[2].key, "flybirds_pref", sizeof("flybirds_pref"));
     memcpy(s_entries[3].key, "home_style", sizeof("home_style"));
+    memcpy(s_entries[4].key, "compass_cal", sizeof("compass_cal"));
     s_next_get_result = ESP_OK;
     s_next_erase_result = ESP_OK;
 }
@@ -306,6 +309,98 @@ static void test_home_style(void)
     assert(style.style == HOME_STYLE_AQUARIUM && style.wallpaper[0] == '\0');
 }
 
+static compass_profile_t _make_compass_profile(bool dual)
+{
+    compass_profile_t profile = {0};
+    profile.sensor[0].strength_ut = 50.0F;
+    profile.sensor[0].orientation = 5U;
+    profile.sensor[0].bias.x = 12.5F;
+    profile.sensor[0].bias.y = -30.0F;
+    profile.sensor[0].bias.z = 299.0F;
+    if (dual)
+    {
+        profile.sensor[1].strength_ut = 50.0F;
+        profile.sensor[1].orientation = 7U;
+        profile.sensor[1].bias.x = -299.0F;
+        profile.sensor[1].bias.y = 40.0F;
+        profile.sensor[1].bias.z = -10.0F;
+    }
+    return profile;
+}
+
+static void test_compass_persistence(void)
+{
+    _test_reset();
+    assert(compass_app_persistence_load(NULL) == ESP_ERR_INVALID_ARG);
+    assert(compass_app_persistence_save(NULL) == ESP_ERR_INVALID_ARG);
+    assert(compass_app_persistence_reset() == ESP_OK);
+
+    compass_profile_t profile = _make_compass_profile(false);
+    assert(compass_profile_valid(&profile));
+    assert(compass_app_persistence_save(&profile) == ESP_OK);
+    compass_profile_t loaded;
+    memset(&loaded, 0xAA, sizeof(loaded));
+    assert(compass_app_persistence_load(&loaded) == ESP_OK);
+    assert(memcmp(&loaded, &profile, sizeof(profile)) == 0);
+
+    const compass_profile_t dual = _make_compass_profile(true);
+    assert(compass_profile_valid(&dual));
+    assert(compass_app_persistence_save(&dual) == ESP_OK);
+    assert(compass_app_persistence_load(&loaded) == ESP_OK);
+    assert(memcmp(&loaded, &dual, sizeof(dual)) == 0);
+
+    compass_profile_t invalid = dual;
+    invalid.sensor[1].orientation = 8U;
+    assert(!compass_profile_valid(&invalid));
+    assert(compass_app_persistence_save(&invalid) == ESP_ERR_INVALID_ARG);
+    invalid = dual;
+    invalid.sensor[1].strength_ut = -5.0F;
+    assert(compass_app_persistence_save(&invalid) == ESP_ERR_INVALID_ARG);
+    invalid = dual;
+    invalid.sensor[0].bias.x = NAN;
+    assert(compass_app_persistence_save(&invalid) == ESP_ERR_INVALID_ARG);
+    invalid = dual;
+    invalid.sensor[0].bias.y = 2000.0F;
+    assert(compass_app_persistence_save(&invalid) == ESP_ERR_INVALID_ARG);
+    assert(compass_app_persistence_load(&loaded) == ESP_OK);
+    assert(memcmp(&loaded, &dual, sizeof(dual)) == 0);
+
+    test_entry_t *entry = _find_entry("compass_cal");
+    const size_t saved_size = entry->size;
+    entry->size = saved_size - 1U;
+    assert(compass_app_persistence_load(&loaded) == ESP_OK);
+    compass_profile_t zero;
+    memset(&zero, 0, sizeof(zero));
+    assert(memcmp(&loaded, &zero, sizeof(zero)) == 0);
+    entry->size = saved_size + 1U;
+    assert(compass_app_persistence_load(&loaded) == ESP_OK);
+    assert(memcmp(&loaded, &zero, sizeof(zero)) == 0);
+    entry->size = saved_size;
+    entry->data[0] ^= 0xFFU;
+    assert(compass_app_persistence_load(&loaded) == ESP_OK);
+    assert(memcmp(&loaded, &zero, sizeof(zero)) == 0);
+
+    assert(compass_app_persistence_save(&dual) == ESP_OK);
+    const float invalid_bias = INFINITY;
+    memcpy(entry->data + sizeof(uint32_t) + offsetof(compass_profile_t, sensor[0].bias.x),
+           &invalid_bias, sizeof(invalid_bias));
+    assert(compass_app_persistence_load(&loaded) == ESP_OK);
+    assert(memcmp(&loaded, &zero, sizeof(zero)) == 0);
+
+    s_next_get_result = ESP_FAIL;
+    assert(compass_app_persistence_load(&loaded) == ESP_FAIL);
+    assert(memcmp(&loaded, &zero, sizeof(zero)) == 0);
+    s_next_erase_result = ESP_FAIL;
+    assert(compass_app_persistence_reset() == ESP_FAIL);
+    assert(entry->present);
+    assert(compass_app_persistence_reset() == ESP_OK);
+    assert(!entry->present);
+    assert(compass_app_persistence_reset() == ESP_OK);
+    assert(compass_app_persistence_save(&dual) == ESP_OK);
+    assert(apps_factory_reset_persisted_state() == ESP_OK);
+    assert(!entry->present);
+}
+
 int main(void)
 {
     _test_absent_values_use_defaults();
@@ -314,5 +409,6 @@ int main(void)
     _test_oversized_preferences_use_defaults();
     _test_storage_errors_propagate();
     test_home_style();
+    test_compass_persistence();
     return 0;
 }

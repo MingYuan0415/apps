@@ -9,6 +9,9 @@
 #if defined(MT_PRODUCT_HAS_LEVEL_APP)
     #include "level_app_persistence.h"
 #endif
+#if defined(MT_PRODUCT_HAS_COMPASS_APP)
+    #include "compass_app_persistence.h"
+#endif
 #if defined(MT_PRODUCT_HAS_FLYBIRDS_APP)
     #include "flybirds_app_persistence.h"
 #endif
@@ -44,6 +47,14 @@ esp_err_t apps_factory_reset_persisted_state(void)
     if (result == ESP_OK && level_result != ESP_OK)
     {
         result = level_result;
+    }
+#endif
+
+#if defined(MT_PRODUCT_HAS_COMPASS_APP)
+    const esp_err_t compass_result = compass_app_persistence_reset();
+    if (result == ESP_OK && compass_result != ESP_OK)
+    {
+        result = compass_result;
     }
 #endif
 

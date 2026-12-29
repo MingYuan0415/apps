@@ -109,9 +109,9 @@ products. The `DCIM` and recording layouts are the same on both.
     Favorites follow `launcher_order` and skip Weather by default.
     HOME opens the full directory from a face and returns to the face from
     the Home subpages.
-- `menu_app/`: registry-driven application index ordered by `launcher_order`,
-  shown as a three-column wrapping grid of colorful App icons with names
-  and a count. Hidden Apps, Home and the menu itself are excluded.
+- `menu_app/` lists registered Apps in `launcher_order` with icons, names and a count.
+  The grid uses four columns on the 480 px display and three on narrower displays.
+  Hidden Apps, Home and the menu itself are excluded.
 - `clock_app/` shows the local time, weekday, clock source, progress through
   the day and live summaries for countdown, stopwatch and focus. Countdown
   shows the time left on a ring. The stopwatch shows a 60-second scale
@@ -178,6 +178,12 @@ products. The `DCIM` and recording layouts are the same on both.
   tilt magnitudes of 5° and 10°. Ticks around the rim mark direction in
   10° steps. Short `chore_service` tasks load and save the calibration
   offset across mounts. A factory reset restores the zero offset.
+- `compass_app/` is available on Mosaico only. It shows the clockwise bearing
+  from magnetic north to the screen's top edge, tilt compensated with IMU
+  acceleration and per-sensor corrections for the two magnetometers. First-use
+  calibration covers all six faces. The app requests magnetometer sampling
+  from `power_service` only while resumed. The page reads cached samples.
+  Invalid or disturbed readings hide the bearing.
 - `camera_app/` on P4 and ESP-Mosaico provides a full-screen live preview on
   the `preview` route, 320 × 480 RGB565 on P4 and 480 × 480 on Mosaico.
   Swipe inward from either edge to leave the viewfinder.
@@ -623,7 +629,9 @@ The level uses IMU acceleration to compute the pitch and roll angles, and
 calibration reads and writes complete through `chore_service` short tasks,
 whose result the page only consumes; the calibration is persisted by the Apps
 storage helper, and `apps_factory_reset_persisted_state()` deletes it and
-reloads a zero offset. The diagnostics page is opened from the five-tap entry
+reloads a zero offset. Compass calibration is likewise read and saved through
+`chore_service` as one versioned `compass_cal` record, which factory reset erases.
+The diagnostics page is opened from the five-tap entry
 in settings and does not appear in the normal app catalog.
 
 ## ESP-IDF Integration
