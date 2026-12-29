@@ -182,10 +182,13 @@ products. The `DCIM` and recording layouts are the same on both.
   the `preview` route, 320 × 480 RGB565 on P4 and 480 × 480 on Mosaico.
   Swipe inward from either edge to leave the viewfinder.
   When edge navigation is disabled, a Back button appears. RESUME starts a
-  `camera_service` session. Its 15 ms passive LVGL timer is created (paused)
+  `camera_service` session. Its passive LVGL timer is created (paused)
   once after hardware availability is confirmed and before
   `camera_service_start`, and resumed only after start succeeds, borrowing
-  frames without copying. On stream failure the timer pauses and releases the
+  frames without copying. Polling starts at 15 ms in each session. P4 keeps
+  that interval. After the first frame, Mosaico waits 32 ms after a successful
+  acquisition and retries every 4 ms if the next frame is still pending.
+  On stream failure the timer pauses and releases the
   borrowed view without calling `camera_service_stop` in tick, showing Retry.
   `ESP_ERR_NOT_FOUND` on acquire keeps the current frame. Missing P4 hardware
   shows a power-cycle cable-check hint without Retry. Missing Mosaico camera

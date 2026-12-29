@@ -18,11 +18,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Retry at the display refresh cadence when a frame just missed a tick. */
 #define CAMERA_TIMER_PERIOD_MS 15U
 #define CAMERA_STATUS_STARTING "正在启动相机"
 #define CAMERA_STATUS_MISSING "未检测到摄像头"
 #if MT_CAMERA_SQUARE
+    /* Poll just before the fastest sensor's next frame (30 fps), then
+    * retry briefly while waiting for the slower sensor or a late frame. */
+    #define CAMERA_NEXT_FRAME_MS 32U
+    #define CAMERA_RETRY_FRAME_MS 4U
     #define CAMERA_MISSING_HINT "关机后将摄像头插入左侧 H2"
 #else
     #define CAMERA_MISSING_HINT "关机检查排线后再开机"
@@ -520,6 +523,9 @@ static void _camera_tick(lv_timer_t *timer)
     }
     if (state->image_bound)
     {
+#if MT_CAMERA_SQUARE
+        lv_timer_set_period(timer, err == ESP_OK ? CAMERA_NEXT_FRAME_MS : CAMERA_RETRY_FRAME_MS);
+#endif
         _camera_sync_ui(state);
     }
 }
@@ -599,6 +605,7 @@ static esp_err_t _camera_start_fresh(camera_page_state_t *state)
     }
 
 #if MT_CAMERA_SQUARE
+    lv_timer_set_period(state->timer, CAMERA_TIMER_PERIOD_MS);
     state->flash_enabled = false;
     state->mirrored = false;
     state->mirror_pending = false;
