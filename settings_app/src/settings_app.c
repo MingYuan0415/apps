@@ -239,8 +239,9 @@ static void _settings_root_mount(const app_manager_page_context_t *context)
     lv_obj_t *controls = app_ui_group_create(root);
     state->display = settings_ui_add_link(controls, APP_IMAGE_UI_BRIGHTNESS, LV_SYMBOL_EYE_OPEN,
                                           "显示与电源", SETTINGS_PAGE_DISPLAY);
+    const bool haptics = app_manager_haptics_get(NULL, NULL) == ESP_OK;
     state->sound = settings_ui_add_link(controls, APP_IMAGE_UI_VOLUME, LV_SYMBOL_VOLUME_MAX,
-                                        "声音", SETTINGS_PAGE_SOUND);
+                                        haptics ? "声音与触感" : "声音", SETTINGS_PAGE_SOUND);
     (void)settings_ui_add_link(controls, 0, LV_SYMBOL_KEYBOARD, "按键设置", SETTINGS_PAGE_KEYS);
 
     lv_obj_t *network = app_ui_group_create(root);

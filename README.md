@@ -270,11 +270,17 @@ products. The `DCIM` and recording layouts are the same on both.
   counted and preserved. See [`notes_app/README.md`](notes_app/README.md).
 - `diagnostics_app/`: hardware self-test page, opened from the five-tap entry
   on the settings page. The audio row shows “占用中” whenever `audio_service`
-  has a live lease. On Mosaico it covers both magnetometers and the vibration
-  self-test. The LED test appears only on V1.0. The `HIDDEN` flag keeps it out
+  has a live lease. Mosaico shows both magnetometers, a vibration self-test,
+  gesture counts, cell readings, time and measured mean current by power
+  state, and standby wake and failure counts. The LED test appears only
+  on V1.0. The `HIDDEN` flag keeps it out
   of the normal app catalog.
 - `settings_app/`: the single-screen hub opens “显示与电源” and “声音” from
-  brightness and volume readouts. Gold and blue meters on the respective
+  brightness and volume readouts. Mosaico uses “声音与触感” for the same
+  `sound` route. Its vibration switch retains the selected “轻”, “中” or “强”
+  intensity while disabled. “显示与电源” provides “抬腕亮屏” and “翻转熄屏”.
+  “设备状态” shows cell voltage, signed current and power magnitude.
+  Gold and blue meters on the respective
   settings pages show the current levels. Four links show Wi-Fi, Bluetooth, “按键设置”
   and “设备状态” with battery status. The footer opens “关于与维护” and, when
   installed, “连接向导”. “按键设置” opens a two-page flow: choose “主页键” or

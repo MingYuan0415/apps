@@ -27,6 +27,12 @@ typedef struct diagnostics_page_state
     app_ui_page_t page;
     diagnostics_row_t rows[6];
     diagnostics_row_t magnetometer_rows[2];
+    diagnostics_row_t motion;
+    diagnostics_row_t gestures;
+    diagnostics_row_t cell;
+    diagnostics_row_t modes[POWER_MODE_COUNT];
+    diagnostics_row_t wakes;
+    diagnostics_row_t failures;
     lv_timer_t *refresh_timer;
 } diagnostics_page_state_t;
 
@@ -82,6 +88,59 @@ static void _diagnostics_render_magnetometers(diagnostics_page_state_t *state)
         _diagnostics_set(&state->magnetometer_rows[i],
                          APP_UI_COLOR_SUCCESS, text);
     }
+}
+
+static void _diagnostics_render_motion(diagnostics_page_state_t *state)
+{
+    imu_service_motion_t motion;
+    if (!state->motion.value || imu_service_get_motion(&motion) != ESP_OK)
+    {
+        return;
+    }
+    static const char *const names[] = {"暂无", "抬腕", "翻转", "摇动"};
+    _diagnostics_set(&state->motion, APP_UI_COLOR_RAIN, names[motion.last]);
+    char counts[80];
+    snprintf(counts, sizeof(counts), "抬腕 %u · 翻转 %u · 摇动 %u",
+             (unsigned)motion.raises, (unsigned)motion.flips, (unsigned)motion.shakes);
+    _diagnostics_set(&state->gestures, APP_UI_COLOR_MUTED, counts);
+}
+
+static void _diagnostics_render_power(diagnostics_page_state_t *state)
+{
+    power_service_stats_t stats;
+    if (!state->cell.value || power_service_get_stats(&stats) != ESP_OK)
+    {
+        return;
+    }
+    char text[80] = "--";
+    power_service_snapshot_t sample;
+    if (power_service_get_snapshot(&sample) == ESP_OK && sample.valid && sample.info.battery_current_valid)
+    {
+        const int ma = sample.info.battery_current_ma;
+        snprintf(text, sizeof(text), "%u mV · %s%d mA · %u mW", (unsigned)sample.info.battery_voltage_mv,
+                 ma > 0 ? "+" : "", ma, (unsigned)sample.battery_power_mw);
+    }
+    _diagnostics_set(&state->cell, APP_UI_COLOR_RAIN, text);
+    for (unsigned i = 0; i < POWER_MODE_COUNT; ++i)
+    {
+        const power_mode_usage_t *usage = &stats.modes[i];
+        const unsigned seconds = (unsigned)(usage->duration_ms / 1000);
+        char average[24] = "--";
+        if (usage->samples)
+        {
+            snprintf(average, sizeof(average), "%s%d mA", usage->average_ma > 0 ? "+" : "",
+                     (int)usage->average_ma);
+        }
+        snprintf(text, sizeof(text), "%02u:%02u:%02u · %s",
+                 seconds / 3600, seconds / 60 % 60, seconds % 60, average);
+        _diagnostics_set(&state->modes[i], APP_UI_COLOR_MUTED, text);
+    }
+    static const char *const reasons[] = {"暂无", "AI 键", "抬腕", "计时器", "其他", "失败"};
+    snprintf(text, sizeof(text), "%u 次 · %s", (unsigned)stats.wake_count, reasons[stats.last_wake]);
+    _diagnostics_set(&state->wakes, APP_UI_COLOR_RAIN, text);
+    const unsigned failed = stats.wakes[POWER_WAKE_FAILED];
+    snprintf(text, sizeof(text), "%u 次", failed);
+    _diagnostics_set(&state->failures, failed ? APP_UI_COLOR_WARNING : APP_UI_COLOR_MUTED, text);
 }
 
 static void _diagnostics_render(diagnostics_page_state_t *state)
@@ -146,6 +205,8 @@ static void _diagnostics_render(diagnostics_page_state_t *state)
         _diagnostics_set(&state->rows[5], APP_UI_COLOR_WARNING, "不可用");
     }
     _diagnostics_render_magnetometers(state);
+    _diagnostics_render_motion(state);
+    _diagnostics_render_power(state);
 }
 
 static void _diagnostics_refresh(lv_timer_t *timer)
@@ -228,20 +289,41 @@ static void _diagnostics_mount(const app_manager_page_context_t *context)
                              "NAND" : s_diagnostics_names[index], index != 0U);
     }
     power_service_diagnostics_t diagnostics;
-    if (power_service_get_diagnostics(&diagnostics) == ESP_OK)
+    const bool power_diagnostics = power_service_get_diagnostics(&diagnostics) == ESP_OK;
+    if (power_diagnostics)
     {
         (void)power_service_diagnostics_enable(true);
         _diagnostics_add_row(state, &state->magnetometer_rows[0],
                              "磁力计 1", true);
         _diagnostics_add_row(state, &state->magnetometer_rows[1],
                              "磁力计 2", true);
-        app_ui_add_action(state->page.content, NULL, "振动自检", NULL,
-                          _diagnostics_test_motor, NULL);
+        lv_obj_t *test = app_ui_add_action(state->page.content, NULL, "振动自检", NULL,
+                                           _diagnostics_test_motor, NULL);
+        lv_obj_set_user_flag(test, APP_MANAGER_USER_FLAG_HAPTIC_CUSTOM, true);
         if (diagnostics.has_status_led)
         {
-            app_ui_add_action(state->page.content, NULL, "状态灯自检", NULL,
-                              _diagnostics_test_led, NULL);
+            lv_obj_t *led = app_ui_add_action(state->page.content, NULL, "状态灯自检", NULL,
+                                              _diagnostics_test_led, NULL);
+            lv_obj_set_user_flag(led, APP_MANAGER_USER_FLAG_HAPTIC_CUSTOM, true);
         }
+    }
+    imu_service_motion_t motion;
+    if (imu_service_get_motion(&motion) == ESP_OK)
+    {
+        _diagnostics_add_row(state, &state->motion, "最近动作", true);
+        _diagnostics_add_row(state, &state->gestures, "动作次数", true);
+    }
+    if (power_diagnostics)
+    {
+        _diagnostics_add_row(state, &state->cell, "电芯", true);
+        (void)app_ui_add_body_label(state->page.content, "本次开机 · 时长与平均电流");
+        static const char *const modes[] = {"亮屏", "暗屏", "熄屏", "待机"};
+        for (unsigned i = 0; i < POWER_MODE_COUNT; ++i)
+        {
+            _diagnostics_add_row(state, &state->modes[i], modes[i], i != 0);
+        }
+        _diagnostics_add_row(state, &state->wakes, "待机唤醒", true);
+        _diagnostics_add_row(state, &state->failures, "待机失败", true);
     }
     lv_obj_t *status = app_ui_add_body_label(state->page.content, "诊断页面仅供维护使用");
     lv_obj_set_style_text_font(status,

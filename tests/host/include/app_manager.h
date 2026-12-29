@@ -5,6 +5,12 @@
 #include "app_manager_types.h"
 #include "app_manager_image.h"
 
+/** @brief Standalone App tests run without a motor backend. */
+static inline void app_manager_haptics_play(app_manager_haptic_t effect)
+{
+    (void)effect;
+}
+
 /** @brief Standalone App tests run without a product profile. */
 static inline const app_manager_device_info_t *app_manager_get_device_info(void)
 {

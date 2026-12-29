@@ -25,6 +25,8 @@ typedef struct settings_display_state
     lv_obj_t *screen_value;
     lv_obj_t *standby_value;
     lv_obj_t *standby_row;
+    lv_obj_t *motion_raise_switch;
+    lv_obj_t *motion_flip_switch;
     lv_obj_t *sheet;
     lv_timer_t *pending_timer;
     int32_t pending_screen_ms;
@@ -70,6 +72,31 @@ static const char *_display_timeout_text(int32_t ms, const int32_t *values,
     return "自定义";
 }
 
+static void _display_sync_motion(settings_display_state_t *state)
+{
+    bool raise = false;
+    bool flip = false;
+    if (state->motion_raise_switch == NULL ||
+            app_manager_motion_get(&raise, &flip) != ESP_OK)
+    {
+        return;
+    }
+    lv_obj_set_state(state->motion_raise_switch, LV_STATE_CHECKED, raise);
+    lv_obj_set_state(state->motion_flip_switch, LV_STATE_CHECKED, flip);
+}
+
+static void _display_motion_switch(lv_event_t *event)
+{
+    settings_display_state_t *state = lv_event_get_user_data(event);
+    const bool raise = lv_obj_has_state(state->motion_raise_switch, LV_STATE_CHECKED);
+    const bool flip = lv_obj_has_state(state->motion_flip_switch, LV_STATE_CHECKED);
+    if (app_manager_motion_set(raise, flip) != ESP_OK)
+    {
+        (void)app_ui_toast_show(state->page.root, "设置失败，请重试");
+    }
+    _display_sync_motion(state);
+}
+
 static void _display_sync(settings_display_state_t *state)
 {
     _display_sync_brightness(state);
@@ -85,6 +112,7 @@ static void _display_sync(settings_display_state_t *state)
         app_ui_label_set_text_if(state->standby_value, _display_timeout_text(delay,
                 k_standby_ms, k_standby_text, SETTINGS_STANDBY_CHIP_COUNT));
     }
+    _display_sync_motion(state);
 }
 
 static void _display_dismiss(settings_display_state_t *state)
@@ -232,6 +260,13 @@ static void _display_mount(const app_manager_page_context_t *context)
     {
         state->standby_row = app_ui_group_add_entry(group, "熄屏后待机", &state->standby_value,
             _display_choose, state);
+    }
+    if (app_manager_motion_get(NULL, NULL) == ESP_OK)
+    {
+        (void)app_ui_group_add_switch(group, "抬腕亮屏", NULL,
+                                      _display_motion_switch, state, &state->motion_raise_switch);
+        (void)app_ui_group_add_switch(group, "翻转熄屏", NULL,
+                                      _display_motion_switch, state, &state->motion_flip_switch);
     }
 
     state->status_label = app_ui_add_body_label(state->page.content, " ");

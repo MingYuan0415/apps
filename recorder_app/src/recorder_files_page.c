@@ -151,6 +151,7 @@ static void _files_add_row(recorder_files_state_t *state,
 
     lv_obj_t *row = lv_button_create(state->list);
     app_ui_click_only(row);
+    lv_obj_set_user_flag(row, APP_MANAGER_USER_FLAG_HAPTIC_CUSTOM, true);
     lv_obj_set_user_data(row, (void *)(uintptr_t)(file_index + 1U));
     lv_obj_set_width(row, LV_PCT(100));
     lv_obj_set_height(row, APP_UI_ROW_HEIGHT_TALL);
@@ -552,6 +553,7 @@ static void _files_row_event(lv_event_t *event)
         {
             return;
         }
+        app_manager_haptics_play(APP_MANAGER_HAPTIC_CONFIRM);
         if (state->selection_mode)
         {
             _files_toggle(state, index);
@@ -573,6 +575,7 @@ static void _files_row_event(lv_event_t *event)
     }
     if (state->selection_mode)
     {
+        app_manager_haptics_play(APP_MANAGER_HAPTIC_TAP);
         _files_toggle(state, index);
         return;
     }
@@ -586,6 +589,7 @@ static void _files_row_event(lv_event_t *event)
         state->reload_needed = true;
         return;
     }
+    app_manager_haptics_play(APP_MANAGER_HAPTIC_TAP);
     recorder_app_select(file);
     app_ui_request_open_page(APP_MANAGER_ID_RECORDER, RECORDER_PAGE_DETAIL);
 }

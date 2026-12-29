@@ -71,6 +71,7 @@ static void _home_swipe_next(lv_event_t *event)
 static void _home_choose_style(lv_event_t *event)
 {
     _home_gesture_cancel(event);
+    app_manager_haptics_play(APP_MANAGER_HAPTIC_CONFIRM);
     app_ui_request_open_page(APP_MANAGER_ID_HOME, HOME_STYLES_PAGE_ID);
 }
 

@@ -443,6 +443,7 @@ static void _level_mount(const app_manager_page_context_t *context)
 
 static esp_err_t _level_pause(const app_manager_page_context_t *context)
 {
+    app_manager_pm_hold_display(0U);
     level_page_state_t *state = context->state;
     if (state->refresh_timer != NULL)
     {
@@ -453,6 +454,7 @@ static esp_err_t _level_pause(const app_manager_page_context_t *context)
 
 static void _level_resume(const app_manager_page_context_t *context)
 {
+    app_manager_pm_hold_display(APP_MANAGER_PM_HOLD_UNTIL_RELEASE);
     level_page_state_t *state = context->state;
     if (state->refresh_timer != NULL)
     {

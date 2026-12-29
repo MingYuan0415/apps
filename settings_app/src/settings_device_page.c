@@ -10,6 +10,10 @@ typedef struct settings_device_state
     app_ui_page_t page;
     lv_obj_t *battery_value;
     lv_obj_t *battery_meter;
+    lv_obj_t *cell;
+    lv_obj_t *voltage;
+    lv_obj_t *current;
+    lv_obj_t *power;
     lv_obj_t *source_value;
     lv_obj_t *internet_value;
     lv_obj_t *time_value;
@@ -23,8 +27,8 @@ _Static_assert(sizeof(settings_device_state_t) <= APP_MANAGER_PAGE_STATE_BYTES,
 static void _device_refresh(settings_device_state_t *state)
 {
     power_service_snapshot_t power;
-    if (power_service_get_snapshot(&power) == ESP_OK && power.valid &&
-            power.info.battery_percent >= 0)
+    const bool valid = power_service_get_snapshot(&power) == ESP_OK && power.valid;
+    if (valid && power.info.battery_percent >= 0)
     {
         char percent[12];
         (void)snprintf(percent, sizeof(percent), "%d%%",
@@ -46,6 +50,19 @@ static void _device_refresh(settings_device_state_t *state)
         settings_ui_meter_set(state->battery_meter, 0);
         app_ui_set_status_text(state->source_value, "未知",
                                APP_UI_STATUS_WARNING);
+    }
+    const bool measured = valid && power.info.battery_current_valid;
+    lv_obj_set_hidden(state->cell, !measured);
+    if (measured)
+    {
+        char value[24];
+        snprintf(value, sizeof(value), "%u mV", (unsigned)power.info.battery_voltage_mv);
+        app_ui_label_set_text_if(state->voltage, value);
+        const int ma = power.info.battery_current_ma;
+        snprintf(value, sizeof(value), "%s%d mA", ma > 0 ? "+" : "", ma);
+        app_ui_label_set_text_if(state->current, value);
+        snprintf(value, sizeof(value), "%u mW", (unsigned)power.battery_power_mw);
+        app_ui_label_set_text_if(state->power, value);
     }
     const network_status_t network = network_service_get_status();
     const char *source = network.route == NETWORK_ROUTE_WIFI ? "Wi-Fi" :
@@ -109,6 +126,11 @@ static void _device_mount(const app_manager_page_context_t *context)
                                  &state->source_value);
     (void)app_ui_group_add_value(status_group, "联网方式", "读取中",
                                  &state->internet_value);
+
+    state->cell = app_ui_group_create(state->page.content);
+    (void)app_ui_group_add_value(state->cell, "电芯电压", "--", &state->voltage);
+    (void)app_ui_group_add_value(state->cell, "电芯电流", "--", &state->current);
+    (void)app_ui_group_add_value(state->cell, "电芯功率", "--", &state->power);
 
     lv_obj_t *link_group = app_ui_group_create(state->page.content);
     state->time_value = settings_ui_add_link(link_group, APP_IMAGE_UI_CLOCK, LV_SYMBOL_LOOP,

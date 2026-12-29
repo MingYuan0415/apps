@@ -1967,6 +1967,7 @@ lv_obj_t *app_ui_options_open(lv_obj_t *parent, const char *title,
         return NULL;
     }
     lv_obj_set_ignore_layout(back, true);
+    lv_obj_set_user_flag(back, APP_MANAGER_USER_FLAG_HAPTIC_CUSTOM, true);
     lv_obj_align(back, LV_ALIGN_TOP_RIGHT, 0, 0);
     return sheet;
 }

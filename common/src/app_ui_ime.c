@@ -7,6 +7,7 @@
 #include "mt_log.h"
 
 #include "app_ui_ime.h"
+#include "app_manager.h"
 
 #include "app_ui_theme.h"
 #include "app_theme_colors.h"
@@ -1369,6 +1370,7 @@ static void _ime_k9_key_event(lv_event_t *event)
         if (desc->action == IME_K9_ACTION_DIGIT &&
                 desc->value != NULL && desc->value[0] != '\0')
         {
+            app_manager_haptics_play(APP_MANAGER_HAPTIC_CONFIRM);
             _ime_insert_text(ime, desc->value);
             lv_indev_t *indev = lv_event_get_indev(event);
             if (indev != NULL)
