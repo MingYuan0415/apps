@@ -380,7 +380,8 @@ static void _calculator_build_display(calculator_page_state_t *state)
     lv_obj_set_style_pad_left(display, 12, 0);
     lv_obj_set_style_pad_right(display, 12, 0);
     lv_obj_set_style_pad_top(display, 4, 0);
-    lv_obj_set_style_pad_bottom(display, 8, 0);
+    /* Give the result the full 72 px below the header. Bottom padding
+     * would start vertical scrolling for fonts with a line taller than 64 px. */
     lv_obj_set_flex_flow(display, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(display, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
