@@ -5,7 +5,6 @@
 #include "app_weather_ui.h"
 #include "weather_service.h"
 
-#include "apps_weather_alerts.h"
 #include "apps_weather_location.h"
 
 #include <stdio.h>
@@ -115,12 +114,13 @@ static void _home_alert(home_face_t *face, const weather_service_snapshot_t *sna
 {
     const weather_service_alerts_t *alerts = snapshot != NULL &&
         (snapshot->available_mask & WEATHER_SERVICE_DATA_ALERTS) ? &snapshot->alerts : NULL;
-    const apps_weather_alert_summary_t summary = apps_weather_alert_summary(alerts, now);
+    const weather_service_alert_summary_t summary = weather_service_alert_summary(alerts, now);
     _home_deadline(next, summary.next_change, now);
-    lv_obj_set_hidden(face->alert, summary.title == NULL);
-    if (summary.title != NULL)
+    lv_obj_set_hidden(face->alert, summary.first == NULL);
+    if (summary.first != NULL)
     {
-        app_ui_label_set_text_if(face->alert_title, summary.title);
+        app_ui_label_set_text_if(face->alert_title, summary.first->title[0] ?
+                                 summary.first->title : "气象预警");
     }
 }
 

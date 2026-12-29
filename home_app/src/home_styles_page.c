@@ -6,6 +6,7 @@
 #include "chore_service.h"
 #include "home_artwork.h"
 #include "home_face.h"
+#include "photo_service.h"
 #include "time_service.h"
 
 #include <stdatomic.h>
@@ -426,8 +427,8 @@ static void _home_gallery_tick(home_styles_page_t *page)
     if (index->error != ESP_OK || index->count == 0)
     {
         const bool internal = app_ui_has_internal_storage();
-        const char *empty = internal ? "请将图片放入内置存储\nDCIM 目录" :
-                            "请将图片放入存储卡\nDCIM 目录";
+        const char *empty = internal ? "请将图片放入内置存储\n" PHOTO_DIRECTORY " 目录" :
+                            "请将图片放入存储卡\n" PHOTO_DIRECTORY " 目录";
         const char *failed = internal ? "无法读取内置存储" : "无法读取存储卡";
         app_ui_label_set_text_if(gallery->status, index->error == ESP_OK ? empty : failed);
         return;
@@ -456,7 +457,7 @@ static void _home_gallery_open(home_styles_page_t *page)
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 12);
 
     char hint[48];
-    snprintf(hint, sizeof(hint), "DCIM  %d×%d", (int)page->width, (int)page->height);
+    snprintf(hint, sizeof(hint), PHOTO_DIRECTORY "  %d×%d", (int)page->width, (int)page->height);
     lv_obj_t *caption = _home_styles_label(gallery->panel, hint, APP_THEME_FONT_SMALL);
     lv_obj_set_style_text_color(caption, lv_color_hex(APP_UI_COLOR_MUTED), 0);
     lv_obj_align(caption, LV_ALIGN_TOP_LEFT, 16, 80);

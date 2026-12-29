@@ -18,12 +18,9 @@ typedef struct recorder_detail_state
     lv_timer_t *refresh_timer;
     recorder_service_file_t file;
     uint32_t delete_operation_id;
-    uint32_t stop_operation_id;
     bool showing_stop;
     bool has_file;
     bool target_current;
-    bool delete_pending;
-    bool pending_after_stop;
 } recorder_detail_state_t;
 
 _Static_assert(sizeof(recorder_detail_state_t) <= APP_MANAGER_PAGE_STATE_BYTES,
@@ -36,16 +33,6 @@ static void _detail_set_status(recorder_detail_state_t *state, const char *text,
     {
         app_ui_set_status_text(state->status_label, text, status);
     }
-}
-
-static bool _detail_target_current(const recorder_service_snapshot_t *snapshot,
-                                   const recorder_service_file_t *file)
-{
-    return snapshot->index_valid && snapshot->storage_ready &&
-           file->target.generation == snapshot->storage_generation &&
-           file->target.revision == snapshot->content_revision &&
-           file->target.generation == snapshot->index_generation &&
-           file->target.revision == snapshot->index_revision;
 }
 
 static void _detail_set_controls(recorder_detail_state_t *state,
@@ -82,7 +69,7 @@ static void _detail_render(recorder_detail_state_t *state)
         _detail_set_controls(state, false);
         return;
     }
-    state->target_current = _detail_target_current(&snapshot, &state->file);
+    state->target_current = recorder_service_target_is_current(&snapshot, &state->file.target);
     const bool playing = snapshot.state == RECORDER_SERVICE_PLAYING;
     const bool playing_this = playing &&
                               strcmp(snapshot.name, state->file.target.name) == 0;
@@ -124,8 +111,7 @@ static void _detail_render(recorder_detail_state_t *state)
         app_ui_label_set_text_if(state->position_label, text);
     }
 
-    const bool busy = snapshot.operation_pending || state->delete_pending ||
-                      state->pending_after_stop;
+    const bool busy = snapshot.operation_pending || state->delete_operation_id != 0U;
     _detail_set_controls(state, state->target_current && !busy);
     if (!state->target_current)
     {
@@ -133,11 +119,7 @@ static void _detail_render(recorder_detail_state_t *state)
                            APP_UI_STATUS_WARNING);
         return;
     }
-    if (state->delete_pending)
-    {
-        _detail_set_status(state, "删除中", APP_UI_STATUS_WARNING);
-    }
-    else if (state->pending_after_stop)
+    if (state->delete_operation_id != 0U)
     {
         _detail_set_status(state, "删除中", APP_UI_STATUS_WARNING);
     }
@@ -174,8 +156,7 @@ static void _detail_play_event(lv_event_t *event)
     recorder_detail_state_t *state = lv_event_get_user_data(event);
     recorder_service_snapshot_t snapshot;
     if (recorder_service_get_snapshot(&snapshot) != ESP_OK ||
-            snapshot.operation_pending || state->delete_pending ||
-            state->pending_after_stop)
+            snapshot.operation_pending || state->delete_operation_id != 0U)
     {
         return;
     }
@@ -209,35 +190,18 @@ static void _detail_delete_confirm(lv_event_t *event)
         state->confirm_sheet = NULL;
     }
     recorder_service_snapshot_t snapshot;
+    const recorder_service_target_t *target = &state->file.target;
     if (recorder_service_get_snapshot(&snapshot) != ESP_OK ||
-            snapshot.operation_pending || !state->target_current)
+            !recorder_service_target_is_current(&snapshot, target))
+    {
+        _detail_set_status(state, "内容已变化，请返回重新选择", APP_UI_STATUS_WARNING);
+        return;
+    }
+    if (recorder_service_delete_batch(&target, 1U, &state->delete_operation_id) != ESP_OK)
     {
         _detail_set_status(state, "删除失败", APP_UI_STATUS_ERROR);
         return;
     }
-    if (snapshot.state == RECORDER_SERVICE_PLAYING)
-    {
-        /* Stopping is a precondition, not a retry: the delete follows the
-         * completed stop through the poll timer. */
-        if (recorder_service_stop_playback() != ESP_OK ||
-                recorder_service_get_snapshot(&snapshot) != ESP_OK)
-        {
-            _detail_set_status(state, "删除失败", APP_UI_STATUS_ERROR);
-            return;
-        }
-        state->stop_operation_id = snapshot.operation_id;
-        state->pending_after_stop = true;
-        _detail_set_status(state, "删除中", APP_UI_STATUS_WARNING);
-        return;
-    }
-    if (recorder_service_delete(&state->file.target) != ESP_OK ||
-            recorder_service_get_snapshot(&snapshot) != ESP_OK)
-    {
-        _detail_set_status(state, "删除失败", APP_UI_STATUS_ERROR);
-        return;
-    }
-    state->delete_operation_id = snapshot.operation_id;
-    state->delete_pending = true;
     _detail_set_status(state, "删除中", APP_UI_STATUS_WARNING);
 }
 
@@ -265,8 +229,7 @@ static void _detail_delete_event(lv_event_t *event)
     recorder_service_snapshot_t snapshot;
     if (state == NULL || state->confirm_sheet != NULL ||
             recorder_service_get_snapshot(&snapshot) != ESP_OK ||
-            snapshot.operation_pending || state->delete_pending ||
-            state->pending_after_stop || !state->target_current)
+            snapshot.operation_pending || state->delete_operation_id != 0U || !state->target_current)
     {
         return;
     }
@@ -296,42 +259,22 @@ static void _detail_delete_event(lv_event_t *event)
 static void _detail_poll(recorder_detail_state_t *state)
 {
     recorder_service_snapshot_t snapshot;
-    if (recorder_service_get_snapshot(&snapshot) != ESP_OK ||
-            snapshot.operation_pending)
+    if (state->delete_operation_id == 0U || recorder_service_get_snapshot(&snapshot) != ESP_OK)
     {
         return;
     }
-    if (state->pending_after_stop &&
-            snapshot.operation_id == state->stop_operation_id)
+    if (snapshot.operation_id != state->delete_operation_id)
     {
-        state->pending_after_stop = false;
-        if (snapshot.last_error == ESP_OK &&
-                snapshot.state != RECORDER_SERVICE_PLAYING &&
-                recorder_service_delete(&state->file.target) == ESP_OK &&
-                recorder_service_get_snapshot(&snapshot) == ESP_OK)
-        {
-            state->delete_operation_id = snapshot.operation_id;
-            state->delete_pending = true;
-        }
-        else
-        {
-            /* The render pass reports the mapped reason from last_error. */
-            state->delete_pending = false;
-        }
-        return;
+        state->delete_operation_id = 0U;
     }
-    if (state->delete_pending &&
-            snapshot.operation_id == state->delete_operation_id)
+    else if (!snapshot.operation_pending)
     {
-        state->delete_pending = false;
+        state->delete_operation_id = 0U;
         if (snapshot.last_error == ESP_OK)
         {
             recorder_app_clear_selection();
-            /* Return to the list so the removal is visible where it happened. */
             app_ui_request_back();
-            return;
         }
-        state->delete_operation_id = 0U;
     }
 }
 
@@ -450,6 +393,10 @@ static void _detail_unmount(const app_manager_page_context_t *context)
     {
         lv_timer_delete(state->refresh_timer);
         state->refresh_timer = NULL;
+    }
+    if (state->delete_operation_id != 0U)
+    {
+        recorder_service_cancel_delete_batch(state->delete_operation_id);
     }
     app_ui_page_destroy(&state->page);
     state->time_value = NULL;

@@ -18,18 +18,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define CAMERA_TIMER_PERIOD_MS 15U
 #define CAMERA_STATUS_STARTING "正在启动相机"
 #define CAMERA_STATUS_MISSING "未检测到摄像头"
-#if MT_CAMERA_SQUARE
-    /* Poll just before the fastest sensor's next frame (30 fps), then
-    * retry briefly while waiting for the slower sensor or a late frame. */
-    #define CAMERA_NEXT_FRAME_MS 32U
-    #define CAMERA_RETRY_FRAME_MS 4U
-    #define CAMERA_MISSING_HINT "关机后将摄像头插入左侧 H2"
-#else
-    #define CAMERA_MISSING_HINT "关机检查排线后再开机"
-#endif
 #define CAMERA_STATUS_START_FAILED "相机启动失败"
 #define CAMERA_STATUS_INTERRUPTED "预览中断"
 #define CAMERA_SHUTTER_SIZE 72
@@ -70,14 +60,13 @@ typedef struct camera_page_state
     lv_obj_t *retry_row;
     lv_obj_t *shutter;
     lv_obj_t *notice_label;
-#if MT_CAMERA_SQUARE
+    camera_service_capabilities_t capabilities;
     lv_obj_t *options;
     lv_obj_t *flash;
     lv_obj_t *mirror;
     bool flash_enabled;
     bool mirrored;
     bool mirror_pending;
-#endif
     lv_timer_t *timer;
     lv_image_dsc_t descriptor;
     camera_preview_t view;
@@ -263,9 +252,10 @@ static void _camera_hide_overlay(camera_page_state_t *state)
         lv_obj_set_hidden(state->recent, true);
     }
 #endif
-#if MT_CAMERA_SQUARE
-    lv_obj_set_hidden(state->options, true);
-#endif
+    if (state->options != NULL)
+    {
+        lv_obj_set_hidden(state->options, true);
+    }
     state->flash_generation = 0U;
     _camera_apply_notice(state, CAMERA_NOTICE_NONE);
     lv_obj_set_hidden(state->shutter, true);
@@ -273,13 +263,7 @@ static void _camera_hide_overlay(camera_page_state_t *state)
 
 static bool _camera_shutter_busy(const camera_page_state_t *state)
 {
-#if MT_CAMERA_SQUARE
-    if (state->mirror_pending || state->flash_generation != 0U)
-    {
-        return true;
-    }
-#endif
-    return state->job != NULL;
+    return state->job != NULL || state->mirror_pending || state->flash_generation != 0U;
 }
 
 static void _camera_sync_ui(camera_page_state_t *state)
@@ -363,9 +347,10 @@ static void _camera_show_preview(camera_page_state_t *state)
     lv_obj_set_hidden(state->retry_row, true);
     lv_obj_set_hidden(state->preview_image, false);
     lv_obj_set_hidden(state->shutter, false);
-#if MT_CAMERA_SQUARE
-    lv_obj_set_hidden(state->options, false);
-#endif
+    if (state->options != NULL)
+    {
+        lv_obj_set_hidden(state->options, false);
+    }
 #if defined(MT_PRODUCT_HAS_ALBUM_APP)
     _camera_update_shot_target(state);
 #endif
@@ -491,7 +476,6 @@ static void _camera_tick(lv_timer_t *timer)
     if (err == ESP_OK)
     {
         _camera_bind_view(state);
-#if MT_CAMERA_SQUARE
         state->mirror_pending = false;
         if (state->view.flash && state->flash_generation != 0U)
         {
@@ -507,7 +491,6 @@ static void _camera_tick(lv_timer_t *timer)
                 _camera_apply_notice(state, CAMERA_NOTICE_FAILED);
             }
         }
-#endif
 #ifdef MT_CAMERA_PROBE
         if (camera_probe_view(state->view.sequence, state->view.pixels) &&
                 state->job == NULL && !lv_obj_has_state(state->shutter, LV_STATE_DISABLED))
@@ -523,14 +506,12 @@ static void _camera_tick(lv_timer_t *timer)
     }
     if (state->image_bound)
     {
-#if MT_CAMERA_SQUARE
-        lv_timer_set_period(timer, err == ESP_OK ? CAMERA_NEXT_FRAME_MS : CAMERA_RETRY_FRAME_MS);
-#endif
+        lv_timer_set_period(timer, err == ESP_OK ? state->capabilities.next_frame_ms :
+                            state->capabilities.retry_frame_ms);
         _camera_sync_ui(state);
     }
 }
 
-#if MT_CAMERA_SQUARE
 static void _camera_option(lv_obj_t *button, const char *text, bool enabled)
 {
     app_ui_button_set_text(button, text);
@@ -558,7 +539,6 @@ static void _camera_option_cb(lv_event_t *event)
         _camera_option(state->mirror, state->mirrored ? "镜像 开" : "镜像 关", state->mirrored);
     }
 }
-#endif
 
 static esp_err_t _camera_start_fresh(camera_page_state_t *state)
 {
@@ -579,7 +559,7 @@ static esp_err_t _camera_start_fresh(camera_page_state_t *state)
     if (state->timer == NULL)
     {
         state->timer = app_ui_timer_create_passive(_camera_tick,
-            CAMERA_TIMER_PERIOD_MS, state);
+            state->capabilities.initial_poll_ms, state);
         if (state->timer == NULL)
         {
             _camera_set_status(state, CAMERA_STATUS_START_FAILED, true);
@@ -604,14 +584,18 @@ static esp_err_t _camera_start_fresh(camera_page_state_t *state)
         return err;
     }
 
-#if MT_CAMERA_SQUARE
-    lv_timer_set_period(state->timer, CAMERA_TIMER_PERIOD_MS);
+    lv_timer_set_period(state->timer, state->capabilities.initial_poll_ms);
     state->flash_enabled = false;
     state->mirrored = false;
     state->mirror_pending = false;
-    _camera_option(state->flash, "补光 关", false);
-    _camera_option(state->mirror, "镜像 关", false);
-#endif
+    if (state->flash != NULL)
+    {
+        _camera_option(state->flash, "补光 关", false);
+    }
+    if (state->mirror != NULL)
+    {
+        _camera_option(state->mirror, "镜像 关", false);
+    }
     _camera_set_status(state, CAMERA_STATUS_STARTING, false);
     lv_timer_resume(state->timer);
     return ESP_OK;
@@ -701,7 +685,6 @@ static void _camera_shutter_cb(lv_event_t *event)
         _camera_sync_ui(state);
         return;
     }
-#if MT_CAMERA_SQUARE
     if (state->flash_enabled)
     {
         if (camera_service_request_flash(state->session) == ESP_OK)
@@ -716,7 +699,6 @@ static void _camera_shutter_cb(lv_event_t *event)
         _camera_sync_ui(state);
         return;
     }
-#endif
     _camera_save_view(state);
     _camera_sync_ui(state);
 }
@@ -750,16 +732,23 @@ static void _camera_overlay(lv_obj_t *object)
 
 static void _camera_mount_controls(camera_page_state_t *state)
 {
-#if MT_CAMERA_SQUARE
-    state->options = app_ui_button_row_create(state->root, APP_UI_CHIP_HEIGHT);
-    lv_obj_set_width(state->options, 244);
-    lv_obj_align(state->options, LV_ALIGN_TOP_MID, 0, 16);
-    state->flash = app_ui_button_create(state->options, "补光 关", _camera_option_cb, state);
-    state->mirror = app_ui_button_create(state->options, "镜像 关", _camera_option_cb, state);
-    _camera_overlay(state->flash);
-    _camera_overlay(state->mirror);
-    lv_obj_set_hidden(state->options, true);
-#endif
+    if (state->capabilities.flash || state->capabilities.mirror)
+    {
+        state->options = app_ui_button_row_create(state->root, APP_UI_CHIP_HEIGHT);
+        lv_obj_set_width(state->options, state->capabilities.flash && state->capabilities.mirror ? 244 : 120);
+        lv_obj_align(state->options, LV_ALIGN_TOP_MID, 0, 16);
+        if (state->capabilities.flash)
+        {
+            state->flash = app_ui_button_create(state->options, "补光 关", _camera_option_cb, state);
+            _camera_overlay(state->flash);
+        }
+        if (state->capabilities.mirror)
+        {
+            state->mirror = app_ui_button_create(state->options, "镜像 关", _camera_option_cb, state);
+            _camera_overlay(state->mirror);
+        }
+        lv_obj_set_hidden(state->options, true);
+    }
 #if defined(MT_PRODUCT_HAS_ALBUM_APP)
     lv_obj_t *album = app_ui_button_row_create(state->root, APP_UI_CHIP_HEIGHT);
     lv_obj_set_width(album, 84);
@@ -838,6 +827,7 @@ static void _camera_mount_controls(camera_page_state_t *state)
 static void _camera_mount(const app_manager_page_context_t *context)
 {
     camera_page_state_t *state = context->state;
+    state->capabilities = camera_service_get_capabilities();
     state->session = 0U;
     state->view = (camera_preview_t)
     {
@@ -873,7 +863,14 @@ static void _camera_mount(const app_manager_page_context_t *context)
                                app_ui_font(APP_THEME_FONT_SMALL), 0);
     lv_obj_set_style_text_color(state->hint_label,
                                 lv_color_hex(s_camera_palette.muted), 0);
-    lv_label_set_text(state->hint_label, CAMERA_MISSING_HINT);
+    if (state->capabilities.left_connector != NULL)
+    {
+        lv_label_set_text_fmt(state->hint_label, "关机后将摄像头插入左侧 %s", state->capabilities.left_connector);
+    }
+    else
+    {
+        lv_label_set_text(state->hint_label, "关机检查排线后再开机");
+    }
     lv_obj_align(state->hint_label, LV_ALIGN_CENTER, 0, 32);
     lv_obj_set_hidden(state->hint_label, true);
 
@@ -950,11 +947,9 @@ static void _camera_unmount(const app_manager_page_context_t *context)
     state->retry_row = NULL;
     state->shutter = NULL;
     state->notice_label = NULL;
-#if MT_CAMERA_SQUARE
     state->options = NULL;
     state->flash = NULL;
     state->mirror = NULL;
-#endif
 #if defined(MT_PRODUCT_HAS_ALBUM_APP)
     state->recent = NULL;
     state->thumb_image = NULL;

@@ -948,12 +948,13 @@ static recorder_service_file_t s_recorder_row;
  * more than a single recording. */
 static recorder_service_file_t s_recorder_extra[3];
 static size_t s_recorder_extra_count;
-static unsigned s_recorder_deleted_names;
-static char s_recorder_last_deleted[RECORDER_SERVICE_PATH_BYTES];
-static unsigned s_recorder_deletes;
+static unsigned s_recorder_delete_batches;
+static size_t s_recorder_batch_count;
+static recorder_service_target_t s_recorder_batch_targets[RECORDER_SERVICE_MAX_FILES];
+static uint32_t s_recorder_cancel_id;
+static unsigned s_recorder_cancels;
 static unsigned s_recorder_stops;
 static unsigned s_recorder_plays;
-static recorder_service_target_t s_recorder_deleted_target;
 static unsigned s_recorder_starts;
 static unsigned s_recorder_pauses;
 static unsigned s_recorder_resumes;
@@ -1031,17 +1032,39 @@ esp_err_t recorder_service_stop_playback(void)
     return ESP_OK;
 }
 
-esp_err_t recorder_service_delete(const recorder_service_target_t *target)
+esp_err_t recorder_service_delete_batch(
+    const recorder_service_target_t *const *targets, size_t count,
+    uint32_t *operation_id)
 {
-    ++s_recorder_deletes;
-    ++s_recorder_deleted_names;
-    (void)snprintf(s_recorder_last_deleted, sizeof(s_recorder_last_deleted),
-                   "%s", target->name);
-    s_recorder_deleted_target = *target;
+    assert(targets != NULL);
+    assert(operation_id != NULL);
+    assert(count >= 1U && count <= RECORDER_SERVICE_MAX_FILES);
+    ++s_recorder_delete_batches;
+    s_recorder_batch_count = count;
+    for (size_t index = 0U; index < count; ++index)
+    {
+        assert(targets[index] != NULL);
+        s_recorder_batch_targets[index] = *targets[index];
+    }
     s_recorder_snapshot.operation_pending = true;
+    s_recorder_snapshot.deleted_count = 0U;
+    s_recorder_snapshot.last_error = ESP_OK;
     ++s_recorder_snapshot.operation_id;
     ++s_recorder_snapshot.generation;
+    *operation_id = s_recorder_snapshot.operation_id;
     return ESP_OK;
+}
+
+void recorder_service_cancel_delete_batch(uint32_t operation_id)
+{
+    ++s_recorder_cancels;
+    s_recorder_cancel_id = operation_id;
+    if (s_recorder_snapshot.operation_pending &&
+            s_recorder_snapshot.operation_id == operation_id)
+    {
+        s_recorder_snapshot.operation_pending = false;
+        ++s_recorder_snapshot.generation;
+    }
 }
 
 /* Out-of-tree page definitions live in the app sources; the two static ones
@@ -1549,7 +1572,6 @@ static void _recorder_fixture(void)
         .duration_ms = 2000U, .bytes = 128044U,
         .has_mtime = true, .modified_epoch_s = 1792446000U,
     };
-    s_recorder_deletes = 0U;
     s_recorder_stops = 0U;
     s_recorder_plays = 0U;
     s_recorder_starts = 0U;
@@ -1558,8 +1580,11 @@ static void _recorder_fixture(void)
     s_recorder_start_error = ESP_OK;
     s_recorder_refreshes = 0U;
     s_recorder_extra_count = 0U;
-    s_recorder_deleted_names = 0U;
-    s_recorder_last_deleted[0] = '\0';
+    s_recorder_delete_batches = 0U;
+    s_recorder_batch_count = 0U;
+    memset(s_recorder_batch_targets, 0, sizeof(s_recorder_batch_targets));
+    s_recorder_cancel_id = 0U;
+    s_recorder_cancels = 0U;
     /* The selection is App-scope state and outlives a Page, so each test must
      * start from an explicitly empty one. */
     recorder_app_clear_selection();
@@ -1853,11 +1878,17 @@ static void _test_recorder_detail_delete_returns(void)
         _test_click_label(LV_SYMBOL_TRASH);
         _test_assert_sheet_identity("删除录音", "sample.wav");
         _test_click_label("删除");
-        assert(s_recorder_deletes == 1U);
-        assert(s_recorder_deleted_target.generation == 3U);
-        assert(s_recorder_deleted_target.revision == 7U);
+        assert(s_recorder_delete_batches == 1U);
+        assert(s_recorder_batch_count == 1U);
+        assert(strcmp(s_recorder_batch_targets[0].name,
+                      "/sdcard/Recordings/sample.wav") == 0);
+        assert(s_recorder_batch_targets[0].generation == 3U);
+        assert(s_recorder_batch_targets[0].revision == 7U);
+        assert(s_recorder_stops == 0U);
         const uint32_t operation = s_recorder_snapshot.operation_id;
+        assert(operation != 0U);
         s_recorder_snapshot.operation_pending = false;
+        s_recorder_snapshot.deleted_count = success ? 1U : 0U;
         s_recorder_snapshot.operation_id = operation;
         s_recorder_snapshot.last_error = success ? ESP_OK : ESP_FAIL;
         ++s_recorder_snapshot.generation;
@@ -1892,14 +1923,14 @@ static void _test_recorder_detail_stop_then_delete(void)
     _test_step_timers();
     _test_click_label(LV_SYMBOL_TRASH);
     _test_click_label("删除");
-    assert(s_recorder_stops == 1U && s_recorder_deletes == 0U);
+    assert(s_recorder_stops == 0U);
+    assert(s_recorder_delete_batches == 1U);
+    assert(s_recorder_batch_count == 1U);
+    assert(s_recorder_batch_targets[0].generation == 3U);
+    assert(s_recorder_batch_targets[0].revision == 7U);
     s_recorder_snapshot.state = RECORDER_SERVICE_IDLE;
     s_recorder_snapshot.operation_pending = false;
-    s_recorder_snapshot.last_error = ESP_OK;
-    ++s_recorder_snapshot.generation;
-    _test_step_timers();
-    assert(s_recorder_deletes == 1U);
-    s_recorder_snapshot.operation_pending = false;
+    s_recorder_snapshot.deleted_count = 0U;
     s_recorder_snapshot.last_error = ESP_FAIL;
     ++s_recorder_snapshot.generation;
     _test_step_timers();
@@ -1928,7 +1959,7 @@ static void _test_recorder_detail_blocks_stale_target(void)
     assert(_test_find_live_label(LV_SYMBOL_PLAY) == NULL);
     assert(_test_find_live_label(LV_SYMBOL_TRASH) == NULL);
     assert(s_recorder_plays == 0U);
-    assert(s_recorder_deletes == 0U);
+    assert(s_recorder_delete_batches == 0U);
     recorder_detail_page_definition.ops->unmount(&context);
 }
 
@@ -1944,7 +1975,7 @@ static void _test_recorder_detail_requires_selection(void)
     assert(_test_has_live_label_containing("不可用"));
     _test_click_label(LV_SYMBOL_PLAY);
     assert(s_recorder_plays == 0U);
-    assert(s_recorder_deletes == 0U);
+    assert(s_recorder_delete_batches == 0U);
     recorder_detail_page_definition.ops->unmount(&context);
 }
 
@@ -2090,12 +2121,12 @@ static void _test_recorder_selection_cancel(void)
     _test_long_press(_test_find_button_for_label(_recorder_time_text()));
     _test_click_label(LV_SYMBOL_CLOSE);
     assert(_test_find_live_label("全选") == NULL);
-    assert(s_recorder_deletes == 0U);
+    assert(s_recorder_delete_batches == 0U);
     recorder_files_page_definition.ops->unmount(&context);
 }
 
-/* Every selected recording is removed through one confirmation, one at a time,
- * and each submission rebuilds the epoch from the live snapshot. */
+/* Every selected recording goes to one batch with the immutable selection and
+ * the page tracks progress through deleted_count until the terminal receipt. */
 static void _test_recorder_batch_delete(void)
 {
     _recorder_fixture();
@@ -2111,38 +2142,41 @@ static void _test_recorder_batch_delete(void)
     assert(_test_has_live_label_containing("删除 3 个录音"));
     _test_click_label("删除");
 
-    /* One removal is in flight; the batch waits for its completion. */
-    assert(s_recorder_deletes == 1U);
-    assert(strcmp(s_recorder_last_deleted, "/sdcard/Recordings/sample.wav") == 0);
-    _test_step_timers();
-    assert(s_recorder_deletes == 1U);
-
-    /* Each publication advances the epoch; the next target follows it. */
-    for (unsigned round = 1U; round < 3U; ++round)
+    assert(s_recorder_delete_batches == 1U);
+    assert(s_recorder_batch_count == 3U);
+    assert(strcmp(s_recorder_batch_targets[0].name,
+                  "/sdcard/Recordings/sample.wav") == 0);
+    assert(strcmp(s_recorder_batch_targets[1].name,
+                  "/sdcard/Recordings/second.wav") == 0);
+    assert(strcmp(s_recorder_batch_targets[2].name,
+                  "/sdcard/Recordings/third.wav") == 0);
+    for (size_t index = 0U; index < 3U; ++index)
     {
-        /* Completion keeps the operation id; only a new submit advances it. */
-        s_recorder_snapshot.operation_pending = false;
-        s_recorder_snapshot.last_error = ESP_OK;
-        ++s_recorder_snapshot.content_revision;
-        ++s_recorder_snapshot.index_revision;
-        ++s_recorder_snapshot.generation;
-        _test_step_timers();
-        assert(s_recorder_deletes == round + 1U);
-        assert(s_recorder_deleted_target.revision ==
-               s_recorder_snapshot.content_revision);
+        assert(s_recorder_batch_targets[index].generation == 3U);
+        assert(s_recorder_batch_targets[index].revision == 7U);
     }
-    assert(strcmp(s_recorder_last_deleted, "/sdcard/Recordings/third.wav") == 0);
+    assert(s_recorder_stops == 0U);
+    const uint32_t operation = s_recorder_snapshot.operation_id;
+    assert(operation != 0U);
+    assert(s_recorder_snapshot.operation_pending);
+
+    /* Partial progress keeps the same operation and does not resubmit. */
+    s_recorder_snapshot.deleted_count = 1U;
+    ++s_recorder_snapshot.generation;
+    _test_step_timers();
+    assert(s_recorder_delete_batches == 1U);
+    assert(s_recorder_snapshot.operation_id == operation);
+    assert(_test_has_live_label_containing("正在删除 2/3"));
 
     /* The final completion retires the batch and reports what it removed. */
-    ++s_recorder_snapshot.content_revision;
-    ++s_recorder_snapshot.index_revision;
+    s_recorder_snapshot.deleted_count = 3U;
     s_recorder_snapshot.operation_pending = false;
     s_recorder_snapshot.last_error = ESP_OK;
     ++s_recorder_snapshot.generation;
     s_recorder_row.target.name[0] = '\0';
     s_recorder_extra_count = 0U;
     _test_step_timers();
-    assert(s_recorder_deletes == 3U);
+    assert(s_recorder_delete_batches == 1U);
     assert(_test_has_live_label_containing("已删除 3 个录音"));
     assert(_test_find_live_label("全选") == NULL);
     assert(_test_has_live_label_containing("暂无已完成录音"));
@@ -2163,13 +2197,24 @@ static void _test_recorder_batch_delete_stops_on_error(void)
     _test_click_label("全选");
     _test_click_label("删除 3");
     _test_click_label("删除");
-    assert(s_recorder_deletes == 1U);
+    assert(s_recorder_delete_batches == 1U);
+    assert(s_recorder_batch_count == 3U);
+
+    /* Rows stay frozen and no error appears while the batch is pending. */
+    s_recorder_snapshot.deleted_count = 1U;
+    s_recorder_snapshot.operation_pending = true;
+    ++s_recorder_snapshot.generation;
+    _test_step_timers();
+    assert(s_recorder_delete_batches == 1U);
+    assert(_test_find_button_for_label(_recorder_time_text()) != NULL);
+    assert(!_test_has_live_label_containing(
+               recorder_ui_error_text(ESP_FAIL)));
 
     s_recorder_snapshot.operation_pending = false;
     s_recorder_snapshot.last_error = ESP_FAIL;
     ++s_recorder_snapshot.generation;
     _test_step_timers();
-    assert(s_recorder_deletes == 1U);
+    assert(s_recorder_delete_batches == 1U);
     assert(_test_has_live_label_containing(
                recorder_ui_error_text(ESP_FAIL)));
     assert(_test_find_live_label("删除 3") == NULL);
@@ -2191,11 +2236,12 @@ static void _test_recorder_batch_blocked_while_recording(void)
     assert(_test_find_live_label("全选") == NULL);
     _test_step_timers();
     assert(_test_has_live_label_containing("录音中无法编辑"));
-    assert(s_recorder_deletes == 0U);
+    assert(s_recorder_delete_batches == 0U);
     recorder_files_page_definition.ops->unmount(&context);
 }
 
-/* Playback is stopped once, then the batch proceeds against the idle service. */
+/* The worker owns stopping playback, so the page submits the batch directly
+ * without issuing a separate stop_playback command. */
 static void _test_recorder_batch_stops_playback_first(void)
 {
     _recorder_fixture();
@@ -2216,20 +2262,26 @@ static void _test_recorder_batch_stops_playback_first(void)
     ++s_recorder_snapshot.generation;
     _test_step_timers();
     _test_click_label("删除");
-    assert(s_recorder_stops == 1U);
-    assert(s_recorder_deletes == 0U);
+    assert(s_recorder_stops == 0U);
+    assert(s_recorder_delete_batches == 1U);
+    assert(s_recorder_batch_count == 2U);
+    assert(s_recorder_snapshot.operation_pending);
 
     s_recorder_snapshot.state = RECORDER_SERVICE_IDLE;
     s_recorder_snapshot.operation_pending = false;
+    s_recorder_snapshot.deleted_count = 2U;
     s_recorder_snapshot.last_error = ESP_OK;
     ++s_recorder_snapshot.generation;
+    s_recorder_row.target.name[0] = '\0';
+    s_recorder_extra_count = 0U;
     _test_step_timers();
-    assert(s_recorder_deletes == 1U);
+    assert(s_recorder_delete_batches == 1U);
+    assert(_test_has_live_label_containing("已删除 2 个录音"));
     recorder_files_page_definition.ops->unmount(&context);
 }
 
-/* A batch in flight does not rebuild rows, so the list never blanks between
- * two removals and the scroll position survives. */
+/* A batch in flight does not rebuild rows, so the list never blanks until the
+ * batch is finished and the scroll position survives. */
 static void _test_recorder_batch_keeps_rows_alive(void)
 {
     _recorder_fixture();
@@ -2245,6 +2297,7 @@ static void _test_recorder_batch_keeps_rows_alive(void)
     _test_click_label("全选");
     _test_click_label("删除 3");
     _test_click_label("删除");
+    assert(s_recorder_delete_batches == 1U);
     const size_t live = _test_live_objects();
     /* A stale index (the service's state between two publications) must not
      * empty the list. */
@@ -2271,17 +2324,105 @@ static void _test_recorder_batch_reloads_survivors(void)
     /* Select only the first row: two recordings must survive the batch. */
     _test_click_label("删除 1");
     _test_click_label("删除");
-    assert(s_recorder_deletes == 1U);
+    assert(s_recorder_delete_batches == 1U);
+    assert(s_recorder_batch_count == 1U);
     /* The medium now holds two files, but the frozen rows still show three. */
+    s_recorder_row = s_recorder_extra[0];
+    s_recorder_extra[0] = s_recorder_extra[1];
     s_recorder_extra_count = 1U;
     s_recorder_snapshot.operation_pending = false;
+    s_recorder_snapshot.deleted_count = 1U;
     s_recorder_snapshot.last_error = ESP_OK;
     ++s_recorder_snapshot.generation;
     _test_step_timers();
+    assert(s_recorder_delete_batches == 1U);
     assert(_test_has_live_label_containing("已删除 1 个录音"));
-    assert(_test_has_live_label_containing("0:02"));
     assert(_test_has_live_label_containing("0:03"));
+    assert(_test_has_live_label_containing("0:04"));
+    assert(!_test_has_live_label_containing("0:02"));
     recorder_files_page_definition.ops->unmount(&context);
+}
+
+/* Revalidate both on the poll timer and when confirmation wins the race. */
+static void _test_recorder_confirm_stale_selection(bool remount, bool poll)
+{
+    _recorder_fixture();
+    _recorder_seed_three_rows();
+    test_page_state_t state = {0};
+    const app_manager_page_context_t context = _context(&state);
+    recorder_files_page_definition.ops->mount(&context);
+    recorder_files_page_definition.ops->resume(&context);
+    _test_long_press(_test_find_button_for_label(_recorder_time_text()));
+    _test_click_label("删除 1");
+    assert(_test_has_live_label_containing("删除 1 个录音"));
+    if (remount)
+    {
+        ++s_recorder_snapshot.storage_generation;
+        ++s_recorder_snapshot.index_generation;
+    }
+    else
+    {
+        ++s_recorder_snapshot.content_revision;
+        ++s_recorder_snapshot.index_revision;
+    }
+    if (poll)
+    {
+        s_recorder_extra[1] = s_recorder_row;
+        strcpy(s_recorder_row.target.name, "/sdcard/Recordings/replaced.wav");
+    }
+    s_recorder_row.target.generation = s_recorder_snapshot.index_generation;
+    s_recorder_row.target.revision = s_recorder_snapshot.index_revision;
+    ++s_recorder_snapshot.generation;
+    if (!poll)
+    {
+        _test_click_label("删除");
+    }
+    _test_step_timers();
+    assert(!_test_has_live_label_containing("删除 1 个录音"));
+    assert(_test_has_live_label_containing("内容已变化"));
+    assert(s_recorder_delete_batches == 0U);
+    recorder_files_page_definition.ops->unmount(&context);
+}
+
+/* Unmounting either page while its admitted batch is pending cancels that
+ * exact operation id and nothing else. */
+static void _test_recorder_batch_unmount_cancels(void)
+{
+    _recorder_fixture();
+    _recorder_seed_three_rows();
+    test_page_state_t state = {0};
+    const app_manager_page_context_t context = _context(&state);
+    recorder_files_page_definition.ops->mount(&context);
+    recorder_files_page_definition.ops->resume(&context);
+    _test_step_timers();
+    _test_long_press(_test_find_button_for_label(_recorder_time_text()));
+    _test_click_label("全选");
+    _test_click_label("删除 3");
+    _test_click_label("删除");
+    assert(s_recorder_delete_batches == 1U);
+    const uint32_t operation = s_recorder_snapshot.operation_id;
+    assert(operation != 0U);
+    assert(s_recorder_snapshot.operation_pending);
+    recorder_files_page_definition.ops->unmount(&context);
+    assert(s_recorder_cancels == 1U);
+    assert(s_recorder_cancel_id == operation);
+
+    _recorder_fixture();
+    recorder_app_select(&s_recorder_row);
+    test_page_state_t detail_state = {0};
+    const app_manager_page_context_t detail_context = _context(&detail_state);
+    recorder_detail_page_definition.ops->mount(&detail_context);
+    recorder_detail_page_definition.ops->resume(&detail_context);
+    _test_step_timers();
+    _test_click_label(LV_SYMBOL_TRASH);
+    _test_click_label("删除");
+    assert(s_recorder_delete_batches == 1U);
+    const uint32_t detail_operation = s_recorder_snapshot.operation_id;
+    assert(detail_operation != 0U);
+    assert(s_recorder_snapshot.operation_pending);
+    recorder_detail_page_definition.ops->unmount(&detail_context);
+    assert(s_recorder_cancels == 1U);
+    assert(s_recorder_cancel_id == detail_operation);
 }
 
 
@@ -2390,6 +2531,10 @@ int main(void)
     _test_recorder_batch_stops_playback_first();
     _test_recorder_batch_keeps_rows_alive();
     _test_recorder_batch_reloads_survivors();
+    _test_recorder_confirm_stale_selection(false, true);
+    _test_recorder_confirm_stale_selection(false, false);
+    _test_recorder_confirm_stale_selection(true, false);
+    _test_recorder_batch_unmount_cancels();
     puts("files/settings storage page tests passed");
     return 0;
 }

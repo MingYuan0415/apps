@@ -456,21 +456,21 @@ static void _credentials_event(event_bus_msg_id_t message_id, uint32_t subtype,
                                const void *payload, size_t size, void *user_data)
 {
     app_wifi_credentials_state_t *state = user_data;
-    if (message_id == CONNECTIVITY_MANAGER_MSG &&
-            subtype == CONNECTIVITY_MANAGER_MSG_SUB_TYPE_STATUS_SNAPSHOT &&
-            payload && size == sizeof(connectivity_manager_status_snapshot_t))
+    connectivity_manager_status_snapshot_t status;
+    if (message_id != CONNECTIVITY_MANAGER_MSG ||
+            subtype != CONNECTIVITY_MANAGER_MSG_SUB_TYPE_STATUS_SNAPSHOT ||
+            !connectivity_manager_decode_status(payload, size, &status) || !status.operation_complete)
     {
-        const connectivity_manager_status_snapshot_t *status = payload;
-        if (status->operation_complete && state->cancel_operation != 0U &&
-                state->cancel_operation == status->operation_id)
-        {
-            state->cancel_operation = 0U;
-            _credentials_render_busy(state);
-        }
-        else if (status->operation_complete && state->flow.operation_id == status->operation_id)
-        {
-            _credentials_settle(state, status);
-        }
+        return;
+    }
+    if (state->cancel_operation == status.operation_id)
+    {
+        state->cancel_operation = 0U;
+        _credentials_render_busy(state);
+    }
+    else if (state->flow.operation_id == status.operation_id)
+    {
+        _credentials_settle(state, &status);
     }
 }
 

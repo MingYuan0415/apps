@@ -676,10 +676,13 @@ static void _wifi_event(event_bus_msg_id_t message_id, uint32_t subtype,
     {
         return;
     }
-    if (subtype == CONNECTIVITY_MANAGER_MSG_SUB_TYPE_STATUS_SNAPSHOT &&
-            size == sizeof(connectivity_manager_status_snapshot_t))
+    if (subtype == CONNECTIVITY_MANAGER_MSG_SUB_TYPE_STATUS_SNAPSHOT)
     {
-        _wifi_refresh_snapshot(state, payload);
+        connectivity_manager_status_snapshot_t status;
+        if (connectivity_manager_decode_status(payload, size, &status))
+        {
+            _wifi_refresh_snapshot(state, &status);
+        }
         return;
     }
     else if (subtype == CONNECTIVITY_MANAGER_MSG_SUB_TYPE_SCAN_SNAPSHOT &&

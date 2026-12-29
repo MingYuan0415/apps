@@ -10,20 +10,6 @@
  * the same deterministic receipt the root Page uses. */
 #define RECORDER_FILES_RECEIPT_POLLS 20U
 
-/**
- * @brief Selected recordings captured when a batch starts.
- *
- * The service republishes the index after every removal, so a batch cannot keep
- * `recorder_service_target_t` values captured up front: their revision goes
- * stale after the first delete. The full path is the only stable identity, and
- * each submission rebuilds the epoch from the live snapshot instead.
- */
-typedef struct recorder_batch
-{
-    size_t count;
-    char names[RECORDER_SERVICE_MAX_FILES][RECORDER_SERVICE_PATH_BYTES];
-} recorder_batch_t;
-
 typedef struct recorder_files_state
 {
     app_ui_page_t page;
@@ -36,17 +22,14 @@ typedef struct recorder_files_state
     lv_obj_t *confirm_sheet;
     lv_timer_t *refresh_timer;
     recorder_service_file_t *files;
-    recorder_batch_t *batch;
     /* Row handles survive a selection change so toggling never rebuilds the
      * list (and never loses the scroll position). */
     lv_obj_t *rows[RECORDER_SERVICE_MAX_FILES];
     lv_obj_t *marks[RECORDER_SERVICE_MAX_FILES];
     size_t file_count;
-    size_t batch_index;
-    size_t batch_done;
+    size_t batch_count;
     uint32_t selected_mask;
     uint32_t delete_operation_id;
-    uint32_t stop_operation_id;
     uint32_t last_generation;
     uint32_t last_storage_generation;
     uint32_t last_content_revision;
@@ -59,14 +42,8 @@ typedef struct recorder_files_state
     char notice[48];
     bool last_index_valid;
     bool last_truncated;
-    bool rows_dirty;
     bool selection_mode;
     bool suppress_click;
-    bool delete_pending;
-    bool after_stop;
-    bool batch_active;
-    /* Set when a batch retires: the rows it froze are now stale by design, so
-     * the next frame must copy a fresh list regardless of epoch bookkeeping. */
     bool reload_needed;
 } recorder_files_state_t;
 
@@ -270,7 +247,6 @@ static void _files_rebuild(recorder_files_state_t *state)
     lv_obj_clean(state->list);
     memset(state->rows, 0, sizeof(state->rows));
     memset(state->marks, 0, sizeof(state->marks));
-    state->rows_dirty = false;
     if (state->files == NULL)
     {
         (void)app_ui_add_empty_state(state->list, "列表暂不可用",
@@ -279,14 +255,8 @@ static void _files_rebuild(recorder_files_state_t *state)
     }
     if (state->file_count == 0U)
     {
-        /* The last removal of a batch leaves nothing to keep selected. */
-        _files_exit_selection(state);
-        /* A batch in flight would flash the empty state between removals. */
-        if (!state->batch_active)
-        {
-            (void)app_ui_add_empty_state(state->list, "暂无已完成录音",
-                                         "录音完成后会出现在这里");
-        }
+        (void)app_ui_add_empty_state(state->list, "暂无已完成录音",
+                                     "录音完成后会出现在这里");
         return;
     }
     for (size_t index = 0U; index < state->file_count; ++index)
@@ -328,174 +298,107 @@ static void _files_set_receipt(recorder_files_state_t *state, const char *text,
     state->receipt_success = success;
 }
 
-static void _files_end_batch(recorder_files_state_t *state, esp_err_t error)
+static void _files_dismiss_confirmation(recorder_files_state_t *state)
 {
-    const size_t removed = state->batch_done;
-    state->batch_active = false;
-    state->delete_pending = false;
-    state->after_stop = false;
-    state->batch_index = 0U;
-    state->batch_done = 0U;
-    free(state->batch);
-    state->batch = NULL;
-    state->reload_needed = true;
-    if (error == ESP_OK)
+    if (state->confirm_sheet != NULL)
     {
-        char text[48];
-        (void)snprintf(text, sizeof(text), "已删除 %u 个录音",
-                       (unsigned)removed);
-        _files_set_receipt(state, text, true);
+        app_ui_sheet_dismiss(state->confirm_sheet);
+        state->confirm_sheet = NULL;
     }
-    else
+}
+
+/** @brief Row positions refer only to the immutable list that entered selection. */
+static bool _files_check_selection(recorder_files_state_t *state,
+                                   const recorder_service_snapshot_t *snapshot)
+{
+    if (state->file_count > 0U &&
+            recorder_service_target_is_current(snapshot, &state->files[0].target))
     {
-        _files_set_receipt(state, recorder_ui_error_text(error), false);
+        return true;
     }
+    _files_dismiss_confirmation(state);
     _files_exit_selection(state);
+    _files_set_receipt(state, "内容已变化", false);
+    state->reload_needed = true;
+    return false;
 }
 
-/**
- * @brief Submit the next removal, or retire the batch once it is complete.
- *
- * Deletes are admitted one at a time. The epoch of each target is read from the
- * live snapshot rather than from the captured metadata, which the service
- * invalidates as soon as the previous removal publishes a new revision.
- */
-static void _files_batch_submit(recorder_files_state_t *state)
+static bool _files_editable(recorder_files_state_t *state)
 {
     recorder_service_snapshot_t snapshot;
     if (recorder_service_get_snapshot(&snapshot) != ESP_OK)
     {
-        _files_end_batch(state, ESP_ERR_INVALID_STATE);
-        return;
+        _files_set_receipt(state, "录音服务不可用", false);
+        return false;
     }
-    if (state->batch_index >= state->batch->count)
+    if (!_files_check_selection(state, &snapshot))
     {
-        _files_end_batch(state, ESP_OK);
-        return;
+        return false;
     }
-    if (!snapshot.storage_ready ||
-            snapshot.state == RECORDER_SERVICE_RECORDING ||
-            snapshot.state == RECORDER_SERVICE_PAUSED)
+    if (snapshot.state == RECORDER_SERVICE_RECORDING || snapshot.state == RECORDER_SERVICE_PAUSED)
     {
-        _files_end_batch(state, ESP_ERR_INVALID_STATE);
-        return;
+        _files_set_receipt(state, "录音中无法编辑", false);
+        return false;
     }
-    if (snapshot.state == RECORDER_SERVICE_PLAYING)
-    {
-        /* Playback is a precondition, not a retry: the removal follows the
-         * completed stop through the poll timer. */
-        if (recorder_service_stop_playback() != ESP_OK ||
-                recorder_service_get_snapshot(&snapshot) != ESP_OK)
-        {
-            _files_end_batch(state, ESP_ERR_INVALID_STATE);
-            return;
-        }
-        state->stop_operation_id = snapshot.operation_id;
-        state->after_stop = true;
-        return;
-    }
-    recorder_service_target_t target = {0};
-    (void)snprintf(target.name, sizeof(target.name), "%s",
-                   state->batch->names[state->batch_index]);
-    target.generation = snapshot.storage_generation;
-    target.revision = snapshot.content_revision;
-    const esp_err_t result = recorder_service_delete(&target);
-    if (result != ESP_OK || recorder_service_get_snapshot(&snapshot) != ESP_OK)
-    {
-        _files_end_batch(state, result != ESP_OK ? result : ESP_ERR_INVALID_STATE);
-        return;
-    }
-    state->delete_operation_id = snapshot.operation_id;
-    state->delete_pending = true;
-    ++state->batch_index;
-}
-
-static void _files_batch_poll(recorder_files_state_t *state)
-{
-    if (!state->batch_active || state->batch == NULL)
-    {
-        return;
-    }
-    recorder_service_snapshot_t snapshot;
-    if (recorder_service_get_snapshot(&snapshot) != ESP_OK)
-    {
-        _files_end_batch(state, ESP_ERR_INVALID_STATE);
-        return;
-    }
-    if (snapshot.operation_pending)
-    {
-        return;
-    }
-    if (state->after_stop)
-    {
-        if (snapshot.operation_id != state->stop_operation_id)
-        {
-            return;
-        }
-        state->after_stop = false;
-        if (snapshot.last_error != ESP_OK)
-        {
-            _files_end_batch(state, snapshot.last_error);
-            return;
-        }
-    }
-    else if (state->delete_pending)
-    {
-        if (snapshot.operation_id != state->delete_operation_id)
-        {
-            return;
-        }
-        state->delete_pending = false;
-        if (snapshot.last_error != ESP_OK)
-        {
-            _files_end_batch(state, snapshot.last_error);
-            return;
-        }
-        ++state->batch_done;
-    }
-    _files_batch_submit(state);
+    return true;
 }
 
 static void _files_start_batch(recorder_files_state_t *state)
 {
-    if (state->files == NULL || state->batch != NULL)
+    if (!state->selection_mode || !_files_editable(state))
     {
         return;
     }
-    recorder_batch_t *batch = recorder_payload_alloc(sizeof(*batch));
-    if (batch == NULL)
-    {
-        _files_set_receipt(state, "内存不足", false);
-        _files_exit_selection(state);
-        return;
-    }
+    const recorder_service_target_t *targets[RECORDER_SERVICE_MAX_FILES];
+    size_t count = 0U;
     for (size_t index = 0U; index < state->file_count; ++index)
     {
-        if ((state->selected_mask & (1UL << index)) == 0U)
+        if (state->selected_mask & (1UL << index))
         {
-            continue;
+            targets[count++] = &state->files[index].target;
         }
-        (void)snprintf(batch->names[batch->count],
-                       sizeof(batch->names[0]), "%s",
-                       state->files[index].target.name);
-        ++batch->count;
     }
-    if (batch->count == 0U)
+    const esp_err_t result = recorder_service_delete_batch(targets, count, &state->delete_operation_id);
+    if (result == ESP_OK)
     {
-        free(batch);
-        _files_exit_selection(state);
+        state->batch_count = count;
+        state->receipt_polls = 0U;
+    }
+    else
+    {
+        _files_set_receipt(state, result == ESP_ERR_NO_MEM ? "内存不足" : recorder_ui_error_text(result), false);
+    }
+    _files_exit_selection(state);
+}
+
+static void _files_batch_poll(recorder_files_state_t *state, const recorder_service_snapshot_t *snapshot)
+{
+    if (state->delete_operation_id == 0U)
+    {
         return;
     }
-    state->batch = batch;
-    state->batch_active = true;
-    state->batch_index = 0U;
-    state->batch_done = 0U;
-    state->delete_pending = false;
-    state->after_stop = false;
-    _files_exit_selection(state);
-    /* Start the first removal here: the sheet action already decided, so the
-     * user should not wait for the next poll to see it acknowledged. */
-    _files_batch_submit(state);
+    if (snapshot->operation_id != state->delete_operation_id)
+    {
+        _files_set_receipt(state, "内容已变化", false);
+    }
+    else if (snapshot->operation_pending)
+    {
+        return;
+    }
+    else if (snapshot->last_error == ESP_OK)
+    {
+        char text[48];
+        (void)snprintf(text, sizeof(text), "已删除 %u 个录音", (unsigned)snapshot->deleted_count);
+        _files_set_receipt(state, text, true);
+    }
+    else
+    {
+        const bool changed = snapshot->last_error == ESP_ERR_INVALID_STATE &&
+                             !recorder_service_target_is_current(snapshot, &state->files[0].target);
+        _files_set_receipt(state, changed ? "内容已变化" : recorder_ui_error_text(snapshot->last_error), false);
+    }
+    state->delete_operation_id = 0U;
+    state->reload_needed = true;
 }
 
 static void _files_set_notice(recorder_files_state_t *state,
@@ -511,7 +414,11 @@ static void _files_render(recorder_files_state_t *state)
     {
         return;
     }
-    _files_batch_poll(state);
+    _files_batch_poll(state, &snapshot);
+    if (state->selection_mode)
+    {
+        (void)_files_check_selection(state, &snapshot);
+    }
     const bool epoch_changed =
         state->last_storage_generation != snapshot.storage_generation ||
         state->last_content_revision != snapshot.content_revision ||
@@ -521,11 +428,8 @@ static void _files_render(recorder_files_state_t *state)
     const bool index_current = snapshot.index_valid &&
                                snapshot.index_generation == snapshot.storage_generation &&
                                snapshot.index_revision == snapshot.content_revision;
-    /* A batch runs while the service republishes the index after every removal,
-     * and a stale index reports no rows. Reloading then would blank the list
-     * and renumber the survivors under the running batch, so the batch keeps the
-     * rows it started with and the reload happens when it retires. */
-    const bool reload = !state->batch_active &&
+    /* Keep the selected rows fixed through confirmation and execution. */
+    const bool reload = !state->selection_mode && state->delete_operation_id == 0U &&
                         (state->reload_needed ||
                          epoch_changed ||
                          (index_current &&
@@ -547,22 +451,18 @@ static void _files_render(recorder_files_state_t *state)
         state->reload_needed = false;
         _files_reload(state);
     }
-    else if (state->rows_dirty)
-    {
-        _files_rebuild(state);
-    }
     /* One notice slot states why the list may be short or missing; it never
      * doubles as a control, so there is no idle dead-button state. */
     if (state->receipt_polls > 0U)
     {
         --state->receipt_polls;
     }
-    if (state->batch_active)
+    if (state->delete_operation_id != 0U)
     {
-        (void)snprintf(state->notice, sizeof(state->notice),
-                       "正在删除 %u/%u",
-                       (unsigned)(state->batch_done + 1U),
-                       (unsigned)state->batch->count);
+        const size_t current = snapshot.deleted_count < state->batch_count ?
+                               snapshot.deleted_count + 1U : state->batch_count;
+        (void)snprintf(state->notice, sizeof(state->notice), "正在删除 %u/%u",
+                       (unsigned)current, (unsigned)state->batch_count);
         _files_set_notice(state, state->notice, APP_UI_STATUS_WARNING);
     }
     else if (state->receipt_polls > 0U)
@@ -610,14 +510,6 @@ static void _files_refresh(lv_timer_t *timer)
     _files_render(lv_timer_get_user_data(timer));
 }
 
-/** @brief Whether the library may be edited right now. */
-static bool _files_editable(const recorder_service_snapshot_t *snapshot)
-{
-    return snapshot->storage_ready && snapshot->index_valid &&
-           snapshot->state != RECORDER_SERVICE_RECORDING &&
-           snapshot->state != RECORDER_SERVICE_PAUSED;
-}
-
 static void _files_toggle(recorder_files_state_t *state, size_t index)
 {
     const uint32_t bit = 1UL << index;
@@ -633,7 +525,7 @@ static void _files_toggle(recorder_files_state_t *state, size_t index)
 static void _files_row_event(lv_event_t *event)
 {
     recorder_files_state_t *state = lv_event_get_user_data(event);
-    if (state == NULL)
+    if (state == NULL || state->confirm_sheet != NULL || state->delete_operation_id != 0U)
     {
         return;
     }
@@ -653,20 +545,13 @@ static void _files_row_event(lv_event_t *event)
     }
     if (code == LV_EVENT_LONG_PRESSED)
     {
-        if (state->batch_active)
-        {
-            return;
-        }
-        recorder_service_snapshot_t snapshot;
-        if (recorder_service_get_snapshot(&snapshot) != ESP_OK ||
-                !_files_editable(&snapshot))
-        {
-            _files_set_receipt(state, "录音中无法编辑", false);
-            return;
-        }
         /* The release that ends this press still reports CLICKED; it must not
          * also open the detail Page or toggle the row a second time. */
         state->suppress_click = true;
+        if (!_files_editable(state))
+        {
+            return;
+        }
         if (state->selection_mode)
         {
             _files_toggle(state, index);
@@ -686,10 +571,6 @@ static void _files_row_event(lv_event_t *event)
         state->suppress_click = false;
         return;
     }
-    if (state->batch_active)
-    {
-        return;
-    }
     if (state->selection_mode)
     {
         _files_toggle(state, index);
@@ -698,15 +579,11 @@ static void _files_row_event(lv_event_t *event)
     const recorder_service_file_t *file = &state->files[index];
     recorder_service_snapshot_t snapshot;
     if (recorder_service_get_snapshot(&snapshot) != ESP_OK ||
-            !snapshot.index_valid || !snapshot.storage_ready ||
-            file->target.generation != snapshot.storage_generation ||
-            file->target.revision != snapshot.content_revision ||
-            file->target.generation != snapshot.index_generation ||
-            file->target.revision != snapshot.index_revision)
+            !recorder_service_target_is_current(&snapshot, &file->target))
     {
         /* A renamed/replaced entry must not be opened under a stale identity. */
         _files_set_notice(state, "列表已变化，请重试", APP_UI_STATUS_WARNING);
-        state->rows_dirty = true;
+        state->reload_needed = true;
         return;
     }
     recorder_app_select(file);
@@ -719,7 +596,11 @@ static void _files_cancel_event(lv_event_t *event)
     {
         return;
     }
-    _files_exit_selection(lv_event_get_user_data(event));
+    recorder_files_state_t *state = lv_event_get_user_data(event);
+    if (state->confirm_sheet == NULL)
+    {
+        _files_exit_selection(state);
+    }
 }
 
 static void _files_select_all_event(lv_event_t *event)
@@ -729,7 +610,7 @@ static void _files_select_all_event(lv_event_t *event)
         return;
     }
     recorder_files_state_t *state = lv_event_get_user_data(event);
-    if (state == NULL || state->batch_active)
+    if (state == NULL || state->confirm_sheet != NULL || !state->selection_mode)
     {
         return;
     }
@@ -753,15 +634,11 @@ static void _files_delete_confirm(lv_event_t *event)
         return;
     }
     recorder_files_state_t *state = lv_event_get_user_data(event);
-    if (state == NULL)
+    if (state == NULL || state->confirm_sheet == NULL)
     {
         return;
     }
-    if (state->confirm_sheet != NULL)
-    {
-        app_ui_sheet_dismiss(state->confirm_sheet);
-        state->confirm_sheet = NULL;
-    }
+    _files_dismiss_confirmation(state);
     _files_start_batch(state);
 }
 
@@ -772,10 +649,9 @@ static void _files_delete_cancel(lv_event_t *event)
         return;
     }
     recorder_files_state_t *state = lv_event_get_user_data(event);
-    if (state != NULL && state->confirm_sheet != NULL)
+    if (state != NULL)
     {
-        app_ui_sheet_dismiss(state->confirm_sheet);
-        state->confirm_sheet = NULL;
+        _files_dismiss_confirmation(state);
     }
 }
 
@@ -787,15 +663,8 @@ static void _files_delete_event(lv_event_t *event)
     }
     recorder_files_state_t *state = lv_event_get_user_data(event);
     if (state == NULL || state->confirm_sheet != NULL ||
-            state->batch_active || !state->selection_mode)
+            !state->selection_mode || !_files_editable(state))
     {
-        return;
-    }
-    recorder_service_snapshot_t snapshot;
-    if (recorder_service_get_snapshot(&snapshot) != ESP_OK ||
-            !_files_editable(&snapshot))
-    {
-        _files_set_receipt(state, "录音中无法编辑", false);
         return;
     }
     const uint32_t selected = _files_selected_count(state);
@@ -880,7 +749,7 @@ static void _files_resume(const app_manager_page_context_t *context)
 {
     recorder_files_state_t *state = context->state;
     state->last_generation = UINT32_MAX;
-    state->rows_dirty = true;
+    state->reload_needed = true;
     if (state->refresh_timer != NULL)
     {
         lv_timer_resume(state->refresh_timer);
@@ -896,11 +765,11 @@ static void _files_unmount(const app_manager_page_context_t *context)
         lv_timer_delete(state->refresh_timer);
         state->refresh_timer = NULL;
     }
+    if (state->delete_operation_id != 0U)
+    {
+        recorder_service_cancel_delete_batch(state->delete_operation_id);
+    }
     app_ui_page_destroy(&state->page);
-    /* Leaving the Page abandons the rest of a batch: each removal is already
-     * atomic, so the library is consistent and the next mount reloads it. */
-    free(state->batch);
-    state->batch = NULL;
     free(state->files);
     state->files = NULL;
     state->file_count = 0U;

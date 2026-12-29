@@ -213,7 +213,7 @@ add_executable(apps_persistence_test
     ../../home_app/src/home_app_persistence.c
     ../../level_app/src/level_app_persistence.c
     ../../compass_app/src/compass_app_persistence.c
-    ../../compass_app/src/compass_math.c
+    ../../../middleware/components/compass_service/src/compass_math.c
     ../../flybirds_app/src/flybirds_app_persistence.c
 )
 
@@ -223,6 +223,7 @@ target_include_directories(apps_persistence_test PRIVATE
     ../../home_app/src
     ../../level_app/src
     ../../compass_app/src
+    ../../../middleware/components/compass_service/include
     ../../flybirds_app/src
     ../../../app_manager/app_core/include
     ../../../middleware/components/nv_storage/include
@@ -270,6 +271,7 @@ add_apps_host_test(home_school_test home_school_test)
 add_executable(setup_wifi_adapter_test
     setup_wifi_adapter_test.c
     ../../setup_app/src/setup_wifi_adapter.c
+    ../../../middleware/components/connectivity_manager/src/connectivity_status.c
 )
 
 target_include_directories(setup_wifi_adapter_test PRIVATE
@@ -378,16 +380,6 @@ target_link_libraries(weather_theme_test PRIVATE m)
 
 add_apps_host_test(weather_theme_test weather_theme_test)
 
-add_executable(weather_alerts_test weather_alerts_test.c)
-target_include_directories(weather_alerts_test PRIVATE
-    include
-    ../../common/include
-    ../../../middleware/components/weather_service/include
-    ../../../middleware/components/event_bus/include
-)
-configure_apps_host_target(weather_alerts_test)
-add_apps_host_test(weather_alerts_test weather_alerts_test)
-
 add_executable(theme_contrast_test
     theme_contrast_test.c
 )
@@ -400,25 +392,6 @@ configure_apps_host_target(theme_contrast_test)
 target_link_libraries(theme_contrast_test PRIVATE m)
 
 add_apps_host_test(theme_contrast_test theme_contrast_test)
-
-add_executable(compass_math_test
-    compass_math_test.c
-    ../../compass_app/src/compass_math.c
-)
-target_include_directories(compass_math_test PRIVATE ../../compass_app/src)
-target_link_libraries(compass_math_test PRIVATE m)
-configure_apps_host_target(compass_math_test)
-add_apps_host_test(compass_math_test compass_math_test)
-
-add_executable(compass_sweep_test
-    compass_sweep_test.c
-    ../../compass_app/src/compass_math.c
-    ../../compass_app/src/compass_sweep.c
-)
-target_include_directories(compass_sweep_test PRIVATE ../../compass_app/src)
-target_link_libraries(compass_sweep_test PRIVATE m)
-configure_apps_host_target(compass_sweep_test)
-add_apps_host_test(compass_sweep_test compass_sweep_test)
 
 add_executable(level_math_test
     level_math_test.c

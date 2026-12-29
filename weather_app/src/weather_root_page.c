@@ -3,7 +3,6 @@
 #include "network_service.h"
 
 #include "weather_app_internal.h"
-#include "apps_weather_alerts.h"
 #include "apps_weather_location.h"
 #include "time_service.h"
 
@@ -506,8 +505,8 @@ static void _weather_root_warnings(weather_root_state_t *state, const weather_se
                       (alerts == NULL && (state->snapshot == NULL || !state->snapshot->current.meta.available)));
     if (present)
     {
-        const apps_weather_alert_summary_t summary = apps_weather_alert_summary(alerts, state->preview_time);
-        const bool active = summary.count > 0U;
+        const weather_service_alert_summary_t summary = weather_service_alert_summary(alerts, state->preview_time);
+        const bool active = summary.first != NULL;
         state->next_alert = summary.next_change;
         lv_obj_set_hidden(state->alert_icon, !active);
         lv_obj_set_style_bg_color(state->alert, lv_color_hex(active ? WEATHER_COLOR_ALERT :
@@ -516,7 +515,8 @@ static void _weather_root_warnings(weather_root_state_t *state, const weather_se
         lv_obj_set_style_text_color(state->alert_count, lv_color_hex(active ? WEATHER_COLOR_WARNING :
                 WEATHER_COLOR_MUTED), 0);
         lv_obj_set_style_pad_right(state->alert_title, alerts->truncated ? APP_UI_CARD_PAD : 0, 0);
-        lv_label_set_text(state->alert_title, active ? summary.title : "预警记录");
+        const char *title = active && summary.first->title[0] ? summary.first->title : "气象预警";
+        lv_label_set_text(state->alert_title, active ? title : "预警记录");
         lv_label_set_text_fmt(state->alert_count, "%u 条%s",
                               active ? summary.count : (unsigned)alerts->count,
                               alerts->truncated ? "\n已截断" : "");

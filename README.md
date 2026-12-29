@@ -121,8 +121,9 @@ products. The `DCIM` and recording layouts are the same on both.
   rollers. The bottom arrow returns from minutes to hours with the draft
   intact. Waking the display restores both the draft and the current step.
   The top-left close icon discards the draft at either step.
-  The check mark applies the duration. While the stopwatch runs, the flag to the right of Pause records
-  a lap in one tap. Reset stays in the options menu.
+  The check mark applies the duration. Tap the flag beside Pause to record
+  a lap. The page reads the lap count, last lap and fastest lap from
+  `timer_service` when reopened. Reset in the options menu clears them.
 - `recorder_app/` contains the recording home, playback library and details.
   During recording, the pause or resume control sits to the right of
   “停止并保存”. The progress bar tracks elapsed time
@@ -147,15 +148,12 @@ products. The `DCIM` and recording layouts are the same on both.
   changed). Long-pressing any row in the list enters multi-select: the row-end
   arrow becomes a check mark. The bottom bar has a close icon, “全选” or
   “全不选”, and “删除 N”. Tapping or holding a row toggles selection, and
-  clearing the selection exits. After a single confirmation, the app
-  deletes the selected recordings one at a time. It reports “已删除 N 个录音”
-  on success and stops at the first failure to show the reason. During multi-select the list is frozen to the rows
-  present on entry; the service republishing the index after each delete does
-  not refresh rows or lose the scroll position, and the batch is rebuilt once
-  at the end.
-  Recording, playback, deletion and `.part` finalize all go through the
-  `recorder_service` worker, and the page only submits commands and polls
-  generation snapshots; library rows submit the row action directly.
+  clearing the selection exits. The list keeps the original rows and scroll
+  position through selection, confirmation and deletion. A changed storage
+  generation or content revision clears the selection and dismisses the prompt.
+  One confirmation submits the selected targets to `recorder_service` as one
+  batch. The page shows progress, reloads the list on completion and displays
+  “已删除 N 个录音” or the reason for failure. Unmount cancels remaining removals.
 - `calendar_app/`: Gregorian month calendar page, reading only `time_service`
   local time and quality; provides previous month / next month / today
   navigation, a read-only seven-column grid and a date summary (weekday, ISO
@@ -182,11 +180,14 @@ products. The `DCIM` and recording layouts are the same on both.
   from magnetic north to the screen's top edge, tilt compensated with IMU
   acceleration and per-sensor corrections for the two magnetometers. First-use
   calibration covers all six faces. The app requests magnetometer sampling
-  from `power_service` only while resumed. The page reads cached samples.
-  Invalid or disturbed readings hide the bearing.
+  from `power_service` only while resumed. It displays the bearing and
+  calibration progress from `compass_service` and hides the bearing when
+  readings are invalid or disturbed.
 - `camera_app/` on P4 and ESP-Mosaico provides a full-screen live preview on
   the `preview` route, 320 × 480 RGB565 on P4 and 480 × 480 on Mosaico.
-  Swipe inward from either edge to leave the viewfinder.
+  The page reads the connector label, supported controls and polling intervals
+  from `camera_service_get_capabilities()`. Swipe inward from either edge to
+  leave the viewfinder.
   When edge navigation is disabled, a Back button appears. RESUME starts a
   `camera_service` session. Its passive LVGL timer is created (paused)
   once after hardware availability is confirmed and before
@@ -219,8 +220,9 @@ products. The `DCIM` and recording layouts are the same on both.
   baseline JPEG files there. Refresh rescans the directory. Tap a thumbnail
   to open the full-screen viewer. Swipe horizontally or use the arrows to
   cycle through photos, including past damaged images. Tap the image to
-  toggle controls. The trash action confirms the selected name before
-  submitting a version-checked delete through `file_service`. The screen
+  toggle controls. The trash action uses `photo_service` to resolve the image
+  path, then confirms the filename and sends the original generation and
+  revision to `file_service` for deletion. The screen
   stays on while browsing. Manual screen-off preserves the selection on
   the same unchanged volume.
 - `files_app/` provides paginated shared storage browsing and details. The
@@ -267,7 +269,8 @@ products. The `DCIM` and recording layouts are the same on both.
   completed to-dos that continues past partial failures. Corrupt files are
   counted and preserved. See [`notes_app/README.md`](notes_app/README.md).
 - `diagnostics_app/`: hardware self-test page, opened from the five-tap entry
-  on the settings page. On Mosaico it covers both magnetometers and the vibration
+  on the settings page. The audio row shows “占用中” whenever `audio_service`
+  has a live lease. On Mosaico it covers both magnetometers and the vibration
   self-test. The LED test appears only on V1.0. The `HIDDEN` flag keeps it out
   of the normal app catalog.
 - `settings_app/`: the single-screen hub opens “显示与电源” and “声音” from
@@ -305,7 +308,9 @@ products. The `DCIM` and recording layouts are the same on both.
   SSID/password entry uses `app_ui_ime`, validates the connectivity-manager
   SSID/password policy, and submits through
   `connectivity_manager_request_connect()`. Settings, Setup and Weather share this
-  credential page in `common/`. A screen rebuild restores the SSID and
+  credential page in `common/`. Settings, Setup and the shared credential page
+  use `connectivity_manager_decode_status()` for Wi-Fi status events.
+  A screen rebuild restores the SSID and
   editing field. Leaving the foreground clears the password. The active
   IPv4 link, nearby networks and other
   saved networks are grouped without repeating an SSID/security pair. Saved
@@ -365,9 +370,8 @@ products. The `DCIM` and recording layouts are the same on both.
   one temperature scale. Alert severity,
   status, and type names accept both English API values and localized Chinese
   values; known English vocabulary is mapped to Chinese while non-ASCII Chinese
-  values pass through unchanged. Home and Weather count a warning from its
-  start time (or issue time when missing) until its end time. Cancelled or
-  expired warnings and unverified cached data do not contribute to the count.
+  values pass through unchanged. Home and Weather use the same
+  `weather_service` summary for the active count and next status change.
   The list initially shows active warnings first. Time changes update the
   labels in place, including “未生效”, “已结束” and “已解除”. Details show the
   validity period and protective advice before the description.
@@ -618,13 +622,10 @@ and hints "列表已变化" (list has changed), and the detail page hides play a
 delete and hints "内容已变化" (content has changed); even with the same path it
 will not switch to a replacement file. The row list is rebuilt by a 250 ms poll
 timer after the callback returns, and the row metadata copies are released on
-unmount. The detail page's delete confirmation sheet keeps the complete target
-captured when it opened; stop-then-delete during playback uses the same target.
-After a successful delete it returns to the playback library; after delete
-admission it shows "删除中" (deleting) and returns only on a non-pending
-terminal state with the same operation_id and last_error equal to ESP_OK;
-a failure shows the mapped error reason and does not pass admission success off
-as a finished delete.
+unmount. Both deletion dialogs retain each original target. The service stops
+playback when needed. The detail page shows “删除中” after admission and
+returns to the library only when the same `operation_id` completes with
+`last_error == ESP_OK`. On failure the page shows the mapped reason.
 The level uses IMU acceleration to compute the pitch and roll angles, and
 calibration reads and writes complete through `chore_service` short tasks,
 whose result the page only consumes; the calibration is persisted by the Apps
@@ -653,7 +654,7 @@ provide `app_core`, `app_theme`, `event_bus`, `chore_service`,
 `connectivity_manager`, `device_link_service`, `factory_reset_service`,
 `time_service`, `timer_service`, `power_service`, `imu_service`,
 `audio_service`, `sd_storage_service`, `recorder_service`, `weather_service`,
-`music_service`, `photo_service`,
+`music_service`, `photo_service`, `camera_service`, `compass_service`,
 `onboarding_service`, `nv_storage`, `freertos`, `heap`, `fatfs`,
 `esp_app_format`, `esp_hw_support`, `mt_log` and LVGL; the authoritative
 dependency list is the root `CMakeLists.txt`. The components require ESP-IDF

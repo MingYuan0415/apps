@@ -10,7 +10,6 @@
 #include "device_link_service.h"
 #include "imu_service.h"
 #include "power_service.h"
-#include "recorder_service.h"
 #include "sd_storage_service.h"
 #include "time_service.h"
 
@@ -93,13 +92,13 @@ static void _diagnostics_render(diagnostics_page_state_t *state)
                      APP_UI_COLOR_WARNING,
                      imu_ready ? "有效采样" : "不可用");
     const bool audio_available = audio_service_is_available();
-    const bool audio_busy = audio_available && recorder_service_is_busy();
+    const bool audio_busy = audio_available && audio_service_is_leased();
     _diagnostics_set(&state->rows[1],
                      audio_available ?
                      (audio_busy ? APP_UI_COLOR_SUN :
                       APP_UI_COLOR_SUCCESS) : APP_UI_COLOR_WARNING,
                      audio_available ?
-                     (audio_busy ? "录音服务占用" : "可用") :
+                     (audio_busy ? "占用中" : "可用") :
                      "不可用");
     const bool sd_mounted = sd_storage_service_is_mounted();
     _diagnostics_set(&state->rows[2],

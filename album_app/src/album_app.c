@@ -7,6 +7,7 @@
 #include "app_ui.h"
 #include "app_ui_theme.h"
 #include "file_service.h"
+#include "photo_service.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -443,7 +444,13 @@ static void _album_delete_cb(lv_event_t *event)
         return;
     }
     const char *name = state->index->entries[state->selected.position].name;
-    snprintf(state->target->relative_path, sizeof(state->target->relative_path), "DCIM/%s", name);
+    if (photo_service_relative_path(name, state->target->relative_path,
+                                    sizeof(state->target->relative_path)) != ESP_OK)
+    {
+        _album_dismiss(state);
+        app_ui_toast_show(state->root, "删除失败");
+        return;
+    }
     state->target->generation = state->selected.generation;
     state->target->revision = state->selected.revision;
     state->sheet = app_ui_sheet_open(state->root, "删除照片", name);
@@ -596,7 +603,7 @@ static void _album_mount(const app_manager_page_context_t *context)
     lv_obj_align(state->status, LV_ALIGN_CENTER, 0, -12);
     state->hint = _album_label(root, state->width - 32, APP_THEME_FONT_SMALL, false);
     lv_label_set_text(state->hint, app_ui_has_internal_storage() ?
-                      "内置存储 / DCIM" : "SD / DCIM");
+                      "内置存储 / " PHOTO_DIRECTORY : "SD / " PHOTO_DIRECTORY);
     lv_obj_set_style_text_color(state->hint, lv_color_hex(s_album_palette.muted), 0);
     lv_obj_align(state->hint, LV_ALIGN_CENTER, 0, 24);
 

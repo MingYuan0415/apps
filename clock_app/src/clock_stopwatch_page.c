@@ -20,11 +20,8 @@ typedef struct clock_stopwatch_state
     lv_obj_t *options;
     lv_obj_t *sheet;
     lv_timer_t *refresh_timer;
-    uint64_t lap_start_ms;
-    uint64_t last_lap_ms;
-    uint64_t fastest_lap_ms;
-    uint32_t lap_count;
     uint32_t last_minute_progress;
+    uint32_t last_generation;
     char last_value[12];
     char last_ms[6];
     timer_service_state_t last_state;
@@ -45,24 +42,33 @@ static void _stopwatch_format_lap(uint64_t milliseconds, char *output,
                    (unsigned)hundredths);
 }
 
-static void _stopwatch_render_laps(clock_stopwatch_state_t *state)
+static void _stopwatch_render_laps(clock_stopwatch_state_t *state,
+                                   const timer_service_snapshot_t *snapshot)
 {
-    char text[80];
-    if (state->lap_count == 0U)
+    if (state->state_valid && state->last_generation == snapshot->generation)
     {
-        lv_label_set_text(state->last_lap_label, "还没有分段");
-        lv_label_set_text(state->lap_summary, "开始后可记录每一圈");
         return;
     }
+    state->last_generation = snapshot->generation;
+    if (snapshot->stopwatch_lap_count == 0U)
+    {
+        app_ui_label_set_text_if(state->last_lap_label, "还没有分段");
+        const timer_service_state_t view = snapshot->stopwatch_state;
+        app_ui_label_set_text_if(state->lap_summary, view == TIMER_SERVICE_RUNNING ? "轻触旗帜记录分段" :
+                                 view == TIMER_SERVICE_PAUSED ? "继续后可记录分段" : "开始后可记录每一圈");
+        return;
+    }
+    char text[80];
     char last[16];
     char fastest[16];
-    _stopwatch_format_lap(state->last_lap_ms, last, sizeof(last));
+    _stopwatch_format_lap(snapshot->stopwatch_last_lap_ms, last, sizeof(last));
     (void)snprintf(text, sizeof(text), "最近 %s", last);
-    lv_label_set_text(state->last_lap_label, text);
-    _stopwatch_format_lap(state->fastest_lap_ms, fastest, sizeof(fastest));
+    app_ui_label_set_text_if(state->last_lap_label, text);
+    _stopwatch_format_lap(snapshot->stopwatch_fastest_lap_ms, fastest,
+                          sizeof(fastest));
     (void)snprintf(text, sizeof(text), "第 %u 段 · 最快 %s",
-                   (unsigned)state->lap_count, fastest);
-    lv_label_set_text(state->lap_summary, text);
+                   (unsigned)snapshot->stopwatch_lap_count, fastest);
+    app_ui_label_set_text_if(state->lap_summary, text);
 }
 
 static void _stopwatch_render(clock_stopwatch_state_t *state)
@@ -72,6 +78,7 @@ static void _stopwatch_render(clock_stopwatch_state_t *state)
     {
         return;
     }
+    _stopwatch_render_laps(state, &snapshot);
     const timer_service_state_t view = snapshot.stopwatch_state;
     char text[12];
     clock_ui_format_mmss((uint32_t)(snapshot.stopwatch_elapsed_ms / 1000U *
@@ -117,11 +124,6 @@ static void _stopwatch_render(clock_stopwatch_state_t *state)
         lv_obj_set_hidden(state->btn_lap, !running);
         lv_obj_set_style_text_color(state->value_label, lv_color_hex(paused ?
                 CLOCK_COLOR_SOFT : CLOCK_COLOR_INK), 0);
-        if (state->lap_count == 0U)
-        {
-            lv_label_set_text(state->lap_summary, running ? "轻触旗帜记录分段" :
-                              paused ? "继续后可记录分段" : "开始后可记录每一圈");
-        }
         clock_ui_pulse(state->display_card);
     }
 }
@@ -174,21 +176,11 @@ static void _stopwatch_lap_event(lv_event_t *event)
         return;
     }
     clock_stopwatch_state_t *state = lv_event_get_user_data(event);
-    timer_service_snapshot_t snapshot;
-    if (timer_service_get_snapshot(&snapshot) != ESP_OK ||
-            snapshot.stopwatch_state != TIMER_SERVICE_RUNNING)
+    if (timer_service_stopwatch_lap() != ESP_OK)
     {
         return;
     }
-    const uint64_t elapsed = snapshot.stopwatch_elapsed_ms;
-    state->last_lap_ms = elapsed - state->lap_start_ms;
-    state->lap_start_ms = elapsed;
-    ++state->lap_count;
-    if (state->lap_count == 1U || state->last_lap_ms < state->fastest_lap_ms)
-    {
-        state->fastest_lap_ms = state->last_lap_ms;
-    }
-    _stopwatch_render_laps(state);
+    _stopwatch_render(state);
     clock_ui_pulse(state->last_lap_label);
 }
 
@@ -205,12 +197,7 @@ static void _stopwatch_reset_event(lv_event_t *event)
         (void)app_ui_toast_show(state->page.root, "重置失败，请重试");
         return;
     }
-    state->lap_start_ms = 0U;
-    state->last_lap_ms = 0U;
-    state->fastest_lap_ms = 0U;
-    state->lap_count = 0U;
     state->last_minute_progress = UINT32_MAX;
-    _stopwatch_render_laps(state);
     _stopwatch_render(state);
 }
 
@@ -358,7 +345,6 @@ static void _stopwatch_mount(const app_manager_page_context_t *context)
     lv_obj_set_ignore_layout(state->btn_lap, true);
     lv_obj_align(state->btn_lap, LV_ALIGN_CENTER, 96, 0);
     state->refresh_timer = app_ui_timer_create_passive(_stopwatch_refresh, 250U, state);
-    _stopwatch_render_laps(state);
     _stopwatch_render(state);
 }
 

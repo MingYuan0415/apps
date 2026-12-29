@@ -3,7 +3,6 @@
 
 #include "weather_app_internal.h"
 #include "weather_alert_text.h"
-#include "apps_weather_alerts.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -12,7 +11,7 @@ typedef struct weather_alert_row
 {
     lv_obj_t *icon;
     lv_obj_t *subtitle;
-    apps_weather_alert_phase_t phase;
+    weather_service_alert_phase_t phase;
 } weather_alert_row_t;
 
 typedef struct weather_alerts_state
@@ -42,7 +41,7 @@ typedef struct weather_alert_detail_state
     const weather_service_snapshot_t *snapshot;
     event_bus_sub_handle_t subscription;
     uint64_t selected_alert_key;
-    apps_weather_alert_phase_t phase;
+    weather_service_alert_phase_t phase;
 } weather_alert_detail_state_t;
 
 _Static_assert(sizeof(weather_alerts_state_t) <= APP_MANAGER_PAGE_STATE_BYTES,
@@ -175,17 +174,17 @@ static void _weather_alert_open(lv_event_t *event)
     }
 }
 
-static const char *_weather_alert_status(const weather_service_alert_t *alert, apps_weather_alert_phase_t phase)
+static const char *_weather_alert_status(const weather_service_alert_t *alert, weather_service_alert_phase_t phase)
 {
     switch (phase)
     {
-    case APPS_WEATHER_ALERT_ACTIVE:
+    case WEATHER_SERVICE_ALERT_ACTIVE:
         return weather_alert_status_text(alert->status);
-    case APPS_WEATHER_ALERT_UPCOMING:
+    case WEATHER_SERVICE_ALERT_UPCOMING:
         return "未生效";
-    case APPS_WEATHER_ALERT_ENDED:
+    case WEATHER_SERVICE_ALERT_ENDED:
         return "已结束";
-    case APPS_WEATHER_ALERT_CANCELLED:
+    case WEATHER_SERVICE_ALERT_CANCELLED:
         return "已解除";
     default:
         return "状态未知";
@@ -230,40 +229,32 @@ static void _weather_alert_add_action(weather_alerts_state_t *state, uint8_t ind
 static void _weather_alerts_update_rows(weather_alerts_state_t *state, time_t now, bool rebuild)
 {
     const weather_service_alerts_t *alerts = &state->snapshot->alerts;
-    apps_weather_alert_phase_t phases[WEATHER_SERVICE_MAX_ALERTS];
-    unsigned active = 0;
-    state->next_change = 0;
-    for (uint8_t i = 0; i < alerts->count; ++i)
+    const weather_service_alert_summary_t summary = weather_service_alert_summary(alerts, now);
+    state->next_change = summary.next_change;
+    /* Put active rows first on entry. Keep each touch target in place as the clock advances. */
+    if (rebuild)
     {
-        const apps_weather_alert_window_t window = apps_weather_alert_window(&alerts->items[i], &alerts->meta, now);
-        phases[i] = window.phase;
-        if (window.phase == APPS_WEATHER_ALERT_ACTIVE)
+        for (uint8_t i = 0; i < alerts->count; ++i)
         {
-            ++active;
-            if (rebuild)
+            if (summary.phases[i] == WEATHER_SERVICE_ALERT_ACTIVE)
             {
                 _weather_alert_add_action(state, i);
             }
         }
-        if (window.next_change > now && (!state->next_change || window.next_change < state->next_change))
-        {
-            state->next_change = window.next_change;
-        }
     }
-    /* Put active rows first on entry. Keep each touch target in place as the clock advances. */
     for (uint8_t i = 0; i < alerts->count; ++i)
     {
         weather_alert_row_t *row = &state->rows[i];
-        if (!rebuild && row->phase == phases[i])
+        if (!rebuild && row->phase == summary.phases[i])
         {
             continue;
         }
-        const bool urgent = phases[i] == APPS_WEATHER_ALERT_ACTIVE;
+        const bool urgent = summary.phases[i] == WEATHER_SERVICE_ALERT_ACTIVE;
         if (rebuild && !urgent)
         {
             _weather_alert_add_action(state, i);
         }
-        row->phase = phases[i];
+        row->phase = summary.phases[i];
         lv_obj_set_hidden(row->icon, !urgent);
         const weather_service_alert_t *alert = &alerts->items[i];
         char text[128];
@@ -275,9 +266,9 @@ static void _weather_alerts_update_rows(weather_alerts_state_t *state, time_t no
     const char *freshness = alerts->meta.expired ? "，数据已过期" :
                             alerts->meta.stale ? "，使用缓存数据" : now <= 0 ? "，时间未校准" : "";
     const char *truncated = alerts->truncated ? "，列表已截断" : "";
-    if (!freshness[0] && active != alerts->count)
+    if (!freshness[0] && summary.count != alerts->count)
     {
-        snprintf(text, sizeof(text), "生效 %u 条 · 共 %u 条%s", active, (unsigned)alerts->count, truncated);
+        snprintf(text, sizeof(text), "生效 %u 条 · 共 %u 条%s", summary.count, (unsigned)alerts->count, truncated);
     }
     else
     {
@@ -496,7 +487,7 @@ static void _weather_alert_detail_update(weather_alert_detail_state_t *state, bo
         return;
     }
     const weather_service_dataset_meta_t *meta = &state->snapshot->alerts.meta;
-    const apps_weather_alert_window_t window = apps_weather_alert_window(alert, meta, now);
+    const weather_service_alert_window_t window = weather_service_alert_window(alert, meta, now);
     if (!render && window.phase == state->phase)
     {
         return;
@@ -508,7 +499,7 @@ static void _weather_alert_detail_update(weather_alert_detail_state_t *state, bo
              weather_alert_severity_text(alert->severity),
              _weather_alert_status(alert, state->phase));
     weather_ui_status(state->status_label, status, meta->expired || meta->stale ?
-                      APP_UI_STATUS_WARNING : state->phase == APPS_WEATHER_ALERT_ACTIVE ?
+                      APP_UI_STATUS_WARNING : state->phase == WEATHER_SERVICE_ALERT_ACTIVE ?
                       APP_UI_STATUS_ERROR : APP_UI_STATUS_NEUTRAL);
     if (!render)
     {

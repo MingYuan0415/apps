@@ -1,6 +1,6 @@
 #include "compass_app_persistence.h"
 #include "compass_dial.h"
-#include "compass_math.h"
+#include "compass_service.h"
 
 #include "app_image_ids.h"
 #include "app_manager.h"
@@ -8,22 +8,16 @@
 #include "app_ui.h"
 #include "chore_service.h"
 #include "esp_timer.h"
-#include "imu_service.h"
 #include "power_service.h"
 
-#include <math.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 
 #define COMPASS_PERIOD_MS 40U
 #define COMPASS_SWEEP_MS 60000U
-#define COMPASS_FIELD_MAX_AGE_US 400000LL
-#define COMPASS_ACCEL_MAX_AGE_US 150000LL
 #define COMPASS_STARTUP_US 700000LL
-#define COMPASS_SWEEP_MAX_DPS 125.0F
 #define COMPASS_SLOW_HINT_US 800000LL
-#define COMPASS_SETTLE_US 100000LL
 
 typedef enum
 {
@@ -53,11 +47,9 @@ typedef struct compass_page
     compass_profile_t pending;
     compass_sweep_t *sweep;
     compass_notice_t notice;
-    int64_t last_field_us;
+    compass_reader_t reader;
     int64_t started_us;
     int64_t deadline_us;
-    int64_t last_fast_us;
-    compass_fix_t fix;
     float angle;
     bool loaded;
     bool sampling;
@@ -124,7 +116,10 @@ static void _compass_collect(compass_page_t *page)
     {
         page->profile = job->profile;
         page->loaded = true;
-        page->last_field_us = 0;
+        page->reader = (compass_reader_t)
+        {
+            0
+        };
     }
     else
     {
@@ -140,8 +135,10 @@ static void _compass_end_sweep(compass_page_t *page)
     {
         compass_sweep_destroy(page->sweep);
         page->sweep = NULL;
-        page->last_field_us = 0;
-        page->last_fast_us = 0;
+        page->reader = (compass_reader_t)
+        {
+            0
+        };
         app_manager_pm_hold_display(0U);
     }
 }
@@ -169,7 +166,7 @@ static void _compass_guidance(compass_page_t *page)
     }
     char text[24];
     (void)snprintf(text, sizeof(text), "已采集 %u / 6", count);
-    if (page->last_fast_us && esp_timer_get_time() - page->last_fast_us < COMPASS_SLOW_HINT_US)
+    if (page->reader.last_fast_us && esp_timer_get_time() - page->reader.last_fast_us < COMPASS_SLOW_HINT_US)
     {
         next = "请放慢动作";
     }
@@ -177,75 +174,10 @@ static void _compass_guidance(compass_page_t *page)
                         NULL, "取消", (int)count);
 }
 
-static bool _compass_read(compass_page_t *page, compass_sample_t *sample, int64_t *stamp)
-{
-    const char *cancel = page->sweep ? "取消" : NULL;
-    power_service_diagnostics_t field;
-    imu_service_snapshot_t imu;
-    if (!page->sampling || power_service_get_diagnostics(&field) != ESP_OK)
-    {
-        compass_dial_prompt(&page->dial, "磁力计不可用", "请检查设备", NULL, cancel, -1);
-        return false;
-    }
-    const bool has_imu = imu_service_get_snapshot(&imu) == ESP_OK && imu.valid;
-    const int64_t now = esp_timer_get_time();
-    if (field.sampled_at_us == 0 || (!field.valid[0] && !field.valid[1]))
-    {
-        const bool starting = now - page->started_us < COMPASS_STARTUP_US;
-        compass_dial_prompt(&page->dial, starting ? "正在感应" : "磁力计不可用",
-                            starting ? "请稍候" : "等待传感器恢复", NULL, cancel, -1);
-        return false;
-    }
-    if (!has_imu || imu.sampled_at_us <= 0 || now - imu.sampled_at_us > COMPASS_ACCEL_MAX_AGE_US)
-    {
-        compass_dial_prompt(&page->dial, "姿态不可用", "等待加速度计恢复", NULL, cancel, -1);
-        return false;
-    }
-    if (field.sampled_at_us > now || now - field.sampled_at_us > COMPASS_FIELD_MAX_AGE_US ||
-            imu.sampled_at_us > now)
-    {
-        compass_dial_prompt(&page->dial, "读数已过期", "等待新数据", NULL, cancel, -1);
-        return false;
-    }
-    if (page->sweep)
-    {
-        /* The field and IMU are polled asynchronously. At high angular
-         * rates even a small skew corrupts the mounting rotation fit. */
-        const imu_service_vector_t *w = &imu.sample.angular_velocity_dps;
-        if (w->x * w->x + w->y * w->y + w->z * w->z >
-                COMPASS_SWEEP_MAX_DPS * COMPASS_SWEEP_MAX_DPS)
-        {
-            page->last_fast_us = now;
-        }
-        if (imu.sampled_at_us < field.sampled_at_us ||
-                (page->last_fast_us && now - page->last_fast_us < COMPASS_SETTLE_US))
-        {
-            _compass_guidance(page);
-            return false;
-        }
-    }
-    const imu_service_vector_t *acc = &imu.sample.acceleration_mps2;
-    sample->acceleration = (compass_vector_t)
-    {
-        acc->x, acc->y, acc->z
-    };
-    for (unsigned i = 0; i < 2U; ++i)
-    {
-        const float *v = field.field_ut[i];
-        sample->field[i] = (compass_vector_t)
-        {
-            v[0], v[1], v[2]
-        };
-        sample->valid[i] = field.valid[i];
-    }
-    *stamp = field.sampled_at_us;
-    return true;
-}
-
 static void _compass_present(compass_page_t *page)
 {
     compass_dial_t *dial = &page->dial;
-    const compass_fix_t *fix = &page->fix;
+    const compass_fix_t *fix = &page->reader.fix;
     switch (fix->status)
     {
     case COMPASS_OK:
@@ -310,38 +242,39 @@ static void _compass_render(compass_page_t *page)
     case COMPASS_NOTICE_NONE:
         break;
     }
-    compass_sample_t sample;
-    int64_t stamp;
-    if (!_compass_read(page, &sample, &stamp))
+    const char *cancel = page->sweep ? "取消" : NULL;
+    const compass_reading_status_t status = page->sampling ?
+                                            compass_service_poll(&page->reader, &page->profile, page->sweep, &page->pending) :
+                                            COMPASS_READING_UNAVAILABLE;
+    switch (status)
     {
-        page->last_field_us = 0;
-        return;
-    }
-    if (stamp != page->last_field_us)
-    {
-        page->last_field_us = stamp;
-        if (page->sweep)
-        {
-            if (compass_sweep_add(page->sweep, &sample, &page->pending))
-            {
-                _compass_end_sweep(page);
-                _compass_submit(page, true);
-                compass_dial_prompt(dial, "正在保存", "请稍候", NULL, NULL, -1);
-                return;
-            }
-        }
-        else
-        {
-            page->fix = compass_measure(&sample, &page->profile);
-        }
-    }
-    if (page->sweep)
-    {
-        _compass_guidance(page);
-    }
-    else
-    {
+    case COMPASS_READING_READY:
         _compass_present(page);
+        break;
+    case COMPASS_READING_UNAVAILABLE:
+        compass_dial_prompt(dial, "磁力计不可用", "请检查设备", NULL, cancel, -1);
+        break;
+    case COMPASS_READING_NO_FIELD:
+    {
+        const bool starting = esp_timer_get_time() - page->started_us < COMPASS_STARTUP_US;
+        compass_dial_prompt(dial, starting ? "正在感应" : "磁力计不可用",
+                            starting ? "请稍候" : "等待传感器恢复", NULL, cancel, -1);
+        break;
+    }
+    case COMPASS_READING_NO_ATTITUDE:
+        compass_dial_prompt(dial, "姿态不可用", "等待加速度计恢复", NULL, cancel, -1);
+        break;
+    case COMPASS_READING_STALE:
+        compass_dial_prompt(dial, "读数已过期", "等待新数据", NULL, cancel, -1);
+        break;
+    case COMPASS_READING_CALIBRATING:
+        _compass_guidance(page);
+        break;
+    case COMPASS_READING_CALIBRATED:
+        _compass_end_sweep(page);
+        _compass_submit(page, true);
+        compass_dial_prompt(dial, "正在保存", "请稍候", NULL, NULL, -1);
+        break;
     }
 }
 
@@ -372,7 +305,10 @@ static void _compass_action(lv_event_t *event)
         else
         {
             page->notice = COMPASS_NOTICE_NONE;
-            page->last_field_us = 0;
+            page->reader = (compass_reader_t)
+            {
+                0
+            };
             page->deadline_us = esp_timer_get_time() + COMPASS_SWEEP_MS * 1000LL;
             app_manager_pm_hold_display(COMPASS_SWEEP_MS);
         }
@@ -402,7 +338,10 @@ static void _compass_resume(const app_manager_page_context_t *context)
         return;
     }
     page->started_us = esp_timer_get_time();
-    page->last_field_us = 0;
+    page->reader = (compass_reader_t)
+    {
+        0
+    };
     page->sampling = power_service_magnetometer_enable(true) == ESP_OK;
     if (!page->loaded && page->job == NULL && page->sampling)
     {

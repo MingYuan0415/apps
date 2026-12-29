@@ -5,17 +5,14 @@ set(MT_APP_SOURCES
     src/compass_app.c
     src/compass_app_persistence.c
     src/compass_dial.c
-    src/compass_math.c
-    src/compass_sweep.c
 )
 set(MT_APP_INCLUDE_DIRS src)
 set(MT_APP_PRIVATE_REQUIRES
     app_core
     app_theme
     chore_service
+    compass_service
     esp_timer
-    heap
-    imu_service
     lvgl__lvgl
     nv_storage
     power_service

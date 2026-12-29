@@ -1,6 +1,7 @@
 #include "setup_wifi_adapter.h"
 
 #include <assert.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -92,12 +93,17 @@ static void _reset(void)
     s_subscriber_context = NULL;
 }
 
-static void _emit(const connectivity_manager_status_snapshot_t *status)
+static void _emit_payload(const void *payload, size_t size)
 {
     assert(s_subscriber != NULL);
     s_subscriber(CONNECTIVITY_MANAGER_MSG,
                  CONNECTIVITY_MANAGER_MSG_SUB_TYPE_STATUS_SNAPSHOT,
-                 status, sizeof(*status), s_subscriber_context);
+                 payload, size, s_subscriber_context);
+}
+
+static void _emit(const connectivity_manager_status_snapshot_t *status)
+{
+    _emit_payload(status, sizeof(*status));
 }
 
 static void _open(setup_wifi_adapter_t *adapter, test_observer_t *observer)
@@ -201,6 +207,42 @@ static void _test_external_status_and_late_terminal(void)
     assert(!setup_wifi_adapter_is_open(&adapter));
 }
 
+static void _test_unaligned_valid_payload(void)
+{
+    test_observer_t observer = {0};
+    setup_wifi_adapter_t adapter;
+    _open(&adapter, &observer);
+
+    connectivity_manager_status_snapshot_t status = s_status;
+    status.generation = 2U;
+    status.state = CONNECTIVITY_MANAGER_STATE_IP_READY;
+    status.ipv4_address = 0x0100007FU;
+    memcpy(status.connected_ssid, "Home", sizeof("Home"));
+    _Alignas(connectivity_manager_status_snapshot_t) uint8_t storage[sizeof(status) + 1U];
+    uint8_t *unaligned = storage + 1U;
+    memcpy(unaligned, &status, sizeof(status));
+    _emit_payload(unaligned, sizeof(status));
+    assert(observer.callbacks == 2U);
+    assert(observer.scope == SETUP_WIFI_STATUS_GLOBAL);
+    assert(observer.status.generation == 2U);
+    assert(observer.status.ipv4_address == 0x0100007FU);
+    assert(setup_wifi_adapter_close(&adapter) == ESP_OK);
+}
+
+static void _test_malformed_status_rejected(void)
+{
+    test_observer_t observer = {0};
+    setup_wifi_adapter_t adapter;
+    _open(&adapter, &observer);
+    connectivity_manager_status_snapshot_t malformed = s_status;
+    malformed.generation = 2U;
+    malformed.state = CONNECTIVITY_MANAGER_STATE_IP_READY;
+    memset(malformed.connected_ssid, 'A', sizeof(malformed.connected_ssid));
+    _emit(&malformed);
+    assert(observer.callbacks == 1U);
+    assert(setup_wifi_adapter_close(&adapter) == ESP_OK);
+}
+
 int main(void)
 {
     _reset();
@@ -209,6 +251,10 @@ int main(void)
     _test_old_operation_terminal_is_filtered();
     _reset();
     _test_external_status_and_late_terminal();
+    _reset();
+    _test_unaligned_valid_payload();
+    _reset();
+    _test_malformed_status_rejected();
     puts("setup Wi-Fi adapter tests passed");
     return 0;
 }

@@ -14,7 +14,6 @@ set(MT_APP_PRIVATE_REQUIRES
     lvgl__lvgl
     mt_log
     power_service
-    recorder_service
     sd_storage_service
     time_service
 )
