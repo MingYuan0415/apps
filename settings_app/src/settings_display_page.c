@@ -2,6 +2,7 @@
 #include "mt_log.h"
 
 #include "settings_app_internal.h"
+#include "battery_service.h"
 
 #define SETTINGS_SCREEN_CHIP_COUNT 4U
 #define SETTINGS_STANDBY_CHIP_COUNT 3U
@@ -21,6 +22,7 @@ typedef struct settings_display_state
     app_ui_page_t page;
     lv_obj_t *percent_label;
     lv_obj_t *meter;
+    lv_obj_t *battery_hint_label;
     lv_obj_t *status_label;
     lv_obj_t *screen_value;
     lv_obj_t *standby_value;
@@ -52,11 +54,30 @@ static const char *const k_standby_text[SETTINGS_STANDBY_CHIP_COUNT] =
 
 static void _display_sync_brightness(settings_display_state_t *state)
 {
-    char text[8];
+    char text[128];
     const uint8_t percent = app_manager_screen_brightness_percent(app_manager_screen_get_brightness());
+    const bool saving = battery_service_saving();
+    const bool limited = saving && percent > APP_MANAGER_SAVER_BRIGHTNESS_PERCENT;
     settings_ui_meter_set(state->meter, percent);
-    (void)snprintf(text, sizeof(text), "%u%%", (unsigned)percent);
+    (void)snprintf(text, sizeof(text), "%s%u%%", limited ? "已设 " : "", (unsigned)percent);
     app_ui_label_set_text_if(state->percent_label, text);
+    if (state->battery_hint_label != NULL)
+    {
+        lv_obj_set_hidden(state->battery_hint_label, !saving);
+        if (saving)
+        {
+            const int32_t screen = app_manager_pm_get_timeout_ms();
+            const bool off = screen > APP_MANAGER_SAVER_OFF_MS;
+            const bool standby = screen >= 0 && app_manager_pm_is_standby_supported() &&
+                                 app_manager_pm_get_standby_delay_ms() > APP_MANAGER_SAVER_STANDBY_MS;
+            const char *timers = off && standby ? "\n20 秒后熄屏，熄屏 5 秒后待机" :
+                                 off ? "\n自动熄屏缩短至 20 秒" :
+                                 standby ? "\n熄屏 5 秒后待机" : "";
+            (void)snprintf(text, sizeof(text), "省电中 · %s %u%%%s",
+                           limited ? "当前亮度" : "亮度最高", APP_MANAGER_SAVER_BRIGHTNESS_PERCENT, timers);
+            app_ui_label_set_text_if(state->battery_hint_label, text);
+        }
+    }
 }
 
 static const char *_display_timeout_text(int32_t ms, const int32_t *values,
@@ -254,6 +275,11 @@ static void _display_mount(const app_manager_page_context_t *context)
     app_ui_page_create_task(&state->page, "显示与电源", APP_UI_PAGE_OVERVIEW);
     (void)settings_ui_add_level_entry(state->page.content, APP_MANAGER_LEVEL_BRIGHTNESS,
                                       &state->percent_label, &state->meter);
+    state->battery_hint_label = app_ui_add_body_label(state->page.content, " ");
+    lv_obj_set_style_text_font(state->battery_hint_label, app_ui_font(APP_THEME_FONT_SMALL), 0);
+    lv_obj_set_style_text_align(state->battery_hint_label, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_color(state->battery_hint_label, lv_color_hex(APP_UI_COLOR_MUTED), 0);
+    lv_obj_set_hidden(state->battery_hint_label, true);
     lv_obj_t *group = app_ui_group_create(state->page.content);
     (void)app_ui_group_add_entry(group, "自动熄屏", &state->screen_value, _display_choose, state);
     if (app_manager_pm_is_standby_supported())

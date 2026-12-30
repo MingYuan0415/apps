@@ -123,6 +123,26 @@ static lv_obj_t *_home_optional_entry(lv_obj_t *parent, const char *app_id)
     return box;
 }
 
+static void _home_battery_open(lv_event_t *event)
+{
+    lv_event_stop_bubbling(event);
+    app_ui_request_open_page(APP_MANAGER_ID_SETTINGS, APP_MANAGER_ID_SETTINGS_BATTERY);
+}
+
+static lv_obj_t *_home_battery_container(lv_obj_t *parent)
+{
+    lv_obj_t *power = app_ui_button_row_create(parent, LV_SIZE_CONTENT);
+    lv_obj_set_width(power, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_column(power, 4, 0);
+    lv_obj_set_clickable(power, true);
+    lv_obj_set_gesture_bubble(power, true);
+    lv_obj_set_ext_click_area(power, 10);
+    lv_obj_set_event_bubble(power, false);
+    lv_obj_add_event_cb(power, _home_choose_style, LV_EVENT_LONG_PRESSED, NULL);
+    lv_obj_add_event_cb(power, _home_battery_open, LV_EVENT_SHORT_CLICKED, NULL);
+    return power;
+}
+
 static void _home_status(home_face_t *face, lv_obj_t *root)
 {
     lv_obj_t *row = app_ui_button_row_create(root, APP_UI_CHIP_HEIGHT);
@@ -135,9 +155,7 @@ static void _home_status(home_face_t *face, lv_obj_t *root)
     lv_obj_set_flex_flow(date, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(date, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     face->date = _home_label(date, "", APP_THEME_FONT_BODY, HOME_COLOR_INK);
-    lv_obj_t *power = app_ui_button_row_create(row, LV_SIZE_CONTENT);
-    lv_obj_set_width(power, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_column(power, 4, 0);
+    lv_obj_t *power = _home_battery_container(row);
     face->battery = _home_label(power, "--", APP_THEME_FONT_SMALL, HOME_COLOR_SOFT);
     face->charge = app_ui_image(power, 0, LV_SYMBOL_CHARGE, 28);
 }
@@ -366,6 +384,7 @@ static void _home_scene(home_face_t *face, home_style_t style)
         face->readouts = overlay;
         lv_obj_remove_style_all(overlay);
         app_ui_make_passive(overlay, false);
+        lv_obj_set_gesture_bubble(overlay, true);
         lv_obj_set_size(overlay, LV_PCT(100), LV_PCT(100));
         face->time = _home_label(overlay, "--:--", APP_THEME_FONT_TITLE, 0xFFF7DF);
         lv_obj_align(face->time, LV_ALIGN_TOP_LEFT, 22, 16);
@@ -373,6 +392,7 @@ static void _home_scene(home_face_t *face, home_style_t style)
 
     lv_obj_t *row = app_ui_button_row_create(overlay, LV_SIZE_CONTENT);
     lv_obj_set_width(row, LV_SIZE_CONTENT);
+    lv_obj_set_gesture_bubble(row, true);
     lv_obj_set_style_pad_column(row, 6, 0);
     face->date = _home_label(tank ? row : overlay, "", tank ? APP_THEME_FONT_SMALL :
                              APP_THEME_FONT_BODY, ink);
@@ -385,8 +405,9 @@ static void _home_scene(home_face_t *face, home_style_t style)
         lv_obj_align(face->date, LV_ALIGN_TOP_LEFT, 25, 94);
         lv_obj_align(row, LV_ALIGN_TOP_RIGHT, -22, 27);
     }
-    face->battery = _home_label(row, "--", APP_THEME_FONT_SMALL, ink);
-    face->charge = app_ui_image(row, 0, LV_SYMBOL_CHARGE, 28);
+    lv_obj_t *power = _home_battery_container(row);
+    face->battery = _home_label(power, "--", APP_THEME_FONT_SMALL, ink);
+    face->charge = app_ui_image(power, 0, LV_SYMBOL_CHARGE, 28);
     app_ui_icon_set_color(face->charge, ink);
     face->quality = _home_label(overlay, "", APP_THEME_FONT_SMALL, 0xFFDF8B);
     lv_obj_align(face->quality, tank ? LV_ALIGN_TOP_MID : LV_ALIGN_TOP_RIGHT,

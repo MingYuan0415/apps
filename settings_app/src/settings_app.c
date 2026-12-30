@@ -2,6 +2,7 @@
 #include "mt_log.h"
 
 #include "settings_app_internal.h"
+#include "battery_service.h"
 #include "app_wifi_credentials.h"
 #include "app_wifi_settle.h"
 #include "audio_service.h"
@@ -62,7 +63,7 @@ typedef struct settings_root_state
     lv_obj_t *sound;
     lv_obj_t *wifi;
     lv_obj_t *bluetooth;
-    lv_obj_t *device;
+    lv_obj_t *battery;
     lv_timer_t *refresh_timer;
 } settings_root_state_t;
 
@@ -211,16 +212,22 @@ static void _settings_root_render(settings_root_state_t *state)
     _settings_root_status(state->bluetooth, bt, bt_status);
 
     power_service_snapshot_t power;
-    if (power_service_get_snapshot(&power) == ESP_OK && power.valid &&
-            power.info.battery_percent >= 0)
+    if (power_service_get_snapshot(&power) != ESP_OK || !power.valid)
     {
-        (void)snprintf(text, sizeof(text), "%s %d%%", power.info.is_charging ? "充电" : "电量",
-                       (int)power.info.battery_percent);
-        app_ui_label_set_text_if(state->device, text);
+        _settings_root_status(state->battery, "--", APP_UI_STATUS_NEUTRAL);
+    }
+    else if (power.info.battery_percent < 0)
+    {
+        _settings_root_status(state->battery, "未检测到", APP_UI_STATUS_NEUTRAL);
     }
     else
     {
-        app_ui_label_set_text_if(state->device, "电量未知");
+        const bool saving = battery_service_saving();
+        const char *prefix = power.info.is_charging ? "充电 " : saving ? "省电 " : "";
+        (void)snprintf(text, sizeof(text), "%s%d%%", prefix, power.info.battery_percent);
+        _settings_root_status(state->battery, text, power.info.is_charging ? APP_UI_STATUS_SUCCESS :
+                              power.info.battery_percent <= 20 ? APP_UI_STATUS_WARNING :
+                              saving ? APP_UI_STATUS_ACCENT : APP_UI_STATUS_NEUTRAL);
     }
 }
 
@@ -239,6 +246,8 @@ static void _settings_root_mount(const app_manager_page_context_t *context)
     lv_obj_t *controls = app_ui_group_create(root);
     state->display = settings_ui_add_link(controls, APP_IMAGE_UI_BRIGHTNESS, LV_SYMBOL_EYE_OPEN,
                                           "显示与电源", SETTINGS_PAGE_DISPLAY);
+    state->battery = settings_ui_add_link(controls, 0, LV_SYMBOL_BATTERY_FULL,
+                                          "电池", SETTINGS_PAGE_BATTERY);
     const bool haptics = app_manager_haptics_get(NULL, NULL) == ESP_OK;
     state->sound = settings_ui_add_link(controls, APP_IMAGE_UI_VOLUME, LV_SYMBOL_VOLUME_MAX,
                                         haptics ? "声音与触感" : "声音", SETTINGS_PAGE_SOUND);
@@ -256,8 +265,8 @@ static void _settings_root_mount(const app_manager_page_context_t *context)
     }
 
     lv_obj_t *device = app_ui_group_create(root);
-    state->device = settings_ui_add_link(device, APP_IMAGE_UI_POWER, LV_SYMBOL_POWER,
-                                         "设备状态", SETTINGS_PAGE_DEVICE);
+    (void)settings_ui_add_link(device, APP_IMAGE_UI_POWER, LV_SYMBOL_POWER,
+                               "设备状态", SETTINGS_PAGE_DEVICE);
     (void)settings_ui_add_link(device, APP_IMAGE_UI_MORE, LV_SYMBOL_SETTINGS,
                                "关于与维护", SETTINGS_PAGE_ABOUT);
     state->refresh_timer = app_ui_timer_create_passive(_settings_root_timer, 1000U, state);
@@ -550,6 +559,22 @@ static const app_manager_page_route_t s_settings_routes[] =
         .page_id = SETTINGS_PAGE_BLUETOOTH,
         .definition = &settings_bluetooth_page_definition,
         .user_data = NULL,
+    },
+    {
+        .page_id = SETTINGS_PAGE_BATTERY,
+        .definition = &settings_battery_page_definition,
+    },
+    {
+        .page_id = SETTINGS_PAGE_BATTERY_USAGE,
+        .definition = &settings_battery_usage_definition,
+    },
+    {
+        .page_id = SETTINGS_PAGE_BATTERY_DATA,
+        .definition = &settings_battery_data_definition,
+    },
+    {
+        .page_id = SETTINGS_PAGE_BATTERY_OPTIONS,
+        .definition = &settings_battery_options_definition,
     },
     {
         .page_id = SETTINGS_PAGE_DEVICE,

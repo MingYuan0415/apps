@@ -73,7 +73,8 @@ products. The `DCIM` and recording layouts are the same on both.
   bound textarea and content callbacks before deleting the keyboard host.
 - `home_app/` starts on “像素鱼缸” on first use and after a factory reset.
   Long press anywhere on a face, including the dial or a weather button, to open
-  “主页风格”. Drag the cards horizontally, and they snap to the closest face on
+  “主页风格”. A short tap on the battery opens “电池” in Settings. Drag the
+  cards horizontally, and they snap to the closest face on
   release. Tap a side preview to center it. Tap the centered preview or “使用”
   to apply. Going back cancels the preview.
   The face and wallpaper filename survive restarts in `home_style`, independently
@@ -275,15 +276,23 @@ products. The `DCIM` and recording layouts are the same on both.
   state, and standby wake and failure counts. The LED test appears only
   on V1.0. The `HIDDEN` flag keeps it out
   of the normal app catalog.
-- `settings_app/`: the single-screen hub opens “显示与电源” and “声音” from
-  brightness and volume readouts. Mosaico uses “声音与触感” for the same
-  `sound` route. Its vibration switch retains the selected “轻”, “中” or “强”
-  intensity while disabled. “显示与电源” provides “抬腕亮屏” and “翻转熄屏”.
-  “设备状态” shows cell voltage, signed current and power magnitude.
-  Gold and blue meters on the respective
-  settings pages show the current levels. Four links show Wi-Fi, Bluetooth, “按键设置”
-  and “设备状态” with battery status. The footer opens “关于与维护” and, when
-  installed, “连接向导”. “按键设置” opens a two-page flow: choose “主页键” or
+- `settings_app/` groups “显示与电源”, “电池”, “声音” and “按键设置”, followed
+  by “Wi-Fi”, “蓝牙”, optional “连接向导”, then “设备状态” and “关于与维护”.
+  Mosaico uses “声音与触感” for the same `sound` route. Its vibration switch
+  retains the selected “轻”, “中” or “强” intensity while disabled.
+  “显示与电源” provides “抬腕亮屏” and “翻转熄屏”. Gold and blue meters show
+  brightness and volume on the respective pages.
+  The “电池” row shows the battery level with charging or saver status.
+  Both this row and the battery card in “设备状态” open the battery overview.
+  “电池用量” shows a 24-hour trend and seven days of screen and foreground
+  app time. Tap a daily bar for details. “电池详情” shows Mosaico cell voltage,
+  signed current and power magnitude, or PMU readings on supported boards.
+  With the unmatched factory gauge profile, capacity, cycle count, health
+  and time estimates are unavailable. “省电与提醒” offers automatic saving
+  at 10%, 15%, 20% or 30% (default 20%). Low-battery alerts at 20% and 5%
+  and foreground time tracking start enabled. Full-charge alerts start
+  disabled. Disabling tracking or clearing history requires confirmation.
+  “按键设置” opens a two-page flow. Choose “主页键” or
   “电源键”, then bind its “单击”, “双击” and “长按” rows from a picker of
   “无操作”, “系统主页”, “返回上一级”, “控制中心”, “最近任务”, “开关屏幕”,
   “亮度 ±”, “音量 ±”, “切换静音” and “电源菜单”; unsupported audio actions are disabled and
@@ -658,7 +667,7 @@ Declare `PRIV_REQUIRES apps` in the firmware entry component so that the
 built-in app archive participates in the final link. The project must also
 provide `app_core`, `app_theme`, `event_bus`, `chore_service`,
 `connectivity_manager`, `device_link_service`, `factory_reset_service`,
-`time_service`, `timer_service`, `power_service`, `imu_service`,
+`time_service`, `timer_service`, `power_service`, `battery_service`, `imu_service`,
 `audio_service`, `sd_storage_service`, `recorder_service`, `weather_service`,
 `music_service`, `photo_service`, `camera_service`, `compass_service`,
 `onboarding_service`, `nv_storage`, `freertos`, `heap`, `fatfs`,

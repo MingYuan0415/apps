@@ -21,6 +21,10 @@
 #define SETTINGS_PAGE_DISPLAY       APP_MANAGER_ID_SETTINGS_DISPLAY
 #define SETTINGS_PAGE_WIFI          APP_MANAGER_ID_SETTINGS_WIFI
 #define SETTINGS_PAGE_BLUETOOTH     APP_MANAGER_ID_SETTINGS_BLUETOOTH
+#define SETTINGS_PAGE_BATTERY       APP_MANAGER_ID_SETTINGS_BATTERY
+#define SETTINGS_PAGE_BATTERY_USAGE "battery-usage"
+#define SETTINGS_PAGE_BATTERY_DATA  "battery-data"
+#define SETTINGS_PAGE_BATTERY_OPTIONS "battery-options"
 #define SETTINGS_PAGE_DEVICE        "device"
 #define SETTINGS_PAGE_ABOUT         "about"
 #define SETTINGS_PAGE_FACTORY_RESET "factory-reset"
@@ -34,6 +38,10 @@ extern const app_manager_page_definition_t settings_root_page_definition;
 extern const app_manager_page_definition_t settings_display_page_definition;
 extern const app_manager_page_definition_t settings_bluetooth_page_definition;
 extern const app_manager_page_definition_t settings_device_page_definition;
+extern const app_manager_page_definition_t settings_battery_page_definition;
+extern const app_manager_page_definition_t settings_battery_usage_definition;
+extern const app_manager_page_definition_t settings_battery_data_definition;
+extern const app_manager_page_definition_t settings_battery_options_definition;
 extern const app_manager_page_definition_t settings_about_page_definition;
 extern const app_manager_page_definition_t settings_time_page_definition;
 extern const app_manager_page_definition_t settings_storage_page_definition;

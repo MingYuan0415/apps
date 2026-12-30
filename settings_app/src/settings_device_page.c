@@ -2,6 +2,7 @@
 #include "mt_log.h"
 
 #include "settings_app_internal.h"
+#include "app_manager_ids.h"
 #include "file_service.h"
 #include "network_service.h"
 
@@ -10,10 +11,6 @@ typedef struct settings_device_state
     app_ui_page_t page;
     lv_obj_t *battery_value;
     lv_obj_t *battery_meter;
-    lv_obj_t *cell;
-    lv_obj_t *voltage;
-    lv_obj_t *current;
-    lv_obj_t *power;
     lv_obj_t *source_value;
     lv_obj_t *internet_value;
     lv_obj_t *time_value;
@@ -39,30 +36,21 @@ static void _device_refresh(settings_device_state_t *state)
         settings_ui_meter_set(state->battery_meter,
                               power.info.battery_percent);
         const char *supply = power.info.is_charging ? "充电中" :
-                             power.info.is_vbus_connected ? "USB 供电" :
-                             power.info.is_discharging ? "电池供电" : "未充电";
+                             power.info.is_discharging ? "电池供电" :
+                             power.info.battery_full ? "已充满" :
+                             power.info.is_vbus_connected ? "外部供电" : "空闲";
         app_ui_set_status_text(state->source_value, supply, APP_UI_STATUS_NEUTRAL);
     }
     else
     {
-        app_ui_set_status_text(state->battery_value, "未知",
-                               APP_UI_STATUS_WARNING);
+        const bool absent = valid && power.info.battery_percent == -1;
+        app_ui_set_status_text(state->battery_value,
+                               absent ? "未检测到" : "--",
+                               absent ? APP_UI_STATUS_NEUTRAL : APP_UI_STATUS_WARNING);
         settings_ui_meter_set(state->battery_meter, 0);
-        app_ui_set_status_text(state->source_value, "未知",
-                               APP_UI_STATUS_WARNING);
-    }
-    const bool measured = valid && power.info.battery_current_valid;
-    lv_obj_set_hidden(state->cell, !measured);
-    if (measured)
-    {
-        char value[24];
-        snprintf(value, sizeof(value), "%u mV", (unsigned)power.info.battery_voltage_mv);
-        app_ui_label_set_text_if(state->voltage, value);
-        const int ma = power.info.battery_current_ma;
-        snprintf(value, sizeof(value), "%s%d mA", ma > 0 ? "+" : "", ma);
-        app_ui_label_set_text_if(state->current, value);
-        snprintf(value, sizeof(value), "%u mW", (unsigned)power.battery_power_mw);
-        app_ui_label_set_text_if(state->power, value);
+        app_ui_set_status_text(state->source_value,
+                               absent && power.info.is_vbus_connected ? "外部供电" : "--",
+                               APP_UI_STATUS_NEUTRAL);
     }
     const network_status_t network = network_service_get_status();
     const char *source = network.route == NETWORK_ROUTE_WIFI ? "Wi-Fi" :
@@ -115,22 +103,25 @@ static void _device_mount(const app_manager_page_context_t *context)
     lv_obj_set_style_pad_bottom(state->page.content, APP_UI_GAP, 0);
 
     lv_obj_t *battery_box = settings_ui_add_readout(state->page.content,
-        "电量",
+        "电池详情",
         &state->battery_value);
     lv_obj_set_style_text_font(state->battery_value, app_ui_font(APP_THEME_FONT_BIGL), 0);
     state->battery_meter = settings_ui_add_meter(battery_box,
         APP_UI_COLOR_RAIN);
+    lv_obj_set_clickable(battery_box, true);
+    app_ui_click_only(battery_box);
+    lv_obj_add_event_cb(battery_box, settings_ui_open_page_event,
+                        LV_EVENT_CLICKED, (void *)APP_MANAGER_ID_SETTINGS_BATTERY);
+    lv_obj_t *chevron = app_ui_image(battery_box, APP_IMAGE_UI_CHEVRON_RIGHT, LV_SYMBOL_RIGHT, 20);
+    lv_obj_set_ignore_layout(chevron, true);
+    app_ui_icon_set_color(chevron, APP_UI_COLOR_FAINT);
+    lv_obj_align(chevron, LV_ALIGN_TOP_RIGHT, 0, 0);
 
     lv_obj_t *status_group = app_ui_group_create(state->page.content);
     (void)app_ui_group_add_value(status_group, "供电来源", "读取中",
                                  &state->source_value);
     (void)app_ui_group_add_value(status_group, "联网方式", "读取中",
                                  &state->internet_value);
-
-    state->cell = app_ui_group_create(state->page.content);
-    (void)app_ui_group_add_value(state->cell, "电芯电压", "--", &state->voltage);
-    (void)app_ui_group_add_value(state->cell, "电芯电流", "--", &state->current);
-    (void)app_ui_group_add_value(state->cell, "电芯功率", "--", &state->power);
 
     lv_obj_t *link_group = app_ui_group_create(state->page.content);
     state->time_value = settings_ui_add_link(link_group, APP_IMAGE_UI_CLOCK, LV_SYMBOL_LOOP,

@@ -8,6 +8,11 @@ set(MT_APP_SOURCES
     src/settings_wifi_page.c
     src/settings_bluetooth_page.c
     src/settings_device_page.c
+    src/settings_battery_page.c
+    src/settings_battery_data.c
+    src/settings_battery_chart.c
+    src/settings_battery_usage.c
+    src/settings_battery_options.c
     src/settings_factory_reset_page.c
     src/settings_storage_page.c
     src/settings_sound_page.c
@@ -29,6 +34,7 @@ set(MT_APP_PRIVATE_REQUIRES
     lvgl__lvgl
     mt_log
     power_service
+    battery_service
     sd_storage_service
     time_service
     network_service
