@@ -51,7 +51,7 @@ static void _battery_update_readout(battery_page_t *state)
         snprintf(level, sizeof(level), "%d%%", percent);
         (void)power_service_get_gauge(&gauge);
         const unsigned minutes = power_service_estimate_minutes(&sample, &gauge);
-        if (gauge.default_profile)
+        if (gauge.profile_mismatch)
         {
             snprintf(status, sizeof(status), "%s · 电量仅供参考", _battery_supply(&sample.info));
         }

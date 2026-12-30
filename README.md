@@ -287,8 +287,10 @@ products. The `DCIM` and recording layouts are the same on both.
   “电池用量” shows a 24-hour trend and seven days of screen and foreground
   app time. Tap a daily bar for details. “电池详情” shows Mosaico cell voltage,
   signed current and power magnitude, or PMU readings on supported boards.
-  With the unmatched factory gauge profile, capacity, cycle count, health
-  and time estimates are unavailable. “省电与提醒” offers automatic saving
+  Mosaico shows the gauge's 65 mAh design capacity separately from the
+  learned full capacity. If the design capacity is missing or differs,
+  “未匹配” appears and capacity, cycle count, health and time estimates
+  are unavailable. “省电与提醒” offers automatic saving
   at 10%, 15%, 20% or 30% (default 20%). Low-battery alerts at 20% and 5%
   and foreground time tracking start enabled. Full-charge alerts start
   disabled. Disabling tracking or clearing history requires confirmation.

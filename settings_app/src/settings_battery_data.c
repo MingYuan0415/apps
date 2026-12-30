@@ -73,7 +73,7 @@ static void _battery_data_gauge(settings_battery_data_state_t *state,
     _battery_data_int(state->remaining_value, v[POWER_GAUGE_REMAINING_MAH],
                       remaining && (!full || v[POWER_GAUGE_REMAINING_MAH] <= v[POWER_GAUGE_FULL_MAH]), " mAh");
     _battery_data_int(state->full_value, v[POWER_GAUGE_FULL_MAH], full, " mAh");
-    if (gauge->default_profile)
+    if (gauge->profile_mismatch)
     {
         app_ui_label_set_text_if(state->design_value, "未匹配");
     }
@@ -129,7 +129,7 @@ static void _battery_data_refresh(settings_battery_data_state_t *state)
     if (!cell)
     {
         gauge.valid_mask = 0;
-        gauge.default_profile = false;
+        gauge.profile_mismatch = false;
     }
     _battery_data_gauge(state, &gauge);
     const char *status = !cell ? (valid ? "未检测到" : "读取失败") :
@@ -167,8 +167,8 @@ static void _battery_data_refresh(settings_battery_data_state_t *state)
     {
         lv_obj_set_hidden(state->vbus_row, true);
     }
-    const char *note = gauge.default_profile ?
-                       "电量计使用默认参数，电量仅供参考。\n容量、健康度、循环和续航暂不可用。" :
+    const char *note = gauge.profile_mismatch ?
+                       "电量计参数未匹配，电量仅供参考。\n容量、健康度、循环和续航暂不可用。" :
                        gauge.supported ? "容量与健康度由电量计估算。\n设计容量取自芯片配置。" :
                        pmu ? "温度为电源管理芯片内部读数。" : "";
     app_ui_label_set_text_if(state->note, note);
