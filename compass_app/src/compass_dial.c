@@ -116,7 +116,7 @@ void compass_dial_create(compass_dial_t *dial, lv_obj_t *screen, lv_event_cb_t a
     *dial = (compass_dial_t)
     {
         .degrees = 360U,
-        .faces = -2
+        .progress_degrees = -2
     };
     lv_obj_t *root = app_ui_root_create(screen, COMPASS_BASE);
     dial->root = root;
@@ -202,10 +202,10 @@ void compass_dial_bearing(compass_dial_t *dial, unsigned degrees, unsigned field
 }
 
 void compass_dial_prompt(compass_dial_t *dial, const char *headline, const char *detail,
-                         const char *primary, const char *action, int faces)
+                         const char *primary, const char *action, int progress_degrees)
 {
     /* Passive polling must not keep invalidating a stationary dial. */
-    if (!dial->live && dial->faces == faces &&
+    if (!dial->live && dial->progress_degrees == progress_degrees &&
             strcmp(lv_label_get_text(dial->headline), headline) == 0 &&
             strcmp(lv_label_get_text(dial->detail), detail) == 0 &&
             strcmp(lv_label_get_text(dial->action_label), action ? action : "") == 0 &&
@@ -213,7 +213,7 @@ void compass_dial_prompt(compass_dial_t *dial, const char *headline, const char 
     {
         return;
     }
-    dial->faces = faces;
+    dial->progress_degrees = progress_degrees;
     if (dial->live)
     {
         dial->live = false;
@@ -224,10 +224,10 @@ void compass_dial_prompt(compass_dial_t *dial, const char *headline, const char 
     }
     lv_obj_set_hidden(dial->action, action == NULL);
     lv_obj_set_hidden(dial->primary, primary == NULL);
-    lv_obj_set_hidden(dial->progress, faces < 0);
-    if (faces >= 0)
+    lv_obj_set_hidden(dial->progress, progress_degrees < 0);
+    if (progress_degrees >= 0)
     {
-        lv_arc_set_angles(dial->progress, 0, faces * 60);
+        lv_arc_set_angles(dial->progress, 0, progress_degrees);
     }
     app_ui_label_set_text_if(dial->action_label, action ? action : "");
     app_ui_label_set_text_if(dial->primary_label, primary ? primary : "");
@@ -236,9 +236,9 @@ void compass_dial_prompt(compass_dial_t *dial, const char *headline, const char 
     lv_obj_align(dial->headline, LV_ALIGN_CENTER, 0, primary ? -68 : -24);
     lv_obj_align(dial->detail, LV_ALIGN_CENTER, 0, primary ? -16 : 26);
     const char *footer = "远离磁铁和金属物体";
-    if (faces >= 0)
+    if (progress_degrees >= 0)
     {
-        footer = faces == 6 ? "换个方向，缓慢转动设备" : "慢慢翻转，让六个面依次朝上";
+        footer = "保持姿势，绕竖直轴慢转";
     }
     app_ui_label_set_text_if(dial->footer, footer);
 }

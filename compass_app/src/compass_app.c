@@ -1,3 +1,6 @@
+#define DBG_TAG "compass_app"
+#include "mt_log.h"
+
 #include "compass_app_persistence.h"
 #include "compass_dial.h"
 #include "compass_service.h"
@@ -18,6 +21,7 @@
 #define COMPASS_SWEEP_MS 60000U
 #define COMPASS_STARTUP_US 700000LL
 #define COMPASS_SLOW_HINT_US 800000LL
+#define COMPASS_OVERFLOW_HINT_US 400000LL
 
 typedef enum
 {
@@ -47,6 +51,7 @@ typedef struct compass_page
     compass_profile_t pending;
     compass_sweep_t *sweep;
     compass_notice_t notice;
+    const char *timeout_reason;
     compass_reader_t reader;
     int64_t started_us;
     int64_t deadline_us;
@@ -114,6 +119,11 @@ static void _compass_collect(compass_page_t *page)
     }
     if (job->result == ESP_OK)
     {
+        if (job->save)
+        {
+            LOG_I("calibration saved mag1=%.2f mag2=%.2f", job->profile.sensor[0].strength_ut,
+                  job->profile.sensor[1].strength_ut);
+        }
         page->profile = job->profile;
         page->loaded = true;
         page->reader = (compass_reader_t)
@@ -143,35 +153,114 @@ static void _compass_end_sweep(compass_page_t *page)
     }
 }
 
+static const char *_compass_issue(const compass_progress_t *progress)
+{
+    const compass_fit_status_t a = progress->sensor[0].status;
+    const compass_fit_status_t b = progress->sensor[1].status;
+    if (a == COMPASS_FIT_COLLECTING || b == COMPASS_FIT_COLLECTING)
+    {
+        return NULL;
+    }
+    if (a == COMPASS_FIT_OK && b == COMPASS_FIT_OK)
+    {
+        return progress->pairs < COMPASS_MIN_PAIRS ? "同步样本不足" : "两组读数不一致";
+    }
+    if (progress->failures)
+    {
+        return a == COMPASS_FIT_OK ? "磁力计 2 异常" : "磁力计 1 异常";
+    }
+    if (a == COMPASS_FIT_FIELD || b == COMPASS_FIT_FIELD)
+    {
+        return "磁场不稳定";
+    }
+    if (a == COMPASS_FIT_GEOMETRY || b == COMPASS_FIT_GEOMETRY)
+    {
+        return "转动范围不足";
+    }
+    return "方向不明确";
+}
+
+static void _compass_report(const compass_page_t *page)
+{
+    const compass_progress_t *progress = compass_sweep_progress(page->sweep);
+    static const char *const names[] = {"collecting", "missing", "geometry", "field", "orientation", "ok"};
+    for (unsigned i = 0; i < 2; ++i)
+    {
+        const compass_fit_t *fit = &progress->sensor[i];
+        const unsigned *n = fit->per_face;
+        LOG_I("mag%u %s n=%u xyz=%u/%u %u/%u %u/%u radius_sd=%.2f rot=%u vertical_sd=%.2f",
+              i + 1, names[fit->status], fit->samples, n[0], n[1], n[2], n[3], n[4], n[5],
+              fit->radius_sd_ut, fit->orientation, fit->vertical_sd_ut);
+        (void)n;
+    }
+    (void)names;
+    LOG_I("faces=%02x pairs=%u rms=%.2f failures=%u overflow_samples=%u",
+          compass_sweep_faces(page->sweep), progress->pairs, progress->pair_rms_ut,
+          progress->failures, (unsigned)page->reader.overflow_samples);
+}
+
 static void _compass_guidance(compass_page_t *page)
 {
     static const char *const instructions[] =
     {
-        "屏幕朝上", "右侧朝上", "背面朝上", "左侧朝上", "顶部朝上", "底部朝上"
+        "屏幕朝上放平", "右边朝上", "顶边朝上", "左边朝上", "底边朝上", "屏幕朝下放平"
     };
-    static const unsigned order[] = {4U, 0U, 5U, 1U, 2U, 3U};
+    static const unsigned order[] = {4U, 0U, 2U, 1U, 3U, 5U};
+    const compass_progress_t *progress = compass_sweep_progress(page->sweep);
     const unsigned faces = compass_sweep_faces(page->sweep);
-    unsigned count = 0;
-    const char *next = NULL;
-    for (unsigned i = 0; i < 6U; ++i)
+    const bool fast = page->reader.last_fast_us &&
+                      esp_timer_get_time() - page->reader.last_fast_us < COMPASS_SLOW_HINT_US;
+    const bool overflow = page->reader.overflow_since_us &&
+                          page->reader.sampled_at_us - page->reader.overflow_since_us >= COMPASS_OVERFLOW_HINT_US;
+    const char *issue = _compass_issue(progress);
+    if (issue)
     {
-        if (faces & (1U << order[i]))
-        {
-            ++count;
-        }
-        else if (next == NULL)
+        const char *action = progress->failures ? "缓慢翻转复核" : "换个方向翻转";
+        compass_dial_prompt(&page->dial, fast ? "请放慢动作" : action, issue, NULL, "取消", -1);
+        return;
+    }
+
+    /* Finish one full set first. A missing face on an overloaded sensor
+     * must not hold the instructions on that face for the entire sweep. */
+    const compass_fit_t *fit = &progress->sensor[0];
+    const compass_fit_t *peer = &progress->sensor[1];
+    if (fit->status != COMPASS_FIT_COLLECTING ||
+            (peer->status == COMPASS_FIT_COLLECTING && peer->samples > fit->samples))
+    {
+        fit = peer;
+    }
+    const unsigned target = COMPASS_MIN_SAMPLES / COMPASS_FACE_COUNT;
+    const char *next = NULL;
+    unsigned collected = 0;
+    for (unsigned i = 0; i < COMPASS_FACE_COUNT; ++i)
+    {
+        const unsigned k = order[i];
+        const unsigned n = (faces & (1U << k)) ? fit->per_face[k] : 0U;
+        collected += n < target ? n : target;
+        if (!next && (n == 0U || (fit->samples < COMPASS_MIN_SAMPLES && n < target)))
         {
             next = instructions[i];
         }
     }
-    char text[24];
-    (void)snprintf(text, sizeof(text), "已采集 %u / 6", count);
-    if (page->reader.last_fast_us && esp_timer_get_time() - page->reader.last_fast_us < COMPASS_SLOW_HINT_US)
+    char text[40];
+    if (page->reader.fallback_deadline_us)
     {
-        next = "请放慢动作";
+        (void)snprintf(text, sizeof(text), "补采磁力计 %u", fit == &progress->sensor[0] ? 1U : 2U);
     }
-    compass_dial_prompt(&page->dial, next ? next : "继续转动", text,
-                        NULL, "取消", (int)count);
+    else if (overflow)
+    {
+        (void)snprintf(text, sizeof(text), "磁场超出量程");
+    }
+    else if (fit->samples < COMPASS_MIN_SAMPLES)
+    {
+        (void)snprintf(text, sizeof(text), "有效样本 %u / %u", fit->samples, COMPASS_MIN_SAMPLES);
+    }
+    else
+    {
+        (void)snprintf(text, sizeof(text), "请补采这个面");
+    }
+    compass_dial_prompt(&page->dial, fast ? "请放慢动作" : next, text,
+                        NULL, "取消", (int)(collected * 360U / COMPASS_MIN_SAMPLES));
 }
 
 static void _compass_present(compass_page_t *page)
@@ -210,13 +299,33 @@ static void _compass_present(compass_page_t *page)
     }
 }
 
+static void _compass_save(compass_page_t *page)
+{
+    _compass_report(page);
+    _compass_end_sweep(page);
+    _compass_submit(page, true);
+}
+
 static void _compass_render(compass_page_t *page)
 {
     _compass_collect(page);
     if (page->sweep && esp_timer_get_time() >= page->deadline_us)
     {
-        _compass_end_sweep(page);
-        page->notice = COMPASS_NOTICE_TIMEOUT;
+        if (compass_sweep_fallback(page->sweep, &page->pending))
+        {
+            _compass_save(page);
+        }
+        else
+        {
+            _compass_report(page);
+            page->timeout_reason = _compass_issue(compass_sweep_progress(page->sweep));
+            if (!page->timeout_reason && !(compass_sweep_faces(page->sweep) & (1U << 5)))
+            {
+                page->timeout_reason = "还需屏幕朝下放平";
+            }
+            _compass_end_sweep(page);
+            page->notice = COMPASS_NOTICE_TIMEOUT;
+        }
     }
     compass_dial_t *dial = &page->dial;
     if (page->job)
@@ -237,15 +346,21 @@ static void _compass_render(compass_page_t *page)
         compass_dial_prompt(dial, "内存不足", "请稍后再试", "重新校准", "取消", -1);
         return;
     case COMPASS_NOTICE_TIMEOUT:
-        compass_dial_prompt(dial, "校准未完成", "换个位置再试", "重新校准", "取消", -1);
+        compass_dial_prompt(dial, "校准未完成", page->timeout_reason ? page->timeout_reason : "有效样本不足",
+                            "重新校准", "取消", -1);
         return;
     case COMPASS_NOTICE_NONE:
         break;
     }
     const char *cancel = page->sweep ? "取消" : NULL;
+    const unsigned faces = page->sweep ? compass_sweep_faces(page->sweep) : 0;
     const compass_reading_status_t status = page->sampling ?
                                             compass_service_poll(&page->reader, &page->profile, page->sweep, &page->pending) :
                                             COMPASS_READING_UNAVAILABLE;
+    if (page->sweep && faces != compass_sweep_faces(page->sweep))
+    {
+        LOG_I("faces=%02x overflow_mask=%u", compass_sweep_faces(page->sweep), page->reader.overflow_mask);
+    }
     switch (status)
     {
     case COMPASS_READING_READY:
@@ -271,8 +386,7 @@ static void _compass_render(compass_page_t *page)
         _compass_guidance(page);
         break;
     case COMPASS_READING_CALIBRATED:
-        _compass_end_sweep(page);
-        _compass_submit(page, true);
+        _compass_save(page);
         compass_dial_prompt(dial, "正在保存", "请稍候", NULL, NULL, -1);
         break;
     }

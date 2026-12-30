@@ -180,7 +180,13 @@ products. The `DCIM` and recording layouts are the same on both.
 - `compass_app/` is available on Mosaico only. It shows the clockwise bearing
   from magnetic north to the screen's top edge, tilt compensated with IMU
   acceleration and per-sensor corrections for the two magnetometers. First-use
-  calibration covers all six faces. The app requests magnetometer sampling
+  calibration covers the screen facing up and down while level, plus each
+  of the four edges facing up with the screen vertical. Turn slowly about
+  the vertical axis in each pose. The counter shows retained samples and
+  the arc shows coverage across faces. The app keeps the requested pose
+  visible during overload and identifies the sensor needing more samples.
+  A failed fit displays the reason. The dial shows “单传感器” whenever only one
+  magnetometer contributes to the current bearing. The app requests magnetometer sampling
   from `power_service` only while resumed. It displays the bearing and
   calibration progress from `compass_service` and hides the bearing when
   readings are invalid or disturbed.

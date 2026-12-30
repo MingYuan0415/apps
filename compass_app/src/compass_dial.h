@@ -28,7 +28,7 @@ typedef struct compass_dial
     lv_obj_t *footer;
     unsigned degrees;
     unsigned field;
-    int faces;
+    int progress_degrees;
     bool live;
     bool single;
 } compass_dial_t;
@@ -59,10 +59,10 @@ void compass_dial_bearing(compass_dial_t *dial, unsigned degrees, unsigned field
  * @param detail Instruction below the caption.
  * @param primary Center button caption or NULL.
  * @param action Header button caption or NULL.
- * @param faces Visited faces from 0 through 6, or -1 outside a sweep.
+ * @param progress_degrees Collection arc from 0 through 360 degrees, or -1 outside a sweep.
  */
 void compass_dial_prompt(compass_dial_t *dial, const char *headline, const char *detail,
-                         const char *primary, const char *action, int faces);
+                         const char *primary, const char *action, int progress_degrees);
 
 #ifdef __cplusplus
 }
