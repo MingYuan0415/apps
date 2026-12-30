@@ -24,10 +24,13 @@
 #define LEVEL_BALANCED 0x98FFDF
 #define LEVEL_MAX_DEGREES 15.0F
 #define LEVEL_LEVEL_DEGREES 1.5F
+#define LEVEL_REFRESH_MS 16U
+#define LEVEL_READOUT_MS 50U
 
 static const level_math_config_t s_level_math_config =
 {
-    .filter_alpha = 0.2F,
+    /* Preserve the smoothing time of 0.2 per 50 ms at the faster cadence. */
+    .filter_alpha = 0.069F,
     .max_degrees = LEVEL_MAX_DEGREES,
     .level_degrees = LEVEL_LEVEL_DEGREES,
     .board_size = LEVEL_BOARD_SIZE,
@@ -44,6 +47,7 @@ typedef struct level_page_state
     lv_obj_t *bubble;
     lv_obj_t *target;
     lv_timer_t *refresh_timer;
+    uint32_t last_readout_ms;
     int32_t last_bubble_x;
     int32_t last_bubble_y;
     uint32_t last_bubble_color;
@@ -96,6 +100,7 @@ static void _level_render(level_page_state_t *state)
     imu_service_snapshot_t snapshot;
     if (imu_service_get_snapshot(&snapshot) != ESP_OK || !snapshot.valid)
     {
+        state->filter.valid = false;
         _level_set_status(state, "传感器不可用", APP_UI_STATUS_ERROR, 0U);
         app_ui_label_set_text_if(state->roll, "左右 --");
         app_ui_label_set_text_if(state->pitch, "前后 --");
@@ -114,19 +119,28 @@ static void _level_render(level_page_state_t *state)
         .y = acc->y,
         .z = acc->z,
     };
+    const bool first_sample = !state->filter.valid;
     const level_math_result_t result = level_math_compute(&vector,
         &s_level_math_config, &state->filter,
         state->roll_offset,
         state->pitch_offset);
-    char text[24];
-    (void)snprintf(text, sizeof(text), "左右 %+.1f°", result.roll_deg);
-    app_ui_label_set_text_if(state->roll, text);
-    (void)snprintf(text, sizeof(text), "前后 %+.1f°", result.pitch_deg);
-    app_ui_label_set_text_if(state->pitch, text);
-    char info[64];
-    (void)snprintf(info, sizeof(info), "温度 %.1f °C",
-                   snapshot.sample.temperature_c);
-    app_ui_label_set_text_if(state->info_label, info);
+    /* Keep the moving bubble independent of text formatting and layout.
+     * Carry the remainder so 16 ms ticks do not turn a 50 ms period into 64 ms. */
+    const uint32_t now = lv_tick_get();
+    const uint32_t elapsed = now - state->last_readout_ms;
+    if (first_sample || elapsed >= LEVEL_READOUT_MS)
+    {
+        state->last_readout_ms = first_sample ? now : now - elapsed % LEVEL_READOUT_MS;
+        char text[24];
+        (void)snprintf(text, sizeof(text), "左右 %+.1f°", result.roll_deg);
+        app_ui_label_set_text_if(state->roll, text);
+        (void)snprintf(text, sizeof(text), "前后 %+.1f°", result.pitch_deg);
+        app_ui_label_set_text_if(state->pitch, text);
+        char info[64];
+        (void)snprintf(info, sizeof(info), "温度 %.1f °C",
+                       snapshot.sample.temperature_c);
+        app_ui_label_set_text_if(state->info_label, info);
+    }
 
     const float magnitude = result.magnitude_deg;
     const bool level = result.level;
@@ -397,6 +411,7 @@ static void _level_build_dial(level_page_state_t *state)
 
     state->target = _level_circle(board, 56, LEVEL_CYAN, 2);
     state->bubble = _level_circle(board, LEVEL_BUBBLE_SIZE, LEVEL_INK, 2);
+    lv_obj_set_hidden(state->bubble, true);
     lv_obj_set_align(state->bubble, LV_ALIGN_TOP_LEFT);
     lv_obj_set_style_bg_opa(state->bubble, LV_OPA_COVER, 0);
     lv_obj_t *shine = _level_circle(state->bubble, 7, LEVEL_INK, 0);
@@ -437,7 +452,7 @@ static void _level_mount(const app_manager_page_context_t *context)
     lv_obj_set_style_bg_color(calibrate, lv_color_hex(0x226162), LV_STATE_PRESSED);
     lv_obj_center(_level_label(calibrate, "校准当前位置", APP_THEME_FONT_BODY, LEVEL_INK));
 
-    state->refresh_timer = app_ui_timer_create_passive(_level_refresh, 50U, state);
+    state->refresh_timer = app_ui_timer_create_passive(_level_refresh, LEVEL_REFRESH_MS, state);
     _level_render(state);
 }
 
@@ -445,6 +460,7 @@ static esp_err_t _level_pause(const app_manager_page_context_t *context)
 {
     app_manager_pm_hold_display(0U);
     level_page_state_t *state = context->state;
+    state->filter.valid = false;
     if (state->refresh_timer != NULL)
     {
         lv_timer_pause(state->refresh_timer);
