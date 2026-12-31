@@ -353,6 +353,10 @@ products. The `DCIM` and recording layouts are the same on both.
   A replacement target immediately clears the old password. If the cancellation
   queue is full, the page retries on the timer and waits for admission or the
   old operation's terminal before allowing a new connection.
+- With `MT_PRODUCT_HAS_BT_HEADSET`, “蓝牙耳机” in Bluetooth settings
+  shows saved headsets and nearby devices. Leaving the page stops discovery.
+  The management sheet offers connect, disconnect, and confirmed removal.
+  Bluetooth settings show a phone pairing reminder when `repair_needed` is set.
 - The Bluetooth pairing action and the setup binding page asynchronously
   enable Bluetooth, wait for readiness, then open a single pairing window.
   Leaving cancels the pending action or closes its window. Bluetooth stays

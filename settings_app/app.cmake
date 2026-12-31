@@ -7,6 +7,7 @@ set(MT_APP_SOURCES
     src/settings_display_page.c
     src/settings_wifi_page.c
     src/settings_bluetooth_page.c
+    src/settings_headset_page.c
     src/settings_device_page.c
     src/settings_battery_page.c
     src/settings_battery_data.c
@@ -23,6 +24,7 @@ set(MT_APP_PRIVATE_REQUIRES
     app_core
     app_theme
     audio_service
+    bt_headset_service
     chore_service
     connectivity_manager
     device_link_service

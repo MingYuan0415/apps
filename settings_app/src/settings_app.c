@@ -560,6 +560,12 @@ static const app_manager_page_route_t s_settings_routes[] =
         .definition = &settings_bluetooth_page_definition,
         .user_data = NULL,
     },
+#if defined(MT_PRODUCT_HAS_BT_HEADSET)
+    {
+        .page_id = SETTINGS_PAGE_HEADSET,
+        .definition = &settings_headset_page_definition,
+    },
+#endif
     {
         .page_id = SETTINGS_PAGE_BATTERY,
         .definition = &settings_battery_page_definition,

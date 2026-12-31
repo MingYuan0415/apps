@@ -5,6 +5,10 @@
 #include "apps_device_link_window.h"
 #include "event_bus.h"
 
+#if defined(MT_PRODUCT_HAS_BT_HEADSET)
+    #include "bt_headset_service.h"
+#endif
+
 #define SETTINGS_BT_WINDOW_TOTAL_MS APPS_DEVICE_LINK_WINDOW_TOTAL_MS
 
 typedef struct settings_bluetooth_state
@@ -14,6 +18,10 @@ typedef struct settings_bluetooth_state
     lv_obj_t *enable_switch;
     lv_obj_t *status_value;
     lv_obj_t *detail_label;
+#if defined(MT_PRODUCT_HAS_BT_HEADSET)
+    lv_obj_t *headset_value;
+    lv_obj_t *repair_hint;
+#endif
     lv_obj_t *action_group;
     lv_obj_t *pair_command;
     apps_pair_window_t window;
@@ -217,6 +225,7 @@ static void _bluetooth_render(settings_bluetooth_state_t *state,
                                    status->recovery_pending ? "等待手机重连" :
                                    status->authenticated ? "手机已连接" :
                                    status->bound && status->client_connected ? "等待手机验证" :
+                                   status->repair_needed && !status->bound ? "手机需重新配对" :
                                    !status->bound ? "尚无配对" :
                                    status->enabled ? "手机可随时连接" : "已绑定，已暂停连接",
                                    APP_UI_STATUS_NEUTRAL);
@@ -240,6 +249,18 @@ static void _bluetooth_render(settings_bluetooth_state_t *state,
                       confirmation || pairing);
     lv_obj_set_hidden(state->action_group, !status->available || confirmation || pairing || status->bound ||
                       status->revoke_pending || status->binding_unknown);
+#if defined(MT_PRODUCT_HAS_BT_HEADSET)
+    const bool enabled = status->enabled && !toggle_locked;
+    lv_obj_set_hidden(state->repair_hint, !enabled || !status->repair_needed || status->bound ||
+                      confirmation || pairing);
+    lv_obj_t *link = lv_obj_get_parent(state->headset_value);
+    lv_obj_set_hidden(link, !enabled || confirmation || pairing);
+    bt_headset_status_t headset;
+    const bool connected = enabled && bt_headset_is_busy() &&
+                           bt_headset_get_status(&headset) == ESP_OK && headset.state == BT_HEADSET_CONNECTED;
+    app_ui_set_status_text(state->headset_value, connected ? "已连接" : "音乐输出",
+                           connected ? APP_UI_STATUS_SUCCESS : APP_UI_STATUS_NEUTRAL);
+#endif
     lv_obj_set_hidden(state->danger_group, confirmation || pairing || !status->bound);
     if (!status->available || status->revoke_pending || status->transitioning)
     {
@@ -515,6 +536,13 @@ static void _bluetooth_mount(const app_manager_page_context_t *context)
     (void)app_ui_group_add_value(state->switch_group, "状态", "读取中",
                                  &state->status_value);
     state->detail_label = settings_ui_add_detail(state->switch_group, "详情", "");
+
+#if defined(MT_PRODUCT_HAS_BT_HEADSET)
+    state->headset_value = settings_ui_add_link(state->switch_group, APP_IMAGE_UI_BLUETOOTH,
+        LV_SYMBOL_BLUETOOTH, "蓝牙耳机", SETTINGS_PAGE_HEADSET);
+    state->repair_hint = app_ui_add_body_label(state->page.content,
+        "请先在手机上取消与 MT 的配对");
+#endif
 
     state->action_group = app_ui_group_create(state->page.content);
     state->pair_command = app_ui_group_add_command_image(
