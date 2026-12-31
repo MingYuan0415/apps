@@ -99,7 +99,7 @@ static const char *_keys_key_text(app_manager_key_t key, bool ai_key)
 {
     if (ai_key)
     {
-        return "AI 键";
+        return key == APP_MANAGER_KEY_HOME ? "AI 键" : "BOOT 键";
     }
     return s_key_text[key == APP_MANAGER_KEY_POWER ? 1U : 0U];
 }
@@ -167,14 +167,9 @@ static lv_obj_t *_keys_row_create(lv_obj_t *group, const char *title,
 
 static void _keys_sync(settings_keys_state_t *state)
 {
-    if (state->ai_key)
-    {
-        state->selected_key = APP_MANAGER_KEY_HOME;
-    }
-    const size_t key_count = state->ai_key ? 1U : SETTINGS_KEYS_COUNT;
     const size_t selected =
         state->selected_key == APP_MANAGER_KEY_POWER ? 1U : 0U;
-    for (size_t index = 0U; index < key_count; ++index)
+    for (size_t index = 0U; index < SETTINGS_KEYS_COUNT; ++index)
     {
         if (state->key_chips[index] != NULL)
         {
@@ -205,8 +200,7 @@ static void _keys_chip_event(lv_event_t *event)
     settings_keys_state_t *state = lv_event_get_user_data(event);
     lv_obj_t *target = lv_event_get_target(event);
     app_manager_key_t key = APP_MANAGER_KEY_HOME;
-    if (!state->ai_key && state->key_chips[1] != NULL &&
-            target == state->key_chips[1])
+    if (target == state->key_chips[1])
     {
         key = APP_MANAGER_KEY_POWER;
     }
@@ -226,8 +220,7 @@ static void _keys_row_event(lv_event_t *event)
     {
         return;
     }
-    s_editing_key = ctx->state->ai_key ?
-                    APP_MANAGER_KEY_HOME : ctx->state->selected_key;
+    s_editing_key = ctx->state->selected_key;
     s_editing_gesture = ctx->gesture;
     app_ui_request_open_page(APP_MANAGER_ID_SETTINGS,
                              SETTINGS_PAGE_KEYS_PICKER);
@@ -284,7 +277,7 @@ static void _keys_reset_event(lv_event_t *event)
     state->confirm_sheet = app_ui_sheet_open(
                                state->page.root, "恢复默认按键",
                                state->ai_key ?
-                               "AI 键的单击、双击、长按将恢复默认行为。" :
+                               "AI 键和 BOOT 键的单击、双击、长按将恢复默认行为。" :
                                "主页键和电源键的单击、双击、长按将恢复默认行为。");
     if (state->confirm_sheet == NULL)
     {
@@ -308,8 +301,7 @@ static void _keys_mount(const app_manager_page_context_t *context)
     lv_obj_set_style_pad_row(state->page.content, APP_UI_GAP_TIGHT, 0);
 
     lv_obj_t *key_row = settings_ui_add_segmented_row(state->page.content);
-    const size_t key_count = state->ai_key ? 1U : SETTINGS_KEYS_COUNT;
-    for (size_t index = 0U; index < key_count; ++index)
+    for (size_t index = 0U; index < SETTINGS_KEYS_COUNT; ++index)
     {
         const app_manager_key_t key = index == 0U ?
                                       APP_MANAGER_KEY_HOME :
@@ -345,9 +337,7 @@ static void _keys_mount(const app_manager_page_context_t *context)
         APP_UI_CHIP_HEIGHT);
     (void)app_ui_button_create(footer, "恢复默认", _keys_reset_event, state);
 
-    state->selected_key = state->ai_key ?
-                          APP_MANAGER_KEY_HOME : s_selected_key;
-    s_selected_key = state->selected_key;
+    state->selected_key = s_selected_key;
     _keys_sync(state);
     if (s_saved_pending)
     {

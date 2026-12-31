@@ -300,8 +300,8 @@ products. The `DCIM` and recording layouts are the same on both.
   at 10%, 15%, 20% or 30% (default 20%). Low-battery alerts at 20% and 5%
   and foreground time tracking start enabled. Full-charge alerts start
   disabled. Disabling tracking or clearing history requires confirmation.
-  “按键设置” opens a two-page flow. Choose “主页键” or
-  “电源键”, then bind its “单击”, “双击” and “长按” rows from a picker of
+  “按键设置” opens a two-page flow. Choose “AI 键” or “BOOT 键” on Mosaico,
+  “主页键” or “电源键” on S3/P4, then bind its “单击”, “双击” and “长按” rows from a picker of
   “无操作”, “系统主页”, “返回上一级”, “控制中心”, “最近任务”, “开关屏幕”,
   “亮度 ±”, “音量 ±”, “切换静音” and “电源菜单”; unsupported audio actions are disabled and
   explained, the current value is marked “已选”, a selection saves immediately

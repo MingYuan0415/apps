@@ -135,7 +135,7 @@ static void _diagnostics_render_power(diagnostics_page_state_t *state)
                  seconds / 3600, seconds / 60 % 60, seconds % 60, average);
         _diagnostics_set(&state->modes[i], APP_UI_COLOR_MUTED, text);
     }
-    static const char *const reasons[] = {"暂无", "AI 键", "抬腕", "计时器", "其他", "失败"};
+    static const char *const reasons[] = {"暂无", "按键", "抬腕", "计时器", "其他", "失败"};
     snprintf(text, sizeof(text), "%u 次 · %s", (unsigned)stats.wake_count, reasons[stats.last_wake]);
     _diagnostics_set(&state->wakes, APP_UI_COLOR_RAIN, text);
     const unsigned failed = stats.wakes[POWER_WAKE_FAILED];
