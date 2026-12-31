@@ -493,6 +493,7 @@ static void _calculator_mount(const app_manager_page_context_t *context)
     }
     state->root = root;
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+    app_ui_apply_safe_padding(root, true, true, true);
     _calculator_build_display(state);
     _calculator_build_keypad(state);
     lv_obj_update_layout(state->root);

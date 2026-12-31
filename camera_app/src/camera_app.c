@@ -736,7 +736,8 @@ static void _camera_mount_controls(camera_page_state_t *state)
     {
         state->options = app_ui_button_row_create(state->root, APP_UI_CHIP_HEIGHT);
         lv_obj_set_width(state->options, state->capabilities.flash && state->capabilities.mirror ? 244 : 120);
-        lv_obj_align(state->options, LV_ALIGN_TOP_MID, 0, 16);
+        lv_obj_align(state->options, LV_ALIGN_TOP_MID, 0,
+                     app_ui_safe_edge(APP_UI_SAFE_TOP, 16));
         if (state->capabilities.flash)
         {
             state->flash = app_ui_button_create(state->options, "补光 关", _camera_option_cb, state);
@@ -752,7 +753,8 @@ static void _camera_mount_controls(camera_page_state_t *state)
 #if defined(MT_PRODUCT_HAS_ALBUM_APP)
     lv_obj_t *album = app_ui_button_row_create(state->root, APP_UI_CHIP_HEIGHT);
     lv_obj_set_width(album, 84);
-    lv_obj_align(album, LV_ALIGN_BOTTOM_RIGHT, -16, -32);
+    lv_obj_align(album, LV_ALIGN_BOTTOM_RIGHT,
+                 -app_ui_safe_edge(APP_UI_SAFE_RIGHT, 16), -32);
     lv_obj_t *open = app_ui_button_create(album, "相册", _camera_album_cb, NULL);
     _camera_overlay(open);
     lv_obj_set_style_radius(open, 12, LV_STATE_PRESSED);
@@ -793,7 +795,8 @@ static void _camera_mount_controls(camera_page_state_t *state)
     app_ui_click_only(shutter);
     lv_obj_remove_style_all(shutter);
     lv_obj_set_size(shutter, CAMERA_SHUTTER_SIZE, CAMERA_SHUTTER_SIZE);
-    lv_obj_align(shutter, LV_ALIGN_BOTTOM_MID, 0, -22);
+    lv_obj_align(shutter, LV_ALIGN_BOTTOM_MID, 0,
+                 -app_ui_safe_edge(APP_UI_SAFE_BOTTOM, 22));
     lv_obj_set_style_radius(shutter, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(shutter, lv_color_hex(s_camera_palette.surface), 0);
     lv_obj_set_style_bg_color(shutter, lv_color_hex(s_camera_palette.accent), LV_STATE_PRESSED);
@@ -889,7 +892,8 @@ static void _camera_mount(const app_manager_page_context_t *context)
     if (back != NULL)
     {
         _camera_overlay(back);
-        lv_obj_set_pos(back, 16, 12);
+        lv_obj_set_pos(back, app_ui_safe_edge(APP_UI_SAFE_LEFT, 16),
+                       app_ui_safe_edge(APP_UI_SAFE_TOP, 12));
     }
 
     _camera_mount_controls(state);

@@ -258,7 +258,8 @@ static void _lyrics_mount(const app_manager_page_context_t *context)
     lv_obj_set_style_bg_color(state->play, lv_color_hex(MUSIC_COLOR_PANEL), 0);
     lv_obj_set_style_bg_opa(state->play, LV_OPA_COVER, 0);
     lv_obj_t *content = state->page.content;
-    lv_obj_set_style_pad_top(state->page.header, APP_UI_GAP_TIGHT, 0);
+    lv_obj_set_style_pad_top(state->page.header,
+                             app_ui_safe_edge(APP_UI_SAFE_TOP, APP_UI_GAP_TIGHT), 0);
     lv_obj_set_style_pad_row(content, APP_UI_GAP, 0);
     lv_obj_set_flex_align(content, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_t *heading = state->page.header_text;

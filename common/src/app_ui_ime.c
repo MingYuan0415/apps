@@ -2386,6 +2386,7 @@ esp_err_t app_ui_ime_create(app_ui_page_t *page, app_ui_ime_t *ime)
     lv_obj_set_style_border_side(ime->host, LV_BORDER_SIDE_TOP, 0);
     lv_obj_set_style_border_color(ime->host,
                                   lv_color_hex(APP_UI_COLOR_HAIRLINE), 0);
+    app_ui_apply_safe_padding(ime->host, true, false, true);
     _ime_make_passive(ime->host);
     lv_obj_set_hidden(ime->host, true);
     lv_obj_add_event_cb(ime->host, _ime_host_size_event,

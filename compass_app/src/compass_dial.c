@@ -122,10 +122,14 @@ void compass_dial_create(compass_dial_t *dial, lv_obj_t *screen, lv_event_cb_t a
     dial->root = root;
     lv_obj_t *back = app_ui_back_create(root, COMPASS_INK);
     lv_obj_set_size(back, 76, 76);
-    lv_obj_align(back, LV_ALIGN_TOP_LEFT, 4, 0);
-    _compass_label(root, "指南针", APP_THEME_FONT_HEAD, COMPASS_INK, -204);
+    lv_obj_align(back, LV_ALIGN_TOP_LEFT, app_ui_safe_edge(APP_UI_SAFE_LEFT, 4),
+                 app_ui_safe_edge(APP_UI_SAFE_TOP, 0));
+    lv_obj_t *title = _compass_label(root, "指南针", APP_THEME_FONT_HEAD, COMPASS_INK, -204);
+    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, app_ui_safe_edge(APP_UI_SAFE_TOP, 18));
     dial->action = _compass_button(root, action, user_data, false);
-    lv_obj_align(dial->action, LV_ALIGN_TOP_RIGHT, -6, 0);
+    lv_obj_align(dial->action, LV_ALIGN_TOP_RIGHT,
+                 -app_ui_safe_edge(APP_UI_SAFE_RIGHT, 6),
+                 app_ui_safe_edge(APP_UI_SAFE_TOP, 0));
     dial->action_label = _compass_label(dial->action, "", APP_THEME_FONT_BODY, COMPASS_ACCENT, 0);
 
     lv_obj_t *face = _compass_layer(root, COMPASS_CASE_SIZE);
@@ -152,6 +156,8 @@ void compass_dial_create(compass_dial_t *dial, lv_obj_t *screen, lv_event_cb_t a
     lv_obj_align(dial->primary, LV_ALIGN_CENTER, 0, 68);
     dial->primary_label = _compass_label(dial->primary, "", APP_THEME_FONT_BODY, 0x30190B, 0);
     dial->footer = _compass_label(root, "", APP_THEME_FONT_BODY, COMPASS_MUTED, 210);
+    lv_obj_align(dial->footer, LV_ALIGN_BOTTOM_MID, 0,
+                 -app_ui_safe_edge(APP_UI_SAFE_BOTTOM, 15));
 }
 
 static void _compass_rotate_card(compass_dial_t *dial, unsigned degrees)

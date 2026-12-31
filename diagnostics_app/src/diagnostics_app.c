@@ -282,6 +282,7 @@ static void _diagnostics_mount(const app_manager_page_context_t *context)
     app_ui_page_create(&state->page, "诊断", true);
     lv_obj_set_style_pad_row(state->page.content, 8, 0);
     lv_obj_set_style_pad_bottom(state->page.content, 16, 0);
+    app_ui_apply_safe_padding(state->page.content, false, false, true);
     for (size_t index = 0U; index < 6U; ++index)
     {
         _diagnostics_add_row(state, &state->rows[index],

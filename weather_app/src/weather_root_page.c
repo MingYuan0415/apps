@@ -177,6 +177,7 @@ static void _weather_root_layout(lv_event_t *event)
         const int32_t margin = spacious ? APP_UI_CARD_PAD : 0;
         lv_obj_set_style_pad_ver(state->summary, margin, 0);
         lv_obj_set_style_pad_bottom(state->page.content, APP_UI_GAP + margin, 0);
+        app_ui_apply_safe_padding(state->page.content, false, false, true);
     }
     if (state->sky.image != NULL)
     {
@@ -803,8 +804,8 @@ static void _weather_root_mount(const app_manager_page_context_t *context)
         _weather_root_refresh_event, state);
     weather_ui_sky_button(refresh);
     lv_obj_set_style_pad_row(parent, APP_UI_GAP_TIGHT, 0);
-    lv_obj_set_style_pad_top(parent, APP_UI_GAP_TIGHT, 0);
-    lv_obj_set_style_pad_bottom(parent, APP_UI_GAP, 0);
+    lv_obj_set_style_pad_top(parent, app_ui_safe_edge(APP_UI_SAFE_TOP, APP_UI_GAP_TIGHT), 0);
+    lv_obj_set_style_pad_bottom(parent, app_ui_safe_edge(APP_UI_SAFE_BOTTOM, APP_UI_GAP), 0);
     _weather_root_create_summary(state, parent);
     state->empty = weather_ui_caption(state->summary, "", WEATHER_COLOR_TEXT);
     lv_obj_set_width(state->empty, LV_PCT(100));

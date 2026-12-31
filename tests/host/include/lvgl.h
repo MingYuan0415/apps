@@ -532,6 +532,35 @@ APPS_HOST_LV_NOOP_3(lv_obj_set_style_pad_row, lv_obj_t *, int32_t, int)
 APPS_HOST_LV_NOOP_3(lv_obj_set_style_pad_top, lv_obj_t *, int32_t, int)
 APPS_HOST_LV_NOOP_3(lv_obj_set_style_pad_ver, lv_obj_t *, int32_t, int)
 APPS_HOST_LV_NOOP_3(lv_obj_set_style_pad_hor, lv_obj_t *, int32_t, int)
+
+/** @brief Host fixtures report zero padding before safe-area adjustment. */
+static inline int32_t lv_obj_get_style_pad_left(const lv_obj_t *object, int selector)
+{
+    (void)object;
+    (void)selector;
+    return 0;
+}
+
+static inline int32_t lv_obj_get_style_pad_right(const lv_obj_t *object, int selector)
+{
+    (void)object;
+    (void)selector;
+    return 0;
+}
+
+static inline int32_t lv_obj_get_style_pad_top(const lv_obj_t *object, int selector)
+{
+    (void)object;
+    (void)selector;
+    return 0;
+}
+
+static inline int32_t lv_obj_get_style_pad_bottom(const lv_obj_t *object, int selector)
+{
+    (void)object;
+    (void)selector;
+    return 0;
+}
 APPS_HOST_LV_NOOP_3(lv_obj_set_style_radius, lv_obj_t *, int32_t, int)
 APPS_HOST_LV_NOOP_3(lv_obj_set_style_shadow_width, lv_obj_t *, int32_t, int)
 APPS_HOST_LV_NOOP_3(lv_obj_set_style_shadow_opa, lv_obj_t *, int, int)

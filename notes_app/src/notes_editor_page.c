@@ -117,6 +117,10 @@ static void _notes_editor_update_mode(notes_editor_state_t *state)
     }
     lv_obj_set_style_border_width(state->textarea, editing ? 2 : 0, LV_PART_CURSOR);
     lv_obj_set_style_pad_bottom(state->page.content, editing ? APP_UI_GAP_TIGHT : 24, 0);
+    if (!editing)
+    {
+        app_ui_apply_safe_padding(state->page.content, false, false, true);
+    }
 }
 
 static void _notes_editor_present(notes_editor_state_t *state)

@@ -477,6 +477,7 @@ static void _calendar_pick(lv_event_t *event)
     {
         return;
     }
+    app_ui_apply_safe_padding(state->sheet, true, true, true);
     lv_obj_set_style_bg_color(state->sheet, lv_color_hex(CALENDAR_COLOR_INK), 0);
     lv_obj_set_style_bg_opa(state->sheet, LV_OPA_60, 0);
     lv_obj_t *panel = lv_obj_create(state->sheet);
@@ -550,13 +551,18 @@ static void _calendar_build_masthead(calendar_page_state_t *state)
     lv_obj_t *masthead = lv_obj_create(state->root);
     lv_obj_remove_style_all(masthead);
     lv_obj_set_width(masthead, LV_PCT(100));
-    lv_obj_set_height(masthead, CALENDAR_MASTHEAD_HEIGHT);
+    /* The band paints full-bleed, but its controls must stay below the top
+     * safe inset, so the band grows by the inset instead of squeezing them. */
+    lv_obj_set_height(masthead,
+                      CALENDAR_MASTHEAD_HEIGHT +
+                      app_ui_safe_edge(APP_UI_SAFE_TOP, 0));
     lv_obj_set_style_bg_color(masthead, lv_color_hex(CALENDAR_COLOR_MASTHEAD), 0);
     lv_obj_set_style_bg_opa(masthead, LV_OPA_COVER, 0);
     lv_obj_set_flex_flow(masthead, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(masthead, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     app_ui_make_passive(masthead, false);
+    app_ui_apply_safe_padding(masthead, true, true, false);
 
     (void)app_ui_back_create(masthead, CALENDAR_COLOR_PAPER);
     _calendar_nav_icon(masthead, APP_IMAGE_UI_CHEVRON_LEFT, LV_SYMBOL_LEFT,
@@ -611,6 +617,7 @@ static void _calendar_build_body(calendar_page_state_t *state)
     lv_obj_set_flex_align(body, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_START);
     lv_obj_set_style_pad_all(body, CALENDAR_BODY_PAD, 0);
+    app_ui_apply_safe_padding(body, true, false, true);
     lv_obj_set_style_pad_row(body, 4, 0);
     app_ui_make_passive(body, false);
 

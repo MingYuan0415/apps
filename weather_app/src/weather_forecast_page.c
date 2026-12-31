@@ -641,12 +641,14 @@ static void _weather_forecast_mount(const app_manager_page_context_t *context)
 {
     weather_forecast_state_t *state = context->state;
     app_ui_page_create_task(&state->page, NULL, APP_UI_PAGE_FOCUS);
-    lv_obj_set_style_pad_top(state->page.header, APP_UI_GAP_TIGHT, 0);
+    lv_obj_set_style_pad_top(state->page.header,
+                             app_ui_safe_edge(APP_UI_SAFE_TOP, APP_UI_GAP_TIGHT), 0);
     weather_ui_sky_create(&state->sky, &state->page, false, _weather_forecast_tick, state);
     lv_obj_t *content = state->page.content;
     lv_obj_set_scroll_dir(content, LV_DIR_NONE);
     app_ui_make_passive(content, false);
     lv_obj_set_style_pad_ver(content, 4, 0);
+    app_ui_apply_safe_padding(content, false, false, true);
     lv_obj_set_style_pad_row(content, APP_UI_GAP_TIGHT, 0);
     lv_obj_t *segments = app_ui_chip_row_create(state->page.header_text);
     lv_obj_set_style_bg_color(segments, lv_color_hex(WEATHER_COLOR_SURFACE), 0);

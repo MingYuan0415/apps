@@ -371,12 +371,12 @@ static lv_obj_t *_level_circle(lv_obj_t *board, int32_t size, uint32_t color, in
     return circle;
 }
 
-static void _level_build_dial(level_page_state_t *state)
+static void _level_build_dial(level_page_state_t *state, int32_t top)
 {
     lv_obj_t *board = lv_obj_create(state->root);
     lv_obj_remove_style_all(board);
     lv_obj_set_size(board, LEVEL_BOARD_SIZE, LEVEL_BOARD_SIZE);
-    lv_obj_align(board, LV_ALIGN_TOP_MID, 0, 36);
+    lv_obj_align(board, LV_ALIGN_TOP_MID, 0, top);
     lv_obj_set_style_radius(board, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(board, lv_color_hex(0x0B2E35), 0);
     lv_obj_set_style_bg_opa(board, LV_OPA_COVER, 0);
@@ -426,10 +426,14 @@ static void _level_mount(const app_manager_page_context_t *context)
     memset(state, 0, sizeof(*state));
     lv_obj_t *root = app_ui_root_create(context->screen, 0x041A20);
     state->root = root;
-    lv_obj_align(app_ui_back_create(root, LEVEL_INK), LV_ALIGN_TOP_LEFT, 12, 4);
+    lv_obj_align(app_ui_back_create(root, LEVEL_INK), LV_ALIGN_TOP_LEFT,
+                 app_ui_safe_edge(APP_UI_SAFE_LEFT, 12),
+                 app_ui_safe_edge(APP_UI_SAFE_TOP, 4));
     state->info_label = _level_label(root, "温度 -- °C", APP_THEME_FONT_SMALL, 0xA3CBC8);
-    lv_obj_align(state->info_label, LV_ALIGN_TOP_MID, 0, 6);
-    _level_build_dial(state);
+    const int32_t info_top = app_ui_safe_edge(APP_UI_SAFE_TOP, 6);
+    const int32_t dial_top = info_top + lv_font_get_line_height(app_ui_font(APP_THEME_FONT_SMALL)) + 6;
+    lv_obj_align(state->info_label, LV_ALIGN_TOP_MID, 0, info_top);
+    _level_build_dial(state, dial_top);
 
     if (_level_submit_calibration(state, LEVEL_CALIBRATION_LOAD, 0.0F,
                                   0.0F) != ESP_OK)
@@ -439,13 +443,16 @@ static void _level_mount(const app_manager_page_context_t *context)
 
     state->roll = _level_label(root, "左右 --", APP_THEME_FONT_BODY, LEVEL_INK);
     state->pitch = _level_label(root, "前后 --", APP_THEME_FONT_BODY, LEVEL_INK);
-    lv_obj_align(state->roll, LV_ALIGN_TOP_MID, -86, 313);
-    lv_obj_align(state->pitch, LV_ALIGN_TOP_MID, 86, 313);
+    const int32_t reading_top = dial_top + LEVEL_BOARD_SIZE + 9;
+    lv_obj_align(state->roll, LV_ALIGN_TOP_MID, -86, reading_top);
+    lv_obj_align(state->pitch, LV_ALIGN_TOP_MID, 86, reading_top);
     state->state_label = _level_label(root, "读取中", APP_THEME_FONT_SMALL, LEVEL_CYAN);
-    lv_obj_align(state->state_label, LV_ALIGN_TOP_MID, 0, 348);
+    lv_obj_align(state->state_label, LV_ALIGN_TOP_MID, 0,
+                 reading_top + lv_font_get_line_height(app_ui_font(APP_THEME_FONT_BODY)) + 6);
 
     lv_obj_t *calibrate = app_ui_button_target_create(root, 260, 52, _level_calibrate, state);
-    lv_obj_align(calibrate, LV_ALIGN_BOTTOM_MID, 0, -14);
+    lv_obj_align(calibrate, LV_ALIGN_BOTTOM_MID, 0,
+                 -app_ui_safe_edge(APP_UI_SAFE_BOTTOM, 14));
     lv_obj_set_style_radius(calibrate, 10, 0);
     lv_obj_set_style_bg_opa(calibrate, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(calibrate, lv_color_hex(0x144449), 0);

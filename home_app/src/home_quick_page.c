@@ -98,7 +98,7 @@ static void _home_quick_mount(const app_manager_page_context_t *context)
     lv_obj_add_event_cb(state->page.root, _home_quick_back,
                         LV_EVENT_GESTURE_RIGHT, NULL);
     _home_quick_build(state);
-    home_page_indicator_create(state->page.root, 1U, 0);
+    home_page_indicator_create(state->page.root, 1U);
 }
 
 static void _home_quick_resume(const app_manager_page_context_t *context)

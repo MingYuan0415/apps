@@ -26,6 +26,38 @@ static inline bool app_ui_has_internal_storage(void)
  */
 lv_obj_t *app_ui_root_create(lv_obj_t *screen, uint32_t background);
 
+/** @brief Screen edge used when querying the physical content inset. */
+typedef enum app_ui_safe_edge
+{
+    APP_UI_SAFE_LEFT,
+    APP_UI_SAFE_TOP,
+    APP_UI_SAFE_RIGHT,
+    APP_UI_SAFE_BOTTOM
+} app_ui_safe_edge_t;
+
+/**
+ * @brief Return the content edge distance for one side of the display.
+ *
+ * @param edge selects the screen side.
+ * @param preferred is the layout margin already used by the caller.
+ * @return The larger of @p preferred and the display's physical inset.
+ */
+int32_t app_ui_safe_edge(app_ui_safe_edge_t edge, int32_t preferred);
+
+/**
+ * @brief Raise existing padding on an object to the display's physical inset.
+ *
+ * Reads the object's current padding on each selected side and raises only a
+ * smaller value. Call it after applying page-specific padding so later local
+ * overrides cannot move content into a rounded display corner.
+ *
+ * @param obj Container to adjust.
+ * @param horizontal Apply the left and right insets.
+ * @param top Apply the top inset.
+ * @param bottom Apply the bottom inset.
+ */
+void app_ui_apply_safe_padding(lv_obj_t *obj, bool horizontal, bool top, bool bottom);
+
 /** @brief Handles for the standard and headerless page layouts. */
 typedef struct app_ui_page
 {

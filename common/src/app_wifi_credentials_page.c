@@ -558,6 +558,7 @@ static void _credentials_mount(const app_manager_page_context_t *context)
      * an unnecessary scroll fold on the 368x448 target when the keyboard is
      * hidden. */
     lv_obj_set_style_pad_bottom(state->page.content, 0, 0);
+    app_ui_apply_safe_padding(state->page.content, false, false, true);
 
     if (app_ui_ime_create(&state->page, &state->ime) != ESP_OK)
     {

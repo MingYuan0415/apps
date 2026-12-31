@@ -693,6 +693,7 @@ static void _queue_mount(const app_manager_page_context_t *context)
     lv_obj_set_flex_align(state->page.content, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_top(state->page.content, 12, 0);
+    app_ui_apply_safe_padding(state->page.content, false, true, false);
     lv_obj_set_style_pad_row(state->page.content, 8, 0);
     app_ui_page_set_subtitle(&state->page, "共 0 首");
     state->summary_label = state->page.subtitle;

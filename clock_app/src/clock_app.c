@@ -600,6 +600,7 @@ static void _clock_root_mount(const app_manager_page_context_t *context)
     memset(state, 0, sizeof(*state));
     clock_ui_page_create(&state->page, NULL);
     lv_obj_set_style_pad_bottom(state->page.content, 12, 0);
+    app_ui_apply_safe_padding(state->page.content, false, false, true);
     lv_obj_t *hero = lv_obj_create(state->page.content);
     lv_obj_remove_style_all(hero);
     lv_obj_set_width(hero, LV_PCT(100));

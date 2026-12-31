@@ -706,6 +706,7 @@ static void _files_mount(const app_manager_page_context_t *context)
     app_ui_page_create_task(&state->page, "播放库", APP_UI_PAGE_SELECTION);
     app_ui_page_set_palette(&state->page, &recorder_palette);
     lv_obj_set_style_pad_bottom(state->page.content, APP_UI_PAGE_MARGIN, 0);
+    app_ui_apply_safe_padding(state->page.content, false, false, true);
     state->list = lv_obj_create(state->page.content);
     lv_obj_remove_style_all(state->list);
     lv_obj_set_width(state->list, LV_PCT(100));
@@ -722,10 +723,11 @@ static void _files_mount(const app_manager_page_context_t *context)
     /* The batch bar is a mode, not a permanent slot: it takes its height only
      * while selecting, so browsing keeps the full list height. */
     state->selection_bar = app_ui_button_row_create(state->page.root,
-        APP_UI_CHIP_HEIGHT + APP_UI_PAGE_MARGIN);
+        APP_UI_CHIP_HEIGHT + app_ui_safe_edge(APP_UI_SAFE_BOTTOM, APP_UI_PAGE_MARGIN));
     lv_obj_set_style_pad_left(state->selection_bar, APP_UI_PAGE_MARGIN, 0);
     lv_obj_set_style_pad_right(state->selection_bar, APP_UI_PAGE_MARGIN, 0);
     lv_obj_set_style_pad_bottom(state->selection_bar, APP_UI_PAGE_MARGIN, 0);
+    app_ui_apply_safe_padding(state->selection_bar, true, false, true);
     state->btn_cancel = app_ui_icon_button_create(state->selection_bar, APP_IMAGE_UI_CLOSE,
         LV_SYMBOL_CLOSE, APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY, _files_cancel_event, state);
     state->btn_select_all = app_ui_button_create(state->selection_bar, "全选",

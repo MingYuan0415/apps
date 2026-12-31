@@ -101,6 +101,7 @@ static void _device_mount(const app_manager_page_context_t *context)
     memset(state, 0, sizeof(*state));
     app_ui_page_create(&state->page, "设备状态", true);
     lv_obj_set_style_pad_bottom(state->page.content, APP_UI_GAP, 0);
+    app_ui_apply_safe_padding(state->page.content, false, false, true);
 
     lv_obj_t *battery_box = settings_ui_add_readout(state->page.content,
         "电池详情",

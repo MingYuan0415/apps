@@ -85,20 +85,23 @@ void music_ui_flat_button_reset(lv_obj_t *button, int32_t radius)
 void music_ui_pager_create(music_ui_pager_t *pager, lv_obj_t *parent,
                            lv_event_cb_t previous, lv_event_cb_t next, void *user_data)
 {
+    const int32_t margin_left = app_ui_safe_edge(APP_UI_SAFE_LEFT, APP_UI_PAGE_MARGIN);
+    const int32_t margin_right = app_ui_safe_edge(APP_UI_SAFE_RIGHT, APP_UI_PAGE_MARGIN);
+    const int32_t margin_bottom = app_ui_safe_edge(APP_UI_SAFE_BOTTOM, APP_UI_GAP_TIGHT);
     pager->row = lv_obj_create(parent);
     lv_obj_remove_style_all(pager->row);
-    lv_obj_set_size(pager->row, LV_PCT(100), MUSIC_UI_CONTROL_SIZE + 2 * APP_UI_GAP_TIGHT);
+    lv_obj_set_size(pager->row, LV_PCT(100), MUSIC_UI_CONTROL_SIZE + 2 * margin_bottom);
     app_ui_make_passive(pager->row, false);
     lv_obj_set_hidden(pager->row, true);
     pager->previous = music_ui_icon_button(pager->row, APP_IMAGE_UI_CHEVRON_LEFT,
                                            LV_SYMBOL_LEFT, MUSIC_UI_CONTROL_SIZE, previous, user_data);
-    lv_obj_align(pager->previous, LV_ALIGN_LEFT_MID, APP_UI_PAGE_MARGIN, 0);
+    lv_obj_align(pager->previous, LV_ALIGN_LEFT_MID, margin_left, 0);
     pager->position = music_ui_row_label(pager->row, "", APP_THEME_FONT_SMALL,
                                          MUSIC_COLOR_MUTED, LV_SIZE_CONTENT);
     lv_obj_center(pager->position);
     pager->next = music_ui_icon_button(pager->row, APP_IMAGE_UI_CHEVRON_RIGHT,
                                        LV_SYMBOL_RIGHT, MUSIC_UI_CONTROL_SIZE, next, user_data);
-    lv_obj_align(pager->next, LV_ALIGN_RIGHT_MID, -APP_UI_PAGE_MARGIN, 0);
+    lv_obj_align(pager->next, LV_ALIGN_RIGHT_MID, -margin_right, 0);
 }
 
 void music_ui_pager_update(music_ui_pager_t *pager, uint16_t page, uint16_t count)

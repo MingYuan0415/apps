@@ -269,8 +269,7 @@ static void _home_conditions(home_face_t *face, lv_obj_t *root)
     lv_obj_set_hidden(face->alert, true);
 }
 
-void home_page_indicator_create(lv_obj_t *root, uint8_t active_index,
-                                int32_t parent_pad_bottom)
+void home_page_indicator_create(lv_obj_t *root, uint8_t active_index)
 {
     if (root == NULL)
     {
@@ -289,7 +288,7 @@ void home_page_indicator_create(lv_obj_t *root, uint8_t active_index,
     lv_obj_set_flex_align(dots, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(dots, APP_UI_GAP_TIGHT, 0);
     lv_obj_align(dots, LV_ALIGN_BOTTOM_MID, 0,
-                 parent_pad_bottom - HOME_PAGE_DOT_INSET);
+                 lv_obj_get_style_pad_bottom(root, LV_PART_MAIN) - HOME_PAGE_DOT_INSET);
     for (uint8_t index = 0U; index < HOME_PAGE_COUNT; ++index)
     {
         lv_obj_t *dot = lv_obj_create(dots);
@@ -387,7 +386,9 @@ static void _home_scene(home_face_t *face, home_style_t style)
         lv_obj_set_gesture_bubble(overlay, true);
         lv_obj_set_size(overlay, LV_PCT(100), LV_PCT(100));
         face->time = _home_label(overlay, "--:--", APP_THEME_FONT_TITLE, 0xFFF7DF);
-        lv_obj_align(face->time, LV_ALIGN_TOP_LEFT, 22, 16);
+        lv_obj_align(face->time, LV_ALIGN_TOP_LEFT,
+                     app_ui_safe_edge(APP_UI_SAFE_LEFT, 22),
+                     app_ui_safe_edge(APP_UI_SAFE_TOP, 16));
     }
 
     lv_obj_t *row = app_ui_button_row_create(overlay, LV_SIZE_CONTENT);
@@ -402,8 +403,12 @@ static void _home_scene(home_face_t *face, home_style_t style)
     }
     else
     {
-        lv_obj_align(face->date, LV_ALIGN_TOP_LEFT, 25, 94);
-        lv_obj_align(row, LV_ALIGN_TOP_RIGHT, -22, 27);
+        lv_obj_align(face->date, LV_ALIGN_TOP_LEFT,
+                     app_ui_safe_edge(APP_UI_SAFE_LEFT, 25),
+                     app_ui_safe_edge(APP_UI_SAFE_TOP, 94));
+        lv_obj_align(row, LV_ALIGN_TOP_RIGHT,
+                     -app_ui_safe_edge(APP_UI_SAFE_RIGHT, 22),
+                     app_ui_safe_edge(APP_UI_SAFE_TOP, 27));
     }
     lv_obj_t *power = _home_battery_container(row);
     face->battery = _home_label(power, "--", APP_THEME_FONT_SMALL, ink);
@@ -411,9 +416,11 @@ static void _home_scene(home_face_t *face, home_style_t style)
     app_ui_icon_set_color(face->charge, ink);
     face->quality = _home_label(overlay, "", APP_THEME_FONT_SMALL, 0xFFDF8B);
     lv_obj_align(face->quality, tank ? LV_ALIGN_TOP_MID : LV_ALIGN_TOP_RIGHT,
-                 tank ? 0 : -22, tank ? 14 : 94);
+                 tank ? 0 : -app_ui_safe_edge(APP_UI_SAFE_RIGHT, 22),
+                 tank ? app_ui_safe_edge(APP_UI_SAFE_TOP, 14) :
+                 app_ui_safe_edge(APP_UI_SAFE_TOP, 94));
     lv_obj_set_hidden(face->quality, true);
-    home_page_indicator_create(overlay, 0U, 0);
+    home_page_indicator_create(overlay, 0U);
     lv_obj_add_event_cb(root, _home_scene_tap, LV_EVENT_SHORT_CLICKED, face);
 }
 
@@ -435,8 +442,11 @@ void home_face_create(home_face_t *face, lv_obj_t *screen, home_style_t style)
         return;
     }
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(root, APP_UI_PAGE_MARGIN, 0);
-    lv_obj_set_style_pad_top(root, HOME_HORIZON_FALLBACK, 0);
+    lv_obj_set_style_pad_hor(root, APP_UI_PAGE_MARGIN, 0);
+    lv_obj_set_style_pad_top(root, app_ui_safe_edge(APP_UI_SAFE_TOP, HOME_HORIZON_FALLBACK), 0);
+    lv_obj_set_style_pad_bottom(root,
+                                app_ui_safe_edge(APP_UI_SAFE_BOTTOM, APP_UI_PAGE_MARGIN), 0);
+    app_ui_apply_safe_padding(root, true, false, false);
     lv_obj_set_style_pad_row(root, APP_UI_GAP_TIGHT, 0);
     lv_obj_set_flex_align(root, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     /* The passive horizon fills the pull band, leaving the date fully tappable below it. */
@@ -449,5 +459,5 @@ void home_face_create(home_face_t *face, lv_obj_t *screen, home_style_t style)
     {
         _home_conditions(face, root);
     }
-    home_page_indicator_create(root, 0U, APP_UI_PAGE_MARGIN);
+    home_page_indicator_create(root, 0U);
 }

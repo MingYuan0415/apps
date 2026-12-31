@@ -2,6 +2,7 @@
 #include "mt_log.h"
 
 #include "app_image_ids.h"
+#include "app_manager_display_geometry.h"
 #include "app_ui.h"
 #include "app_ui_theme.h"
 #include <string.h>
@@ -489,6 +490,67 @@ lv_obj_t *app_ui_root_create(lv_obj_t *screen, uint32_t background)
     return root;
 }
 
+static int32_t _app_ui_pad_at_least(int32_t current, int32_t minimum)
+{
+    return current < minimum ? minimum : current;
+}
+
+int32_t app_ui_safe_edge(app_ui_safe_edge_t edge, int32_t preferred)
+{
+    app_manager_display_safe_inset_t safe;
+    app_manager_display_get_safe_inset(&safe);
+    int32_t required = 0;
+    switch (edge)
+    {
+    case APP_UI_SAFE_LEFT:
+        required = safe.left;
+        break;
+    case APP_UI_SAFE_TOP:
+        required = safe.top;
+        break;
+    case APP_UI_SAFE_RIGHT:
+        required = safe.right;
+        break;
+    case APP_UI_SAFE_BOTTOM:
+        required = safe.bottom;
+        break;
+    default:
+        break;
+    }
+    return _app_ui_pad_at_least(preferred, required);
+}
+
+void app_ui_apply_safe_padding(lv_obj_t *obj, bool horizontal, bool top, bool bottom)
+{
+    if (obj == NULL)
+    {
+        return;
+    }
+    app_manager_display_safe_inset_t safe;
+    app_manager_display_get_safe_inset(&safe);
+    if (safe.left == 0 && safe.top == 0 && safe.right == 0 && safe.bottom == 0)
+    {
+        return;
+    }
+    if (horizontal)
+    {
+        lv_obj_set_style_pad_left(obj,
+                                  _app_ui_pad_at_least(lv_obj_get_style_pad_left(obj, LV_PART_MAIN), safe.left), LV_PART_MAIN);
+        lv_obj_set_style_pad_right(obj,
+                                   _app_ui_pad_at_least(lv_obj_get_style_pad_right(obj, LV_PART_MAIN), safe.right), LV_PART_MAIN);
+    }
+    if (top)
+    {
+        lv_obj_set_style_pad_top(obj,
+                                 _app_ui_pad_at_least(lv_obj_get_style_pad_top(obj, LV_PART_MAIN), safe.top), LV_PART_MAIN);
+    }
+    if (bottom)
+    {
+        lv_obj_set_style_pad_bottom(obj,
+                                    _app_ui_pad_at_least(lv_obj_get_style_pad_bottom(obj, LV_PART_MAIN), safe.bottom), LV_PART_MAIN);
+    }
+}
+
 static void _app_ui_page_create_root(app_ui_page_t *page)
 {
     _app_ui_styles_init();
@@ -577,14 +639,19 @@ static void _app_ui_create_page(app_ui_page_t *page, const char *title,
         {
             lv_obj_set_style_pad_top(page->header, APP_UI_GAP_TIGHT, 0);
         }
+        app_ui_apply_safe_padding(page->header, true, true, false);
     }
-
     page->content = lv_obj_create(page->root);
+    if (page->content == NULL)
+    {
+        return;
+    }
     lv_obj_remove_style_all(page->content);
     lv_obj_set_width(page->content, LV_PCT(100));
     lv_obj_set_height(page->content, 0);
     lv_obj_set_flex_grow(page->content, 1);
     lv_obj_add_style(page->content, &s_page_content, 0);
+    app_ui_apply_safe_padding(page->content, true, !workspace, true);
     lv_obj_set_flex_flow(page->content, LV_FLEX_FLOW_COLUMN);
     app_ui_make_passive(page->content, !workspace);
     lv_obj_set_scroll_dir(page->content, workspace ? LV_DIR_NONE : LV_DIR_VER);
@@ -637,6 +704,7 @@ void app_ui_page_create_home(app_ui_page_t *page)
     {
         page->content = page->root;
         lv_obj_add_style(page->content, &s_page_headerless, 0);
+        app_ui_apply_safe_padding(page->content, true, true, true);
     }
 }
 
@@ -1877,6 +1945,7 @@ lv_obj_t *app_ui_sheet_open(lv_obj_t *parent, const char *title,
         return NULL;
     }
     lv_obj_add_style(scrim, &s_sheet_scrim, 0);
+    app_ui_apply_safe_padding(scrim, true, true, true);
     lv_obj_t *panel = lv_obj_create(scrim);
     if (panel == NULL)
     {

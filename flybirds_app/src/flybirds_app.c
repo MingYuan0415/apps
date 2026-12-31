@@ -504,10 +504,13 @@ static void _flybirds_options_clicked(lv_event_t *event)
 
 static void _flybirds_build_header(flybirds_page_state_t *state)
 {
-    lv_obj_t *header = _flybirds_box(state->root, LV_PCT(100), FLYBIRDS_HUD_HEIGHT);
+    const int32_t safe_top = app_ui_safe_edge(APP_UI_SAFE_TOP, 0);
+    lv_obj_t *header = _flybirds_box(state->root, LV_PCT(100), FLYBIRDS_HUD_HEIGHT + safe_top);
     lv_obj_set_flex_flow(header, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(header, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_hor(header, APP_UI_PAGE_MARGIN, 0);
+    lv_obj_set_style_pad_top(header, safe_top, 0);
+    app_ui_apply_safe_padding(header, true, false, false);
     lv_obj_set_style_pad_column(header, APP_UI_GAP_TIGHT, 0);
     (void)app_ui_back_create(header, FLYBIRDS_INK);
     lv_obj_t *scoreboard = _flybirds_box(header, 0, LV_PCT(100));
@@ -585,9 +588,10 @@ static void _flybirds_mount(const app_manager_page_context_t *context)
     app_ui_palette_bind(state->root, &s_flybirds_palette);
     _flybirds_build_header(state);
     lv_obj_update_layout(state->root);
-    const int32_t height = lv_obj_get_height(state->root) - FLYBIRDS_HUD_HEIGHT;
+    const int32_t hud_height = FLYBIRDS_HUD_HEIGHT + app_ui_safe_edge(APP_UI_SAFE_TOP, 0);
+    const int32_t height = lv_obj_get_height(state->root) - hud_height;
     state->field = _flybirds_box(state->root, LV_PCT(100), height);
-    lv_obj_set_y(state->field, FLYBIRDS_HUD_HEIGHT);
+    lv_obj_set_y(state->field, hud_height);
     lv_obj_set_clickable(state->field, true);
     lv_obj_add_event_cb(state->field, _flybirds_field_pressed, LV_EVENT_PRESSED, state);
     flybirds_game_init(&state->game, (uint16_t)lv_obj_get_width(state->root), (uint16_t)height);

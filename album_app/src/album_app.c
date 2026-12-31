@@ -596,12 +596,18 @@ static void _album_mount(const app_manager_page_context_t *context)
     state->width = lv_obj_get_width(root);
     state->height = lv_obj_get_height(root);
 
+    const int32_t safe_left = app_ui_safe_edge(APP_UI_SAFE_LEFT, 16);
+    const int32_t safe_right = app_ui_safe_edge(APP_UI_SAFE_RIGHT, 16);
+    const int32_t safe_top = app_ui_safe_edge(APP_UI_SAFE_TOP, 0);
+    const int32_t safe_bottom = app_ui_safe_edge(APP_UI_SAFE_BOTTOM, 16);
     state->image = lv_image_create(root);
     app_ui_make_passive(state->image, false);
     lv_obj_set_hidden(state->image, true);
-    state->status = _album_label(root, state->width - 32, APP_THEME_FONT_BODY, false);
+    state->status = _album_label(root, state->width - safe_left - safe_right,
+                                 APP_THEME_FONT_BODY, false);
     lv_obj_align(state->status, LV_ALIGN_CENTER, 0, -12);
-    state->hint = _album_label(root, state->width - 32, APP_THEME_FONT_SMALL, false);
+    state->hint = _album_label(root, state->width - safe_left - safe_right,
+                               APP_THEME_FONT_SMALL, false);
     lv_label_set_text(state->hint, app_ui_has_internal_storage() ?
                       "内置存储 / " PHOTO_DIRECTORY : "SD / " PHOTO_DIRECTORY);
     lv_obj_set_style_text_color(state->hint, lv_color_hex(s_album_palette.muted), 0);
@@ -609,8 +615,10 @@ static void _album_mount(const app_manager_page_context_t *context)
 
     state->viewport = lv_obj_create(root);
     lv_obj_remove_style_all(state->viewport);
-    lv_obj_set_pos(state->viewport, 8, 0);
-    lv_obj_set_size(state->viewport, state->width - 16, state->height);
+    const int32_t grid_left = app_ui_safe_edge(APP_UI_SAFE_LEFT, 8);
+    lv_obj_set_pos(state->viewport, grid_left, safe_top);
+    lv_obj_set_size(state->viewport, state->width - grid_left - app_ui_safe_edge(APP_UI_SAFE_RIGHT, 8),
+                    state->height - safe_top - app_ui_safe_edge(APP_UI_SAFE_BOTTOM, 0));
     lv_obj_set_scrollbar_mode(state->viewport, LV_SCROLLBAR_MODE_OFF);
     app_ui_make_passive(state->viewport, false);
     state->heading = app_ui_button_row_create(state->viewport, ALBUM_GRID_TOP);
@@ -627,13 +635,14 @@ static void _album_mount(const app_manager_page_context_t *context)
     state->prev = app_ui_icon_button_create(root, APP_IMAGE_UI_CHEVRON_LEFT, LV_SYMBOL_LEFT,
                                             APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY, _album_arrow_cb, state);
     _album_button_style(state->prev, ALBUM_INK);
-    lv_obj_align(state->prev, LV_ALIGN_BOTTOM_LEFT, 16, -16);
+    lv_obj_align(state->prev, LV_ALIGN_BOTTOM_LEFT, safe_left, -safe_bottom);
     state->next = app_ui_icon_button_create(root, APP_IMAGE_UI_CHEVRON_RIGHT, LV_SYMBOL_RIGHT,
                                             APP_UI_CHIP_HEIGHT, APP_UI_BUTTON_SECONDARY, _album_arrow_cb, state);
     _album_button_style(state->next, ALBUM_INK);
-    lv_obj_align(state->next, LV_ALIGN_BOTTOM_RIGHT, -16, -16);
-    state->name = _album_label(root, state->width - 152, APP_THEME_FONT_SMALL, true);
-    lv_obj_align(state->name, LV_ALIGN_BOTTOM_MID, 0, -16);
+    lv_obj_align(state->next, LV_ALIGN_BOTTOM_RIGHT, -safe_right, -safe_bottom);
+    state->name = _album_label(root, state->width - safe_left - safe_right -
+                               2 * (APP_UI_CHIP_HEIGHT + 8), APP_THEME_FONT_SMALL, true);
+    lv_obj_align(state->name, LV_ALIGN_BOTTOM_MID, 0, -safe_bottom);
     _album_controls(state);
     _album_status(state, "正在加载");
     state->timer = app_ui_timer_create_passive(_album_tick, ALBUM_TICK_MS, state);

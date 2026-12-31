@@ -1057,6 +1057,7 @@ static void _notes_list_mount(const app_manager_page_context_t *context)
     lv_obj_add_event_cb(state->page.content, _notes_list_filter_event, LV_EVENT_GESTURE_LEFT, state);
     lv_obj_add_event_cb(state->page.content, _notes_list_filter_event, LV_EVENT_GESTURE_RIGHT, state);
     lv_obj_set_style_pad_bottom(state->page.content, APP_UI_GAP_TIGHT, 0);
+    app_ui_apply_safe_padding(state->page.content, false, false, true);
     lv_obj_set_style_pad_row(state->page.content, APP_UI_GAP_TIGHT, 0);
     state->records = lv_obj_create(state->page.content);
     lv_obj_remove_style_all(state->records);

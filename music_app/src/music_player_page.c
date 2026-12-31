@@ -783,6 +783,7 @@ static void _player_mount(const app_manager_page_context_t *context)
     lv_obj_set_style_pad_right(body, APP_UI_PAGE_MARGIN, 0);
     lv_obj_set_style_pad_top(body, APP_UI_GAP_TIGHT, 0);
     lv_obj_set_style_pad_bottom(body, APP_UI_PAGE_MARGIN, 0);
+    app_ui_apply_safe_padding(body, true, true, true);
     lv_obj_set_style_pad_row(body, APP_UI_GAP_TIGHT, 0);
     lv_obj_t *top = _player_box(body, LV_FLEX_FLOW_ROW, MUSIC_UI_CONTROL_SIZE);
     (void)app_ui_back_create(top, MUSIC_COLOR_INK);

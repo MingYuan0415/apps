@@ -758,6 +758,7 @@ static void _playlist_mount(const app_manager_page_context_t *context)
     music_ui_pager_create(&state->pager, state->page.root,
                           _playlist_prev_clicked, _playlist_next_clicked, state);
     lv_obj_set_style_pad_top(state->page.content, 12, 0);
+    app_ui_apply_safe_padding(state->page.content, false, true, false);
     lv_obj_set_style_pad_row(state->page.content, 12, 0);
     _playlist_create_play_button(state);
     lv_obj_t *details = state->page.header_text;

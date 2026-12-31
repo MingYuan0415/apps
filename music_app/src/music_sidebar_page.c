@@ -646,6 +646,7 @@ static void _sidebar_mount(const app_manager_page_context_t *context)
     app_ui_page_create_home(&state->page);
     app_ui_page_set_palette(&state->page, &music_palette);
     lv_obj_set_style_pad_top(state->page.content, 8, 0);
+    app_ui_apply_safe_padding(state->page.content, false, true, false);
     lv_obj_set_style_pad_row(state->page.content, APP_UI_GAP_TIGHT, 0);
     app_ui_make_passive(state->page.content, true);
     lv_obj_set_scroll_dir(state->page.content, LV_DIR_VER);

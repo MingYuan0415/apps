@@ -450,26 +450,29 @@ static void _home_gallery_open(home_styles_page_t *page)
     }
     lv_obj_set_style_bg_color(gallery->panel, lv_color_hex(APP_UI_COLOR_BACKGROUND), 0);
     lv_obj_set_style_bg_opa(gallery->panel, LV_OPA_COVER, 0);
+    lv_obj_set_style_pad_hor(gallery->panel, 12, 0);
+    app_ui_apply_safe_padding(gallery->panel, true, false, true);
     lv_obj_t *close = app_ui_icon_button_create(gallery->panel, APP_IMAGE_UI_CLOSE,
         LV_SYMBOL_CLOSE, 52, APP_UI_BUTTON_SECONDARY, _home_gallery_cancel, page);
-    lv_obj_align(close, LV_ALIGN_TOP_LEFT, 12, 6);
+    lv_obj_align(close, LV_ALIGN_TOP_LEFT, 0, app_ui_safe_edge(APP_UI_SAFE_TOP, 6));
     lv_obj_t *title = _home_styles_label(gallery->panel, "选择壁纸", APP_THEME_FONT_HEAD);
-    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 12);
+    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, app_ui_safe_edge(APP_UI_SAFE_TOP, 12));
 
     char hint[48];
     snprintf(hint, sizeof(hint), PHOTO_DIRECTORY "  %d×%d", (int)page->width, (int)page->height);
     lv_obj_t *caption = _home_styles_label(gallery->panel, hint, APP_THEME_FONT_SMALL);
     lv_obj_set_style_text_color(caption, lv_color_hex(APP_UI_COLOR_MUTED), 0);
-    lv_obj_align(caption, LV_ALIGN_TOP_LEFT, 16, 80);
+    lv_obj_align(caption, LV_ALIGN_TOP_LEFT, 4, 80);
     lv_obj_t *row = app_ui_button_row_create(gallery->panel, 52);
     lv_obj_set_width(row, 124);
-    lv_obj_align(row, LV_ALIGN_TOP_RIGHT, -12, 66);
+    lv_obj_align(row, LV_ALIGN_TOP_RIGHT, 0, 66);
     app_ui_button_create(row, "默认壁纸", _home_gallery_default, page);
 
     gallery->viewport = lv_obj_create(gallery->panel);
     lv_obj_remove_style_all(gallery->viewport);
     app_ui_make_passive(gallery->viewport, false);
-    lv_obj_set_size(gallery->viewport, page->width - 24, page->height - HOME_GRID_TOP);
+    lv_obj_set_size(gallery->viewport, LV_PCT(100),
+                    page->height - HOME_GRID_TOP - lv_obj_get_style_pad_bottom(gallery->panel, 0));
     lv_obj_align(gallery->viewport, LV_ALIGN_BOTTOM_MID, 0, 0);
     gallery->status = _home_styles_label(gallery->viewport, "读取中", APP_THEME_FONT_BODY);
     lv_obj_set_style_text_align(gallery->status, LV_TEXT_ALIGN_CENTER, 0);
@@ -735,17 +738,21 @@ static void _home_styles_mount(const app_manager_page_context_t *context)
     lv_obj_set_press_lock(page->root, true);
     lv_obj_add_event_cb(page->root, _home_styles_drag, LV_EVENT_ALL, page);
     lv_obj_add_event_cb(page->root, _home_styles_tap, LV_EVENT_SHORT_CLICKED, page);
+    const int32_t safe_left = app_ui_safe_edge(APP_UI_SAFE_LEFT, 4);
+    const int32_t safe_top = app_ui_safe_edge(APP_UI_SAFE_TOP, 6);
+    const int32_t safe_bottom = app_ui_safe_edge(APP_UI_SAFE_BOTTOM, 18);
     lv_obj_t *back = app_ui_back_create(page->root, APP_UI_COLOR_TEXT);
-    lv_obj_align(back, LV_ALIGN_TOP_LEFT, 4, 6);
+    lv_obj_align(back, LV_ALIGN_TOP_LEFT, safe_left, safe_top);
     lv_obj_t *heading = _home_styles_label(page->root, "主页风格", APP_THEME_FONT_HEAD);
-    lv_obj_align(heading, LV_ALIGN_TOP_MID, 0, 12);
+    lv_obj_align(heading, LV_ALIGN_TOP_MID, 0, app_ui_safe_edge(APP_UI_SAFE_TOP, 12));
 
     _home_styles_cards(page);
     page->title = _home_styles_label(page->root, "", APP_THEME_FONT_BODY);
     lv_obj_align(page->title, LV_ALIGN_BOTTOM_MID, 0, -92);
     lv_obj_t *row = app_ui_button_row_create(page->root, 56);
-    lv_obj_set_width(row, page->width - 40);
-    lv_obj_align(row, LV_ALIGN_BOTTOM_MID, 0, -18);
+    lv_obj_set_width(row, page->width - app_ui_safe_edge(APP_UI_SAFE_LEFT, 20) -
+                     app_ui_safe_edge(APP_UI_SAFE_RIGHT, 20));
+    lv_obj_align(row, LV_ALIGN_BOTTOM_MID, 0, -safe_bottom);
     page->choose = app_ui_button_create(row, "选图", _home_styles_choose, page);
     page->apply = app_ui_button_create(row, "使用", _home_styles_apply, page);
     lv_obj_set_flex_grow(page->choose, 3);

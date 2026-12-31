@@ -500,6 +500,7 @@ static void _login_mount(const app_manager_page_context_t *context)
     lv_obj_set_style_pad_bottom(state->page.content, 8, 0);
     lv_obj_set_style_pad_left(state->page.content, APP_UI_PAGE_MARGIN, 0);
     lv_obj_set_style_pad_right(state->page.content, APP_UI_PAGE_MARGIN, 0);
+    app_ui_apply_safe_padding(state->page.content, true, true, true);
     lv_obj_set_style_pad_row(state->page.content, 8, 0);
     lv_obj_set_scroll_dir(state->page.content, LV_DIR_NONE);
 
