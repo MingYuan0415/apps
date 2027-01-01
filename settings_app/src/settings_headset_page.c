@@ -195,6 +195,10 @@ static const char *_notice(const bt_headset_status_t *status)
     {
         return "请返回蓝牙设置，开启蓝牙";
     }
+    if (status->bond_cleanup_pending)
+    {
+        return "耳机配对信息待清理，空闲时自动重试";
+    }
     if (status->last_error != ESP_OK)
     {
         return status->state == BT_HEADSET_CONNECTED ? "耳机操作失败，请重试" :
