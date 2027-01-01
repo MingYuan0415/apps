@@ -30,6 +30,7 @@ struct headset_page
     event_bus_sub_handle_t subscription;
     bt_headset_status_t status;
     bt_headset_address_t selected;
+    headset_row_t current;
     headset_row_t rows[BT_HEADSET_SAVED_MAX + BT_HEADSET_NEARBY_MAX];
 };
 
@@ -147,10 +148,9 @@ static void _choose(lv_event_t *event)
     app_ui_sheet_add_action(state->sheet, "取消", false, _cancel, state);
 }
 
-static void _add_row(headset_page_t *state, const bt_headset_device_t *device,
-                     bool saved, size_t index)
+static void _add_row(headset_page_t *state, headset_row_t *row, const bt_headset_device_t *device,
+                     bool saved)
 {
-    headset_row_t *row = &state->rows[index];
     *row = (headset_row_t)
     {
         .page = state, .device = device, .saved = saved
@@ -167,7 +167,7 @@ static void _add_row(headset_page_t *state, const bt_headset_device_t *device,
         {
         case BT_HEADSET_CONNECTED:
             color = APP_UI_STATUS_SUCCESS;
-            snprintf(detail, sizeof(detail), "已连接 · 音乐输出");
+            snprintf(detail, sizeof(detail), "%s", saved ? "已连接 · 音乐输出" : "已连接 · 未保存");
             break;
         case BT_HEADSET_RECONNECTING:
             snprintf(detail, sizeof(detail), "正在重连 · 第 %u 次", status->attempt);
@@ -186,10 +186,11 @@ static void _add_row(headset_page_t *state, const bt_headset_device_t *device,
                              status->state == BT_HEADSET_IDLE ? "点按连接" : "未连接";
         snprintf(detail, sizeof(detail), "%s · %02X:%02X", action, address[4], address[5]);
     }
-    app_ui_group_add_network(saved ? state->saved : state->nearby, _device_name(device), detail, color, _choose, row);
+    lv_obj_t *group = saved || active ? state->saved : state->nearby;
+    app_ui_group_add_network(group, _device_name(device), detail, color, _choose, row);
 }
 
-static const char *_notice(const bt_headset_status_t *status)
+static const char *_notice(const bt_headset_status_t *status, bool unsaved)
 {
     if (!status->enabled)
     {
@@ -201,6 +202,10 @@ static const char *_notice(const bt_headset_status_t *status)
     }
     if (status->last_error != ESP_OK)
     {
+        if (unsaved && status->state == BT_HEADSET_CONNECTED)
+        {
+            return "保存失败，断开后需重新配对";
+        }
         return status->state == BT_HEADSET_CONNECTED ? "耳机操作失败，请重试" :
                "连接失败，请确认耳机处于配对模式";
     }
@@ -218,9 +223,16 @@ static const char *_notice(const bt_headset_status_t *status)
 static void _render(headset_page_t *state)
 {
     const bt_headset_status_t *status = &state->status;
+    /* A failed history write leaves the live peer outside the saved list.
+     * Keep its controls across scans even if it stops advertising. */
+    bool pin_target = status->enabled && status->state != BT_HEADSET_IDLE;
+    for (unsigned i = 0; pin_target && i < status->saved_count; ++i)
+    {
+        pin_target = !_selected(state, &status->saved[i].address);
+    }
     const bool can_scan = status->state == BT_HEADSET_IDLE || status->state == BT_HEADSET_CONNECTED;
     lv_obj_set_state(state->refresh, LV_STATE_DISABLED, !status->enabled || status->scanning || !can_scan);
-    const char *notice = _notice(status);
+    const char *notice = _notice(status, pin_target);
     lv_obj_set_hidden(state->notice, notice == NULL);
     if (notice)
     {
@@ -230,18 +242,28 @@ static void _render(headset_page_t *state)
 
     lv_obj_clean(state->saved);
     lv_obj_clean(state->nearby);
-    lv_obj_set_hidden(state->saved_title, !status->enabled || !status->saved_count);
-    lv_obj_set_hidden(state->saved, !status->enabled || !status->saved_count);
-    lv_obj_set_hidden(state->nearby_title, !status->enabled || !status->nearby_count);
-    lv_obj_set_hidden(state->nearby, !status->enabled || !status->nearby_count);
+    if (pin_target)
+    {
+        _add_row(state, &state->current, &status->target, false);
+    }
     for (unsigned i = 0; i < status->saved_count; ++i)
     {
-        _add_row(state, &status->saved[i], true, i);
+        _add_row(state, &state->rows[i], &status->saved[i], true);
     }
+    bool nearby = false;
     for (unsigned i = 0; i < status->nearby_count; ++i)
     {
-        _add_row(state, &status->nearby[i], false, BT_HEADSET_SAVED_MAX + i);
+        if (!_selected(state, &status->nearby[i].address))
+        {
+            _add_row(state, &state->rows[BT_HEADSET_SAVED_MAX + i], &status->nearby[i], false);
+            nearby = true;
+        }
     }
+    const bool hide_saved = !status->enabled || (!status->saved_count && !pin_target);
+    lv_obj_set_hidden(state->saved_title, hide_saved);
+    lv_obj_set_hidden(state->saved, hide_saved);
+    lv_obj_set_hidden(state->nearby_title, !status->enabled || !nearby);
+    lv_obj_set_hidden(state->nearby, !status->enabled || !nearby);
 }
 
 static void _refresh(headset_page_t *state)
@@ -283,6 +305,7 @@ static void _timer(lv_timer_t *timer)
 static void _mount(const app_manager_page_context_t *context)
 {
     headset_page_t *state = context->state;
+    state->status.generation = 0;
     state->subscription = EVENT_BUS_SUB_HANDLE_INVALID;
     app_ui_page_create(&state->page, "蓝牙耳机", true);
     state->refresh = app_ui_page_set_action(&state->page, APP_IMAGE_UI_REFRESH, LV_SYMBOL_REFRESH,
