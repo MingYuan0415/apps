@@ -32,10 +32,10 @@ static void _weather_ui_header(app_ui_page_t *page)
 }
 
 static bool _weather_ui_alloc_sky(weather_sky_t *sky, int32_t width, int32_t height,
-                                  lv_color_format_t format)
+                                  lv_color_format_t format, size_t bytes)
 {
-    const size_t bytes = width * height * sizeof(uint16_t);
-    sky->pixels = heap_caps_aligned_alloc(LV_DRAW_BUF_ALIGN, bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    const size_t alignment = LV_DRAW_BUF_ALIGN < 4U ? 4U : LV_DRAW_BUF_ALIGN;
+    sky->pixels = heap_caps_aligned_alloc(alignment, bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (sky->pixels == NULL)
     {
         return false;
@@ -47,7 +47,7 @@ static bool _weather_ui_alloc_sky(weather_sky_t *sky, int32_t width, int32_t hei
             .magic = LV_IMAGE_HEADER_MAGIC, .cf = format,
             .w = width, .h = height, .stride = width * sizeof(uint16_t),
         },
-        .data_size = bytes,
+        .data_size = (size_t)width * height * sizeof(uint16_t),
     };
     return true;
 }
@@ -73,10 +73,12 @@ void weather_ui_sky_create(weather_sky_t *sky, app_ui_page_t *page, bool overvie
     const int32_t width = lv_display_get_horizontal_resolution(display);
     const int32_t height = lv_display_get_vertical_resolution(display);
     const lv_color_format_t format = lv_display_get_color_format(display);
-    const bool expanded = weather_background_can_expand(width, height) &&
+    const size_t bytes = weather_background_buffer_size(width, height);
+    const bool expanded = bytes != 0 &&
                           (format == LV_COLOR_FORMAT_RGB565 || format == LV_COLOR_FORMAT_RGB565_SWAPPED) &&
-                          _weather_ui_alloc_sky(sky, width, height, format);
-    if (!expanded && !_weather_ui_alloc_sky(sky, WEATHER_SKY_WIDTH, WEATHER_SKY_HEIGHT, LV_COLOR_FORMAT_RGB565))
+                          _weather_ui_alloc_sky(sky, width, height, format, bytes);
+    if (!expanded && !_weather_ui_alloc_sky(sky, WEATHER_SKY_WIDTH, WEATHER_SKY_HEIGHT,
+                                            LV_COLOR_FORMAT_RGB565, WEATHER_SKY_PIXELS * sizeof(uint16_t)))
     {
         return;
     }
@@ -127,9 +129,9 @@ void weather_ui_sky_update(weather_sky_t *sky, const weather_service_snapshot_t 
         return;
     }
     sky->selection = next;
-    weather_background_paint(&next, sky->overview, sky->pixels);
-    weather_background_expand(sky->pixels, sky->source.header.w, sky->source.header.h,
-                              sky->source.header.cf == LV_COLOR_FORMAT_RGB565_SWAPPED);
+    weather_background_paint(&next, sky->overview, sky->pixels,
+                             sky->source.header.w, sky->source.header.h,
+                             sky->source.header.cf == LV_COLOR_FORMAT_RGB565_SWAPPED);
     if (sky->source.data == NULL)
     {
         sky->source.data = (const uint8_t *)sky->pixels;

@@ -218,7 +218,7 @@ static void _check_resolver(void)
 }
 
 /* Compare text to the brightest RGB565 pixel under its entire footprint. */
-static uint32_t _brightest(int left, int right, int top, int bottom)
+static uint32_t _brightest_region(const uint16_t *pixels, int stride, int left, int right, int top, int bottom)
 {
     double peak = -1.0;
     uint32_t color = 0;
@@ -226,7 +226,7 @@ static uint32_t _brightest(int left, int right, int top, int bottom)
     {
         for (int x = left; x < right; ++x)
         {
-            const unsigned sample = s_pixels[y * WEATHER_SKY_WIDTH + x];
+            const unsigned sample = pixels[y * stride + x];
             const uint32_t rgb = ((sample >> 11) * 255U / 31U << 16) |
                                  (((sample >> 5) & 63U) * 255U / 63U << 8) |
                                  ((sample & 31U) * 255U / 31U);
@@ -241,11 +241,39 @@ static uint32_t _brightest(int left, int right, int top, int bottom)
     return color;
 }
 
+static uint32_t _brightest(int left, int right, int top, int bottom)
+{
+    return _brightest_region(s_pixels, WEATHER_SKY_WIDTH, left, right, top, bottom);
+}
+
+/* Dithering can brighten individual pixels near the sun. Exercise the final
+ * Mosaico cache, including the header and offline label beside the glow. */
+static void _check_sunny_header(void)
+{
+    weather_sky_selection_t sky;
+    weather_theme_resolve(100, true, false, false, 12, true, &sky);
+    uint16_t *pixels = malloc(weather_background_buffer_size(480, 480));
+    assert(pixels != NULL);
+    weather_background_paint(&sky, true, pixels, 480, 480, false);
+    _expect_contrast("clear", "day", "header", "accent", WEATHER_COLOR_RAIN,
+                     _brightest_region(pixels, 480, 0, 480, 0, 43), 4.5);
+    _expect_contrast("clear", "day", "header", "offline", WEATHER_COLOR_SUN,
+                     _brightest_region(pixels, 480, 161, 320, 0, 73), 4.5);
+    free(pixels);
+}
+
+static void _paint_compact(const weather_sky_selection_t *sky, bool overview,
+                           uint16_t *pixels)
+{
+    weather_background_paint(sky, overview, pixels,
+                             WEATHER_SKY_WIDTH, WEATHER_SKY_HEIGHT, false);
+}
+
 static void _check_scene_contrast(const weather_sky_selection_t *sky)
 {
     const char *family = s_family_names[sky->family];
     const char *phase = sky->phase == WEATHER_SKY_PHASE_DAY ? "day" : "night";
-    weather_background_paint(sky, true, s_pixels);
+    _paint_compact(sky, true, s_pixels);
     const uint32_t header = _brightest(0, WEATHER_SKY_WIDTH, 0, 27);
     _expect_contrast(family, phase, "header", "warning", WEATHER_COLOR_WARNING, header, 4.5);
     _expect_contrast(family, phase, "header", "accent", WEATHER_COLOR_RAIN, header, 4.5);
@@ -258,7 +286,7 @@ static void _check_scene_contrast(const weather_sky_selection_t *sky)
                      _brightest(0, 64, 21, 80), 4.5);
     _expect_contrast(family, phase, "observation", "range", WEATHER_COLOR_TEXT,
                      _brightest(0, WEATHER_SKY_WIDTH, 56, 102), 4.5);
-    weather_background_paint(sky, false, s_pixels);
+    _paint_compact(sky, false, s_pixels);
     const uint32_t detail = _brightest(0, WEATHER_SKY_WIDTH, 0, WEATHER_SKY_HEIGHT);
     _expect_contrast(family, phase, "details", "warning", WEATHER_COLOR_WARNING, detail, 4.5);
     _expect_contrast(family, phase, "details", "accent", WEATHER_COLOR_RAIN, detail, 4.5);
@@ -303,81 +331,155 @@ static void _check_scene_changes(void)
 {
     weather_sky_selection_t sky;
     weather_theme_resolve(101, true, false, false, 12, true, &sky);
-    weather_background_paint(&sky, true, s_reference);
-    weather_background_paint(&sky, true, s_pixels);
+    _paint_compact(&sky, true, s_reference);
+    _paint_compact(&sky, true, s_pixels);
     assert(memcmp(s_reference, s_pixels, sizeof(s_pixels)) == 0);
-    weather_background_paint(&sky, false, s_pixels);
+    weather_background_paint(&sky, true, s_pixels,
+                             WEATHER_SKY_WIDTH, WEATHER_SKY_HEIGHT, true);
+    assert(memcmp(s_reference, s_pixels, sizeof(s_pixels)) == 0);
+    _paint_compact(&sky, false, s_pixels);
     assert(memcmp(s_reference, s_pixels, sizeof(s_pixels)) != 0);
 
     weather_theme_resolve(101, true, false, false, 18, true, &sky);
-    weather_background_paint(&sky, true, s_pixels);
+    _paint_compact(&sky, true, s_pixels);
     assert(memcmp(s_reference, s_pixels, sizeof(s_pixels)) != 0);
     weather_theme_resolve(101, true, false, true, 12, true, &sky);
-    weather_background_paint(&sky, true, s_pixels);
+    _paint_compact(&sky, true, s_pixels);
     assert(memcmp(s_reference, s_pixels, sizeof(s_pixels)) != 0);
 
     weather_theme_resolve(100, true, true, false, 12, true, &sky);
-    weather_background_paint(&sky, true, s_reference);
+    _paint_compact(&sky, true, s_reference);
     weather_theme_resolve(150, false, false, false, 12, true, &sky);
-    weather_background_paint(&sky, true, s_pixels);
+    _paint_compact(&sky, true, s_pixels);
     assert(memcmp(s_reference, s_pixels, sizeof(s_pixels)) == 0);
 
     const uint16_t changes[][2] = {{305, 307}, {400, 402}, {500, 502}, {100, 102}};
     for (size_t i = 0; i < sizeof(changes) / sizeof(changes[0]); ++i)
     {
         weather_theme_resolve(changes[i][0], true, false, false, 12, true, &sky);
-        weather_background_paint(&sky, true, s_reference);
+        _paint_compact(&sky, true, s_reference);
         weather_theme_resolve(changes[i][1], true, false, false, 12, true, &sky);
-        weather_background_paint(&sky, true, s_pixels);
+        _paint_compact(&sky, true, s_pixels);
         assert(memcmp(s_reference, s_pixels, sizeof(s_pixels)) != 0);
     }
 }
 
-static unsigned _stripe_level(unsigned position, unsigned peak)
+static double _ideal_stripe_level(unsigned position, unsigned peak)
 {
     const unsigned weight = ((position % 65536U) + 1024U) / 2048U;
-    return peak * ((position / 65536U) % 2U ? 32U - weight : weight) / 32U;
+    const unsigned level = ((position / 65536U) % 2U) ? 32U - weight : weight;
+    return (double)level * (double)peak / 32.0;
 }
 
-static void _check_cover(int width, int height, unsigned scale, int left, int top, bool swapped)
+static void _fill_cover_input(uint32_t *pixels)
 {
-    assert(weather_background_can_expand(width, height));
-    uint16_t *pixels = malloc(width * height * sizeof(*pixels));
-    assert(pixels != NULL);
-    /* Red columns and green rows make both filter axes independently
-     * observable. Blue stays constant across the in-place expansion. */
     for (int y = 0; y < WEATHER_SKY_HEIGHT; ++y)
     {
         for (int x = 0; x < WEATHER_SKY_WIDTH; ++x)
         {
-            pixels[y * WEATHER_SKY_WIDTH + x] = (x % 2 ? 0xF800 : 0) | (y % 2 ? 0x07E0 : 0) | 21;
+            const uint32_t red = (x % 2) ? 255U : 0U;
+            const uint32_t green = (y % 2) ? 255U : 0U;
+            pixels[y * WEATHER_SKY_WIDTH + x] =
+                (red << 16) | (green << 8) | 128U;
         }
     }
-    weather_background_expand(pixels, width, height, swapped);
+}
+
+static void _check_cover(int width, int height, unsigned scale, int left, int top)
+{
+    const size_t size = weather_background_buffer_size(width, height);
+    const size_t image = (((size_t)width * (size_t)height * 2U) + 3U) & ~(size_t)3U;
+    const size_t src = (size_t)WEATHER_SKY_PIXELS * sizeof(uint32_t);
+    const size_t base = width < 2 * WEATHER_SKY_WIDTH ? image + src : (image > src ? image : src);
+    assert(size == base + 8U * (size_t)width);
+    uint32_t *plain = malloc(size);
+    uint32_t *swapped = malloc(size);
+    assert(plain != NULL && swapped != NULL);
+    _fill_cover_input(plain);
+    _fill_cover_input(swapped);
+    weather_background_expand(plain, width, height, false);
+    weather_background_expand(swapped, width, height, true);
+
     const unsigned step = (1U << 24) / scale;
+    unsigned blue_sum = 0U;
     for (int y = 0; y < height; ++y)
     {
-        const unsigned green = _stripe_level((top + y) * step, 63U);
+        const double ideal_green = _ideal_stripe_level((top + y) * step, 63U);
         for (int x = 0; x < width; ++x)
         {
-            const unsigned red = _stripe_level((left + x) * step, 31U);
-            const uint16_t color = (red << 11) | (green << 5) | 21U;
-            const uint16_t expected = swapped ? (uint16_t)((color << 8) | (color >> 8)) : color;
-            assert(pixels[y * width + x] == expected);
+            const double ideal_red = _ideal_stripe_level((left + x) * step, 31U);
+            const uint16_t pixel = ((const uint16_t *)plain)[y * width + x];
+            const uint16_t reversed = ((const uint16_t *)swapped)[y * width + x];
+            assert(reversed == (uint16_t)((pixel << 8) | (pixel >> 8)));
+            assert(fabs((pixel >> 11) - ideal_red) < 1.1);
+            assert(fabs(((pixel >> 5) & 63U) - ideal_green) < 1.1);
+            const unsigned blue = pixel & 31U;
+            assert(blue == 15U || blue == 16U);
+            if (x < 32 && y < 16)
+            {
+                blue_sum += blue;
+            }
         }
     }
-    free(pixels);
+    /* The constant blue input falls between codes. Its average over one
+     * noise tile should approach the target, even on a flat sky. */
+    assert(fabs(blue_sum / 512.0 - 128.0 * 31.0 / 255.0) < 0.1);
+    free(plain);
+    free(swapped);
+}
+
+static void _check_panels(void)
+{
+    /* LVGL's centered 103% cover on portrait, square and landscape panels. */
+    static const struct
+    {
+        int width, height;
+        unsigned scale;
+        int left, top;
+    } samples[] =
+    {
+        { 112, 145, 264U, 1, 2 },
+        { 128, 128, 299U, 1, 19 },
+        { 224, 80, 525U, 3, 107 },
+        { 240, 240, 564U, 3, 38 },
+        { 320, 480, 878U, 31, 7 },
+        { 368, 448, 866U, 5, 19 },
+        { 480, 480, 1129U, 7, 77 },
+        { 481, 481, 1131U, 7, 77 },
+        { 536, 536, 1261U, 8, 86 },
+        { 720, 720, 1693U, 10, 115 },
+        { 800, 480, 1883U, 12, 289 },
+        { 480, 800, 1464U, 80, 12 },
+    };
+    for (size_t i = 0; i < sizeof(samples) / sizeof(samples[0]); ++i)
+    {
+        _check_cover(samples[i].width, samples[i].height, samples[i].scale,
+                     samples[i].left, samples[i].top);
+    }
+    assert(weather_background_buffer_size(111, 200) == 0U);
+    assert(weather_background_buffer_size(112, 144) == 0U);
+    assert(weather_background_buffer_size(120, 134) == 0U);
+    assert(weather_background_buffer_size(112, 145) != 0U);
+    assert(weather_background_buffer_size(0, 200) == 0U);
+    assert(weather_background_buffer_size(200, 0) == 0U);
+    assert(weather_background_buffer_size(-1, 200) == 0U);
+    assert(weather_background_buffer_size(200, -1) == 0U);
+    assert(weather_background_buffer_size(32768, 200) == 0U);
+    assert(weather_background_buffer_size(112, 65536) == 0U);
+    assert(weather_background_buffer_size(32767, 65535) == 0U);
+
+    uint32_t marker = 0x11223344U;
+    weather_background_expand(&marker, WEATHER_SKY_WIDTH, WEATHER_SKY_HEIGHT, true);
+    assert(marker == 0x11223344U);
 }
 
 int main(void)
 {
     _check_resolver();
     _check_palettes();
+    _check_sunny_header();
     _check_scene_changes();
-    /* LVGL's 103% cover scale and crop on the S3 and P4 panels. */
-    _check_cover(368, 448, 866U, 5, 19, true);
-    _check_cover(320, 480, 878U, 31, 7, false);
-    assert(!weather_background_can_expand(WEATHER_SKY_WIDTH, WEATHER_SKY_HEIGHT));
+    _check_panels();
     if (s_failures != 0)
     {
         printf("weather_theme_test: %d failures\n", s_failures);
