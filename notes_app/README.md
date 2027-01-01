@@ -3,7 +3,8 @@
 # notes_app
 
 Built-in notes and to-do list, registered as App ID `notes` with launcher
-order `16`. It ships in `s3_reference` and `p4_reference`; `minimal` omits it.
+order `16`. It ships in `mosaico_reference`, `s3_reference` and `p4_reference`.
+The `minimal` product omits it.
 
 ## Pages and Data
 
@@ -38,12 +39,14 @@ order `16`. It ships in `s3_reference` and `p4_reference`; `minimal` omits it.
   immediately—leaving the editor opens a confirmation (“删除并返回” / “继续编辑”),
   and a screen-suspend pause preserves the stored record without deleting it.
   A switch to another editor intent while the old record is cleared uses the
-  same confirmation before switching. The editor session (including a newly
-  assigned ID) survives screen pause/unmount and remounts from the persisted
-  record. Load, save, and delete failures keep the editor mounted with a
-  failure sheet offering retry and discard-and-return; load failure applies to
-  both existing records and new drafts. Retry stays in the editor and closes
-  the sheet after a successful flush.
+  same confirmation before switching. On screen wake the editor normally
+  reloads the saved record using its session ID. After a failed write, the
+  Page retains the nonblank text, ID and flags in RAM across unmount and
+  requests retention for this screen-off interval. If the text copy cannot
+  be allocated, the editor declines the pause. On resume it restores the
+  draft and the failure sheet. Load, save and delete errors offer “重试” and
+  “放弃并返回” for existing records and new drafts. A successful retry closes
+  the sheet and keeps the editor open.
 
 ## Persistence Contract
 
@@ -95,8 +98,9 @@ the previous file remains valid.
   stored record; `notes_limit.json` covers a middle newline attempt on a
   2048-byte note, toast feedback and persisted tail preservation;
   `notes_limit_pending.json` covers a pending Chinese candidate that would
-  overflow a 2047-byte note. `sim/ci/review/spec.json` covers both panel
-  sizes, editor keyboard/commit states, pending-candidate limit, save retry,
+  overflow a 2047-byte note. `notes_save_failure_pause.json` covers a blocked
+  write, a screen cycle and a successful “重试”. `sim/ci/review/spec.json`
+  covers all three panel sizes, editor keyboard/commit states, pending-candidate limit, save retry,
   discard, cleanup, delete and pin results, load failure with retry, the delete
   confirmation and the 2048-byte newline limit state. `python3 sim/tools/notes_restart_test.py --build
  build/sim` runs the UI in two simulator processes against one data root and

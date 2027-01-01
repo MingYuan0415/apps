@@ -14,6 +14,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define NOTES_EDITOR_SAVE_DELAY_MS 600U
@@ -39,6 +40,7 @@ typedef struct notes_editor_state
     lv_timer_t *poll_timer;
     lv_obj_t *failure_sheet;
     lv_obj_t *delete_sheet;
+    char *retained_text;
     uint32_t id;
     notes_editor_arg_t pending_intent;
     notes_editor_arg_t load_request;
@@ -1158,6 +1160,17 @@ static void _notes_editor_mount(const app_manager_page_context_t *context)
         lv_timer_pause(state->poll_timer);
     }
     state->mounted = true;
+    if (state->retained_text != NULL)
+    {
+        state->syncing_text = true;
+        lv_textarea_set_text(state->textarea, state->retained_text);
+        _notes_editor_present(state);
+        state->syncing_text = false;
+        state->dirty = true;
+        _notes_editor_set_status(state, "保存失败", APP_UI_STATUS_ERROR);
+        _notes_editor_show_failure(state, NOTES_EDITOR_FAILURE_SAVE);
+        return;
+    }
     notes_editor_arg_t argument = {.note_id = state->id, .draft_flags = state->flags};
     if (state->intent_pending)
     {
@@ -1176,6 +1189,12 @@ static void _notes_editor_resume(const app_manager_page_context_t *context)
 {
     notes_editor_state_t *state = context->state;
     state->resumed = true;
+    /* A failed screen transition can unmount a new view before RESUME. */
+    if (state->retained_text != NULL && state->textarea != NULL)
+    {
+        free(state->retained_text);
+        state->retained_text = NULL;
+    }
     if (state->job_active)
     {
         _notes_editor_start_poll(state);
@@ -1196,11 +1215,40 @@ static void _notes_editor_resume(const app_manager_page_context_t *context)
     }
 }
 
+static esp_err_t _notes_editor_retain_draft(notes_editor_state_t *state)
+{
+    if (!state->dirty || state->load_failed || _notes_editor_text_blank(state->textarea))
+    {
+        return ESP_OK;
+    }
+    const char *text = lv_textarea_get_text(state->textarea);
+    const size_t bytes = strlen(text) + 1U;
+    state->retained_text = malloc(bytes);
+    if (state->retained_text == NULL)
+    {
+        state->resumed = true;
+        return ESP_ERR_NO_MEM;
+    }
+    memcpy(state->retained_text, text, bytes);
+    app_manager_this_page_require_retention();
+    return ESP_OK;
+}
+
 static esp_err_t _notes_editor_pause(
     const app_manager_page_context_t *context)
 {
     notes_editor_state_t *state = context->state;
     const bool suspend_gate_closed = app_manager_navigation_is_suspend_gate_closed();
+    if (state->retained_text != NULL)
+    {
+        /* The previous remount could not allocate an editor. */
+        if (!suspend_gate_closed)
+        {
+            return ESP_ERR_INVALID_STATE;
+        }
+        app_manager_this_page_require_retention();
+        return ESP_OK;
+    }
     if (!state->abandon_edits && !_notes_editor_commit_input(state) && !suspend_gate_closed)
     {
         return ESP_ERR_INVALID_STATE;
@@ -1225,7 +1273,7 @@ static esp_err_t _notes_editor_pause(
     {
         if (suspend_gate_closed)
         {
-            return ESP_OK;
+            return _notes_editor_retain_draft(state);
         }
         state->resumed = true;
         return ESP_ERR_INVALID_STATE;
@@ -1253,7 +1301,7 @@ static esp_err_t _notes_editor_pause(
     {
         if (suspend_gate_closed)
         {
-            return ESP_OK;
+            return _notes_editor_retain_draft(state);
         }
         state->resumed = true;
         _notes_editor_show_failure(state,
@@ -1301,6 +1349,14 @@ static void _notes_editor_unmount(const app_manager_page_context_t *context)
     state->intent_after_delete = false;
 }
 
+static esp_err_t _notes_editor_stop(const app_manager_page_context_t *context)
+{
+    notes_editor_state_t *state = context->state;
+    free(state->retained_text);
+    state->retained_text = NULL;
+    return ESP_OK;
+}
+
 static const app_manager_page_ops_t s_notes_editor_ops =
 {
     .mount = _notes_editor_mount,
@@ -1308,6 +1364,7 @@ static const app_manager_page_ops_t s_notes_editor_ops =
     .resume = _notes_editor_resume,
     .pause = _notes_editor_pause,
     .unmount = _notes_editor_unmount,
+    .stop = _notes_editor_stop,
 };
 
 const app_manager_page_definition_t notes_editor_page_definition =
