@@ -200,14 +200,22 @@ static const char *_notice(const bt_headset_status_t *status, bool unsaved)
     {
         return "耳机配对信息待清理，空闲时自动重试";
     }
-    if (status->last_error != ESP_OK)
+    switch (status->failed_operation)
     {
-        if (unsaved && status->state == BT_HEADSET_CONNECTED)
-        {
-            return "保存失败，断开后需重新配对";
-        }
-        return status->state == BT_HEADSET_CONNECTED ? "耳机操作失败，请重试" :
-               "连接失败，请确认耳机处于配对模式";
+    case BT_HEADSET_OP_SCAN:
+        return "搜索失败，请重新搜索";
+    case BT_HEADSET_OP_CONNECT:
+        return "连接失败，请确认耳机处于配对模式";
+    case BT_HEADSET_OP_FORGET:
+        return "忽略设备失败，请重试";
+    case BT_HEADSET_OP_MEDIA:
+        return "耳机播放失败，请重新播放";
+    default:
+        break;
+    }
+    if (status->failed_operation == BT_HEADSET_OP_SAVE || (unsaved && status->state == BT_HEADSET_CONNECTED))
+    {
+        return unsaved ? "保存失败，断开后需重新配对" : "耳机记录保存失败";
     }
     if (status->scanning)
     {
@@ -236,7 +244,8 @@ static void _render(headset_page_t *state)
     lv_obj_set_hidden(state->notice, notice == NULL);
     if (notice)
     {
-        app_ui_set_status_text(state->notice, notice, status->last_error != ESP_OK ? APP_UI_STATUS_ERROR :
+        const bool error = status->last_error != ESP_OK || (pin_target && status->state == BT_HEADSET_CONNECTED);
+        app_ui_set_status_text(state->notice, notice, error ? APP_UI_STATUS_ERROR :
                                status->scanning ? APP_UI_STATUS_ACCENT : APP_UI_STATUS_NEUTRAL);
     }
 
